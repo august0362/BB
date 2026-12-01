@@ -91,6 +91,21 @@ class Store:
             token = self._mint(db,row['username'])[0]
             return dict(success=True,username=row['username'],loginToken=token) if token else None
 
+    def auto_login(self, username):
+        username = (username or '').strip()
+        if not username:
+            return None
+        with account_lock(username, self.path), connection(self.path, write=True) as db:
+            if not valid_user(db, username):
+                return None
+            browser_token, cookie = secrets.token_hex(16), secrets.token_hex(16)
+            db.execute('INSERT INTO sessions VALUES (?,?,?,?)',
+                       (browser_token, username, cookie, time.time() + 3600))
+            auth_token = self._mint(db, username)[0]
+            if not auth_token:
+                return None
+            return dict(success=True, username=username, loginToken=auth_token, cookie=cookie)
+
     def logout_cookie(self, cookie):
         if cookie:
             with connection(self.path,write=True) as db:

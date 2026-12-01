@@ -117,9 +117,10 @@ def _safe_key_path(path):
     # or symlinks that would otherwise disguise the resolved location.
     if '..' in path.parts:
         raise ValueError('Admin key path must not contain parent traversal')
-    served = (storage.ROOT / 'www').resolve()
-    if path == served or served in path.parents:
-        raise ValueError('Admin key must be outside www')
+    for forbidden in (storage.ROOT / 'client', storage.ROOT / 'assets', storage.ROOT / 'www'):
+        served = forbidden.resolve()
+        if path == served or served in path.parents:
+            raise ValueError('Admin key must be outside served web/asset directories')
     for part in [*reversed(path.parents), path]:
         try:
             record = part.lstat()

@@ -6,6 +6,7 @@ import sqlite3
 import struct
 from xml.etree import ElementTree as ET
 
+from bangbang.application.paths import REZ_DIR
 from bangbang.persistence.storage import ROOT, SCHEMA_VERSION, database_path, quote
 
 GARAGE_FIELDS = (
@@ -127,7 +128,11 @@ def initialize(path=None, root=ROOT):
             raise ValueError('Missing garage capture')
         for source in capture.glob('live_*_capi_*'):
             db.execute('INSERT INTO http_bootstrap VALUES (?,?)',(source.name,source.read_bytes()))
-        data = (root/'www/rez/zh_CN/map/d03c0100380b46ebc410489a4b7388a6.map').read_bytes()
+        map_rel = 'zh_CN/map/d03c0100380b46ebc410489a4b7388a6.map'
+        map_path = REZ_DIR / map_rel
+        if not map_path.is_file():
+            map_path = root / 'www/rez' / map_rel
+        data = map_path.read_bytes()
         version,_,width,height,*_ = struct.unpack_from('<9i',data)
         tag,_,count = struct.unpack_from('<3i',data,36)
         if (version,width,height,tag,count)!=(1006,1440,936,1,7):

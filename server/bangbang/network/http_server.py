@@ -3,15 +3,17 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hmac
 import os
 import json
 import logging
+import posixpath
 import sys
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
     try:
@@ -24,7 +26,17 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
     except Exception:
         pass
 
-from bangbang.application.paths import ROOT, WWW_DIR, DATA_DIR, SERVER_DIR
+from bangbang.application.paths import (
+    ADMIN_WEB_DIR,
+    ASSETS_DIR,
+    CLIENT_DIST_DIR,
+    DATA_DIR,
+    HTML5_ASSETS_DIR,
+    REZ_DIR,
+    ROOT,
+    SERVER_DIR,
+    WWW_DIR,
+)
 WWW = WWW_DIR
 DATA = DATA_DIR
 
@@ -46,9 +58,25 @@ from bangbang.application.logging_config import configure, get_logger, LEVELS
 log = get_logger('http')
 
 STORE = Store()
+AUTO_LOGIN_USER: str | None = None
+HTML5_LOCAL_MODE = False
 _COMPRESSIBLE_EXTS = frozenset({".json", ".js", ".css", ".html", ".htm", ".svg", ".xml", ".txt", ".wasm"})
 _GZIP_MIN_BYTES = 1024
 _CAPI_ROUTES = GUILD_HTTP_ROUTES | CHARACTER_ROUTES
+
+
+def _resolve_under(base: Path, rel: str) -> Path | None:
+    """Resolve a clean relative POSIX path safely inside base, blocking traversal."""
+    base_resolved = base.resolve()
+    cleaned = posixpath.normpath("/" + rel.lstrip("/")).lstrip("/")
+    if not cleaned or cleaned == ".":
+        return base_resolved
+    candidate = (base_resolved / cleaned).resolve()
+    try:
+        candidate.relative_to(base_resolved)
+    except ValueError:
+        return None
+    return candidate
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -56,7 +84,34 @@ class Handler(SimpleHTTPRequestHandler):
 
     def __init__(self, *args, **kwargs):
         self._explicit_cache = False
-        super().__init__(*args, directory=str(WWW), **kwargs)
+        super().__init__(*args, directory=str(CLIENT_DIST_DIR), **kwargs)
+
+    def translate_path(self, path: str) -> str:
+        raw_path = urlparse(path).path
+        clean_path = unquote(raw_path)
+        if clean_path == "/html5" or clean_path.startswith("/html5/"):
+            rel = clean_path[6:].lstrip("/") if len(clean_path) > 6 else ""
+            dist_cand = _resolve_under(CLIENT_DIST_DIR, rel)
+            if dist_cand is not None:
+                if not rel:
+                    if dist_cand.is_dir() and (dist_cand / "index.html").is_file():
+                        return str(dist_cand)
+                elif dist_cand.exists():
+                    return str(dist_cand)
+            asset_cand = _resolve_under(HTML5_ASSETS_DIR, rel)
+            if asset_cand is not None:
+                return str(asset_cand)
+        elif clean_path == "/rez" or clean_path.startswith("/rez/"):
+            rel = clean_path[4:].lstrip("/") if len(clean_path) > 4 else ""
+            rez_cand = _resolve_under(REZ_DIR, rel)
+            if rez_cand is not None:
+                return str(rez_cand)
+        elif clean_path == "/admin" or clean_path.startswith("/admin/"):
+            rel = clean_path[6:].lstrip("/") if len(clean_path) > 6 else ""
+            admin_cand = _resolve_under(ADMIN_WEB_DIR, rel)
+            if admin_cand is not None:
+                return str(admin_cand)
+        return str((CLIENT_DIST_DIR / "__not_found__").resolve())
 
     def send_header(self, keyword: str, value: str) -> None:
         if keyword.lower() == "cache-control":
@@ -75,7 +130,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif not self._explicit_cache and self.command in ("GET", "HEAD"):
             qs = parse_qs(parsed.query)
             v_param = qs.get("v", [""])[0]
-            if len(v_param) >= 8:
+            if path.startswith("/html5/bundles/") or len(v_param) >= 8:
                 self.send_header("Cache-Control", "public, max-age=31536000, immutable")
             else:
                 self.send_header("Cache-Control", "no-cache")
@@ -268,12 +323,29 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, result, clear_cookie=True)
         if path == "/api/session":
             result = STORE.refresh_from_cookie(self._cookie())
+            if result is None and AUTO_LOGIN_USER:
+                auto = STORE.auto_login(AUTO_LOGIN_USER)
+                if auto is not None:
+                    cookie = auto.pop("cookie")
+                    return self._json(200, auto, set_cookie=cookie)
             if result is None:
                 return self._json(200, {"success": False}, clear_cookie=True)
             return self._json(200, result)
         if path == "/api/logout":
             STORE.logout_cookie(self._cookie())
             return self._json(200, {"success": True}, clear_cookie=True)
+        if path == "/__local_stop":
+            launch_id = os.environ.get("BB_LAUNCH_ID", "")
+            if not HTML5_LOCAL_MODE or not launch_id or self.client_address[0] not in ("127.0.0.1", "::1"):
+                self.send_error(404)
+                return
+            payload = self._read_json()
+            if not hmac.compare_digest(str(payload.get("instance") or ""), launch_id):
+                self.send_error(403)
+                return
+            self._json(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
         if path == "/capi":
             return self._json(200, {"ok": True})
         self.send_error(404)
@@ -326,15 +398,19 @@ def main() -> None:
                         help='Explicitly enable loopback-only gift-mail admin; never grants on startup')
     parser.add_argument('--admin-key-file', type=Path,
                         help='Private key file outside www; contents are never printed or logged')
+    parser.add_argument("--auto-login-user", default="",
+                        help="Auto-login local account when no session cookie is present")
     parser.add_argument("--log-level", choices=LEVELS, default="WARNING", type=str.upper,
                         help="WARNING by default; DEBUG also records raw TCP packets")
     args = parser.parse_args()
     if args.admin_key_file and not args.enable_admin_buff:
         parser.error('--admin-key-file requires --enable-admin-buff')
+    global AUTO_LOGIN_USER, HTML5_LOCAL_MODE
+    AUTO_LOGIN_USER = (args.auto_login_user or "").strip() or None
+    HTML5_LOCAL_MODE = bool(args.html5_local)
     configure(args.log_level)
     initialize_acceleration()
     DATA.mkdir(parents=True, exist_ok=True)
-    WWW.mkdir(parents=True, exist_ok=True)
     initialize()
     from bangbang.services import character_service as characters
     characters.initialize()
@@ -364,11 +440,17 @@ def main() -> None:
         log.error(f"[http] ERROR: Could not bind port {args.port}!")
         return
 
-    log.info(f"[http] http://{args.bind}:{args.port}/  www={WWW}")
+    log.info(f"[http] http://{args.bind}:{args.port}/  client_dist={CLIENT_DIST_DIR} assets={ASSETS_DIR}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         log.info("[http] stop")
+    finally:
+        httpd.server_close()
+        from bangbang.persistence.async_checkpoint import writer as _ckpt_writer
+        from bangbang.persistence.storage import close_cached_connections
+        _ckpt_writer.close(5.0)
+        close_cached_connections()
 
 
 if __name__ == "__main__":

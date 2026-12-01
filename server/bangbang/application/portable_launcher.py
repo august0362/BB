@@ -8,12 +8,13 @@ from pathlib import Path
 import platform
 import socket
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
 import uuid
 import webbrowser
-from urllib.request import urlopen, build_opener, ProxyHandler
+from urllib.request import Request, urlopen, build_opener, ProxyHandler
 
 from bangbang.application.paths import ROOT
 sys.path.insert(0, str(ROOT / 'server'))
@@ -67,21 +68,144 @@ def project_lock(directory):
             handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
+
+def _lock_is_free(directory: Path) -> bool:
+    with project_lock(directory) as acquired:
+        return bool(acquired)
+
+
+def _is_bangbang_pid(pid: int) -> bool:
+    if os.name != 'nt' or pid <= 0:
+        return False
+    proc = subprocess.run(
+        ['tasklist', '/FI', f'PID eq {pid}', '/FO', 'CSV', '/NH'],
+        capture_output=True, text=True, timeout=5,
+    )
+    if proc.returncode != 0:
+        return False
+    first_line = (proc.stdout or '').strip().splitlines()[0:1]
+    return bool(first_line and 'python.exe' in first_line[0].lower())
+
+
+def _find_launcher_pids(exclude_pid: int) -> list[int]:
+    if os.name != 'nt':
+        return []
+    root_escaped = str(ROOT).replace("'", "''")
+    ps_cmd = (
+        "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" "
+        "| Where-Object { $_.CommandLine -like '*portable_launcher.py*' "
+        f"-and $_.CommandLine -like '*{root_escaped}*' -and $_.CommandLine -notlike '*--stop*' "
+        f"-and $_.ProcessId -ne {exclude_pid} }} "
+        "| Select-Object -ExpandProperty ProcessId"
+    )
+    proc = subprocess.run(
+        ['powershell', '-NoProfile', '-Command', ps_cmd],
+        capture_output=True, text=True, timeout=10,
+    )
+    pids = []
+    for line in (proc.stdout or '').splitlines():
+        line = line.strip()
+        if line.isdigit():
+            pids.append(int(line))
+    return pids
+
+
+def stop_running_server(state_dir: Path) -> int:
+    state_dir = state_dir.resolve()
+    ready_file = state_dir / 'ready.json'
+    info = {}
+    if ready_file.is_file():
+        try:
+            info = json.loads(ready_file.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            info = {}
+
+    if not info and _lock_is_free(state_dir):
+        ready_file.unlink(missing_ok=True)
+        print('Server BangBang hiện không chạy.', flush=True)
+        return 0
+
+    url = str(info.get('url') or '')
+    instance = str(info.get('instance') or '')
+    pid = info.get('pid')
+
+    if url.startswith('http://127.0.0.1:') and instance:
+        try:
+            req = Request(
+                url + '/__local_stop',
+                data=json.dumps({'instance': instance}).encode('utf-8'),
+                headers={'Content-Type': 'application/json'},
+                method='POST',
+            )
+            with build_opener(ProxyHandler({})).open(req, timeout=2):
+                pass
+        except OSError:
+            pass
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            if _lock_is_free(state_dir):
+                ready_file.unlink(missing_ok=True)
+                print('Đã dừng server BangBang.', flush=True)
+                return 0
+            time.sleep(0.2)
+
+    killed_pid = None
+    if isinstance(pid, int) and pid != os.getpid() and _is_bangbang_pid(pid):
+        subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'],
+                       capture_output=True, text=True, timeout=10)
+        killed_pid = pid
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if _lock_is_free(state_dir):
+                break
+            time.sleep(0.2)
+
+    if not _lock_is_free(state_dir):
+        for candidate_pid in _find_launcher_pids(os.getpid()):
+            subprocess.run(['taskkill', '/PID', str(candidate_pid), '/T', '/F'],
+                           capture_output=True, text=True, timeout=10)
+            killed_pid = candidate_pid
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if _lock_is_free(state_dir):
+                break
+            time.sleep(0.2)
+
+    if _lock_is_free(state_dir):
+        ready_file.unlink(missing_ok=True)
+        if killed_pid:
+            print(f'Đã dừng server BangBang (PID {killed_pid}).', flush=True)
+        else:
+            print('Đã dừng server BangBang.', flush=True)
+        return 0
+
+    print('Không thể dừng server BangBang đang giữ lock. Hãy đóng cửa sổ server hoặc kiểm tra Task Manager.',
+          file=sys.stderr, flush=True)
+    return 1
+
+
 def main():
     parser = argparse.ArgumentParser(description='BangBang portable')
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--game-only', action='store_true')
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--stop', action='store_true', help='Dừng server BangBang đang chạy')
+    parser.add_argument('--auto-login-user', default='html5_m5_xayda',
+                        help='Tài khoản tự động vào sảnh khi chạy local')
+    parser.add_argument('--require-login', action='store_true',
+                        help='Hiển thị màn hình đăng nhập thay vì tự động vào sảnh')
     # Development checks use a copied DB and separate state/key; never reset saves.
     parser.add_argument('--database', type=Path, default=ROOT / 'data/bangbang.sqlite3')
     parser.add_argument('--state-dir', type=Path, default=ROOT / 'runtime/state')
     parser.add_argument('--admin-key', type=Path, default=ROOT / 'data/admin_buff.key')
     args = parser.parse_args()
     os.chdir(ROOT)
+    if args.stop:
+        return stop_running_server(args.state_dir)
     if os.name != 'nt' or sys.maxsize < 2**32:
         raise RuntimeError('Gói portable này dành cho Windows 64-bit.')
     if sys.version_info[:3] != (3, 13, 15):
-        raise RuntimeError('Hãy chạy Choi_Ngay.bat để dùng đúng Python đi kèm.')
+        raise RuntimeError('Hãy chạy run.bat để dùng đúng Python đi kèm.')
     database = args.database.resolve()
     if not database.is_file():
         raise RuntimeError('Thiếu database mẫu. Giải nén đầy đủ gói game; không tự tạo hoặc ghi đè save.')
@@ -137,9 +261,14 @@ def main():
         worker = threading.Thread(target=when_ready, daemon=True)
         worker.start()
         from bangbang.network import http_server as app
-        sys.argv = [str(ROOT / 'server/app.py'), '--bind', '127.0.0.1', '--port', str(http_port),
-                    '--html5-local', '--native-port', str(native_port), '--enable-admin-buff',
-                    '--admin-key-file', str(args.admin_key.resolve()), '--log-level', 'WARNING']
+        argv = [str(ROOT / 'server/app.py'), '--bind', '127.0.0.1', '--port', str(http_port),
+                '--html5-local', '--native-port', str(native_port), '--enable-admin-buff',
+                '--admin-key-file', str(args.admin_key.resolve()), '--log-level', 'WARNING']
+        auto_user = (args.auto_login_user or '').strip()
+        if not args.require_login and auto_user:
+            argv.extend(['--auto-login-user', auto_user])
+            print(f'Tự động vào sảnh với tài khoản: {auto_user} (dùng --require-login để bật lại đăng nhập).', flush=True)
+        sys.argv = argv
         try:
             app.main()
         finally:

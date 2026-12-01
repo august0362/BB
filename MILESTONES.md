@@ -13,8 +13,9 @@ Nhánh làm việc: `m1/structural-refactoring` (nhánh gốc trước tái cấ
 | **M2** | Web Deployment (Linux / Incus / Tailscale) | Bị chặn (Server Linux đang offline) | Chưa triển khai từ xa |
 | **M3** | Backend Performance (Mục tiêu 50 Hz 5v5) | Hoàn thành (Benchmark + E2E đạt) | `d47082a` |
 | **M4** | Frontend Performance (60 FPS / 30 FPS) | Hoàn thành (Mock GL + Regression batch đạt; chưa đo GPU browser) | `c0758e5` |
-| **M5** | Asset Optimization | Hoàn thành (Precompress `.json.gz` + ETag 304 + Dedupe) | Đã ghi cùng commit M5 |
-| **M6–M8** | Modernization, System Opt, AI-Ready Engine | Chờ duyệt sau M5 | — |
+| **M5** | Asset Optimization | Hoàn thành (Precompress `.json.gz` + ETag 304 + Dedupe) | `118efea` |
+| **M6** | Architecture & Project-Wide Structure Modernization | Hoàn thành (Đã xác minh local, chờ chơi thử) | Commit M6 (`pre-m6-rollback` tại `f6ebc0e`) |
+| **M7–M8** | System Optimization & AI-Ready Engine | Tạm dừng (chờ chủ dự án chơi thử xong) | — |
 
 ---
 
@@ -113,6 +114,27 @@ Nhánh làm việc: `m1/structural-refactoring` (nhánh gốc trước tái cấ
 - **Kiểm tra HTTP `If-None-Match`**: trả `304 Not Modified`; giải nén byte-by-byte payload `.json.gz` khớp `100%` với `43.53 MB` file gốc.
 - **Test unit `catalog_cache.js`**: gộp 2 `fetchCatalogJson` đồng thời thành `1` lần fetch và xác nhận hash SHA-256 + cache hit.
 - **Kiểm thử hồi quy toàn diện (`scratch/m1_regression.py --mode verify --skip-golden-hash`)**: **PASS 100%** (`176` file JS `node --check` 0 lỗi, `js_cycles = 1`, `portable_check = 0`, `cpp_abi = 1`, `239` asset URL HTTP `200`, E2E auth + solo battle + reconnect khôi phục checkpoint + 2-player multiplayer, SQLite `integrity_check = ok`).
+
+---
+
+## M6 — Architecture & Project-Wide Structure Modernization (Hoàn thành — Chờ chơi thử trước M7–M8)
+
+### Thay đổi chính
+1. **Chuẩn hóa cấu trúc thư mục cấp root (Zero-Copy Migration)**:
+   - Bỏ thư mục lồng `BangBang_Offline-main/` và bỏ `Choi_Ngay.bat`; đưa toàn bộ mã nguồn, dữ liệu, tài nguyên và launcher ra thẳng root dự án (`client/`, `server/`, `assets/`, `data/`, `runtime/`, `tests/`, `benchmarks/`, `deployment/`, `tools/`, `docs/`).
+   - Tách riêng source code (`client/src/`, `client/index.html`) khỏi tài nguyên tĩnh (`assets/html5/`, `assets/rez/`) và build output (`client/dist/`) mà không sao chép thừa tài nguyên nhị phân. Giữ tag rollback `pre-m6-rollback` tại `f6ebc0e`.
+2. **TypeScript + Vite Frontend (`client/`)**:
+   - Thiết lập `client/package.json`, `client/tsconfig.json` (`strict: true`, `allowJs: true`), `client/vite.config.ts` (`base: './'`, output `client/dist/bundles/*`).
+   - Chuyển các module lõi sang TypeScript (`src/types/runtime.ts`, `src/core/runtime_paths.ts`, `src/rendering/graphics_quality.ts`, `src/resources/catalog_cache.ts`, `src/application/main.ts`), bỏ `<script type="importmap">` cũ, và giữ nguyên 100% URL runtime (`/html5/`, `/api/`, `/rez/`, `/admin/buff/`, `/bangbang/`).
+3. **Launcher `run.bat` + `stop.bat` & Vào sảnh trực tiếp khi chơi local**:
+   - `server/bangbang/network/http_server.py` map `/html5/*` ưu tiên `client/dist/` rồi fallback `assets/html5/` (bảo toàn `.json.gz` + ETag `304`), `/rez/*` -> `assets/rez/`, `/admin/*` -> `client/admin/`, gắn `Cache-Control: immutable` cho `/html5/bundles/*`.
+   - Bổ sung `Store.auto_login()` và `--auto-login-user` (mặc định `html5_m5_xayda` khi bật bằng `run.bat`, giữ nguyên `POST /api/session` chuẩn cho kiểm thử và môi trường cần đăng nhập qua `--require-login`).
+   - Bổ sung `stop.bat` + `POST /__local_stop` (loopback + token `BB_LAUNCH_ID`, flush SQLite/checkpoints trước khi thoát).
+4. **Hợp nhất kiểm thử, benchmark, tool & cấu hình triển khai**:
+   - `tests/regression_suite.py`, `tests/test_frontend_build.mjs`, `benchmarks/run_benchmarks.py` + `benchmarks/results/`, `tools/{build_client.py,precompress_catalogs.py}`, `deployment/{nginx,systemd,incus}/`.
+
+### Trạng thái M7–M8
+- **Tạm dừng theo yêu cầu của chủ dự án** để chơi thử bản M6 local trước khi tiếp tục M7 và M8.
 
 ---
 

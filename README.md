@@ -1,6 +1,6 @@
 # BangBang HTML5 — Hướng dẫn cài và chơi
 
-Bản chạy trên máy cá nhân, có sẵn server, dữ liệu game và Python đi kèm. Chỉ cần giải nén đầy đủ rồi mở **Choi_Ngay.bat**.
+Bản chạy trên máy cá nhân, có sẵn server, dữ liệu game và Python đi kèm. Chỉ cần giải nén đầy đủ rồi mở **run.bat** (và dùng **stop.bat** để dừng server khi cần).
 
 ## 1. Chuẩn bị
 
@@ -13,27 +13,27 @@ File BAT đi kèm dùng cho Windows. Không dùng file này để khởi động
 
 ## 2. Tải và giải nén
 
-1. Tải **toàn bộ gói**, không tải riêng file `Choi_Ngay.bat`.
+1. Tải **toàn bộ gói**, không tải riêng file `run.bat`.
 2. Giải nén ra thư mục bạn có quyền ghi, ví dụ `C:\Games\BangBang`. Không chạy trực tiếp từ bên trong ZIP.
-3. Trong thư mục game phải thấy `Choi_Ngay.bat`, `data`, `runtime`, `server` và `www`.
+3. Trong thư mục gốc phải thấy `run.bat`, `stop.bat`, `client/`, `server/`, `assets/`, `data/`, `runtime/`, `tests/`, `benchmarks/`, `deployment/`, `tools/`, `docs/`.
 
-Giữ các thư mục này nằm cạnh nhau. Không đổi tên hoặc xóa các thư mục tài nguyên chỉ vì tên có số phiên bản cũ: game hiện tại vẫn sử dụng chúng.
+Giữ các thư mục này nằm cạnh nhau. Không đổi tên hoặc xóa các thư mục tài nguyên chỉ vì tên có số phiên bản cũ: game hiện tại vẫn sử dụng chúng. Khi sửa mã nguồn frontend trong `client/src/`, chạy `npm --prefix client run build` (hoặc `tools\build_client.py`) để cập nhật `client/dist/`.
 
-## 3. Mở game và đăng nhập
+## 3. Mở game và vào sảnh trực tiếp
 
-1. Nhấp đúp **Choi_Ngay.bat**.
+1. Nhấp đúp **run.bat**.
 2. Giữ cửa sổ server mở và đợi dòng **SẴN SÀNG**.
-3. Trình duyệt mặc định sẽ mở hai trang: **game** và **web buff**.
-4. Trong trang game, nhập tài khoản rồi bấm **Đăng nhập & vào sảnh**.
+3. Trình duyệt mặc định sẽ mở trang game (`/html5/`) và **vào thẳng sảnh** bằng tài khoản mặc định `html5_m5_xayda` (không hiện màn hình đăng nhập để tiện kiểm tra/chơi thử).
+4. Nếu muốn bật lại màn hình đăng nhập (hoặc đổi tài khoản khác): chạy `run.bat --require-login`, hoặc bấm nút thoát/đăng xuất trong sảnh.
 
-Tài khoản có sẵn để bắt đầu:
+Tài khoản có sẵn để tham khảo khi bật `--require-login`:
 
 | Mục | Giá trị |
 |---|---|
 | Tài khoản | `html5_m5_xayda` |
 | Mật khẩu | `nxAZXXe5MzepFg` |
 
-Đây là dữ liệu mẫu đi kèm. Nếu muốn dùng tài khoản riêng, tạo tài khoản trong web buff theo mục 5.
+Đây là dữ liệu mẫu đi kèm. Nếu muốn dùng tài khoản riêng, tạo tài khoản trong web buff theo mục 5 (mở thủ công địa chỉ `/admin/buff/` in trong cửa sổ server).
 
 Game thường mở tại `http://127.0.0.1:19083/html5/`. Khi cổng đó đang được dùng, chương trình tự chọn cổng khác và mở đúng địa chỉ. Hãy dùng địa chỉ hiện trong cửa sổ server, không cố truy cập cổng cũ.
 
@@ -98,13 +98,13 @@ Nếu túi đầy, thu xếp chỗ trống rồi nhận thư lại. Khi trang b�
 
 Khi báo lỗi, ghi rõ thao tác, chế độ/map/tank, điều mong đợi và điều thực tế xảy ra; kèm ảnh hoặc log nếu có. Không cần gửi file khóa web buff.
 
-## 7. Thoát game và giữ dữ liệu
+## 7. Thoát game, dừng server và giữ dữ liệu
 
 1. Kết thúc/rời trận về sảnh.
-2. Đóng các tab game và web buff.
-3. Quay lại cửa sổ server, nhấn **Ctrl+C** để dừng. Đóng cửa sổ server cũng sẽ dừng game.
+2. Đóng tab trình duyệt.
+3. Nhấp đúp **stop.bat** (hoặc nhấn **Ctrl+C** / đóng cửa sổ server) để dừng server an toàn và flush dữ liệu xuống SQLite.
 
-Chỉ đóng tab trình duyệt thì server vẫn còn chạy. Muốn chơi lại, mở `Choi_Ngay.bat` như bình thường.
+Chỉ đóng tab trình duyệt thì server vẫn còn chạy. Muốn chơi lại, mở `run.bat` như bình thường.
 
 Tài khoản, túi đồ và tiến độ được lưu trong **data/bangbang.sqlite3**. Đây là database thật, không phải file log; không xóa nó để dọn dung lượng.
 
@@ -121,12 +121,12 @@ Tài khoản, túi đồ và tiến độ được lưu trong **data/bangbang.sq
 | Cửa sổ báo không khởi động được | Đọc dòng lỗi phía trên, kiểm tra đã giải nén đầy đủ và thư mục có quyền ghi. Nếu mọi cổng đều bận, đóng các bản server không dùng rồi thử lại. |
 | Web buff báo khóa không đúng | Dùng nội dung `data/admin_buff.key` của đúng thư mục/server đang mở, không dùng khóa của một bản game khác. |
 | Không tìm thấy tài khoản mới trong danh sách người nhận | Đăng nhập game bằng tài khoản đó một lần để tạo nhân vật, rồi tìm lại trong web buff. |
-| Game báo thiếu tài nguyên | Kiểm tra giải nén đủ `www`, giữ nguyên cấu trúc thư mục; nhấn Ctrl+F5 để tải lại trang. |
+| Game báo thiếu tài nguyên | Kiểm tra thư mục `assets/` và bản build `client/dist/`, giữ nguyên cấu trúc thư mục; nhấn Ctrl+F5 để tải lại trang. |
 | Phím điều khiển không phản hồi | Kiểm tra không đang nhập chat/ô chữ, xem lại phím trong cài đặt và đưa thao tác trở lại vùng trận. |
 
 ## 9. Chơi LAN — giới hạn của bản hiện tại
 
-**Bản này chưa được cấu hình để tải về rồi chơi LAN ngay.** `Choi_Ngay.bat` mặc định chỉ nhận kết nối từ chính máy chạy server (`127.0.0.1`). Máy khác cùng Wi-Fi/mạng dây không thể dùng địa chỉ này để vào game trên máy chủ.
+**Bản này chưa được cấu hình để tải về rồi chơi LAN ngay.** `run.bat` mặc định chỉ nhận kết nối từ chính máy chạy server (`127.0.0.1`). Máy khác cùng Wi-Fi/mạng dây không thể dùng địa chỉ này để vào game trên máy chủ.
 
 ### Đổi địa chỉ bind thôi có đủ không?
 
@@ -142,7 +142,7 @@ Cần có đủ các phần sau trước khi coi là dùng được:
 2. Thiết lập HTTPS với chứng chỉ được các máy khách tin cậy, hoặc dùng phiên bản client đã bổ sung tương thích HTTP LAN mà vẫn giữ kiểm tra tài nguyên. Gói hiện tại chưa cấu hình sẵn hai cách này.
 3. Mỗi người dùng tài khoản riêng; dữ liệu chơi chung được lưu ở máy chủ. Cần kiểm tra đăng nhập, tải trận và tham gia cùng phòng từ các máy khác nhau.
 
-Web buff hiện chỉ cho truy cập từ chính máy chủ qua `localhost`/`127.0.0.1`, dù server có nhận kết nối LAN. Nếu tự chạy `server/app.py`, phải có `--enable-admin-buff` mới bật chức năng quản trị; `Choi_Ngay.bat` đã truyền tùy chọn này. Máy khách không cần khóa web buff để đăng nhập chơi game.
+Web buff hiện chỉ cho truy cập từ chính máy chủ qua `localhost`/`127.0.0.1`, dù server có nhận kết nối LAN. Nếu tự chạy `server/app.py`, phải có `--enable-admin-buff` mới bật chức năng quản trị; `run.bat` đã truyền tùy chọn này. Máy khách không cần khóa web buff để đăng nhập chơi game.
 
 Hiện hãy dùng mục 3 để chơi trên một máy. Phần LAN này giải thích điều kiện và giới hạn, không phải hướng dẫn xác nhận rằng chỉ đổi bind là chơi LAN được.
 
