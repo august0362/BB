@@ -260,7 +260,7 @@ class SasukeActions(TankActions):
                     or not target.has_buff(368405,now) or target.buff_sources.get(368405)!=self.id
                     or mark['end']<=now or math.dist(start,target.position_at(now))>720):return []
             if target_id not in (0,target.id):return []
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             if not team_visible(self.arena,self,target,now):return []
         packets=self.remove_buff(368403,now)
         power=self.combat_stat('iEgAtk',now)

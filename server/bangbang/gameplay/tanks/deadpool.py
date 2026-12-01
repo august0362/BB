@@ -192,7 +192,7 @@ class DeadpoolActions(TankActions):
             # Native STARGET_OBJ_NEAREST may submit target=0; the marked
             # actor is selected by the server, never by mouse coordinates.
             if not target or target_id not in (0,target.id) or target.is_untargetable() or math.dist(start,target.position_at(now))>600:return []
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             if not team_visible(self.arena,self,target,now):return []
             self.ready=dict(self.mark,slot=1,skill=344202,dest=target.position_at(now),end=now+50)
             self._queue(now+50,'deadpool_recast',self.ready)
@@ -201,7 +201,7 @@ class DeadpoolActions(TankActions):
         if slot==2:
             target=self.arena.actors.get(target_id)
             if not target or target not in enemies(self) or math.dist(start,target.position_at(now))>168:return []
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             if not team_visible(self.arena,self,target,now):return []
         power=self.combat_stat('iAttack',now)
         self.cooldowns[slot]=now+self.skill_cooldown({0:self.fire_interval(now),1:6000,2:15000,10:8000}[slot], slot)

@@ -133,7 +133,7 @@ class SimayiActions(TankActions):
     def cast(self,slot,start,dest,target_id,now):
         if slot not in SLOTS or self.blocked('attack',now) or self.skill_sealed(slot,now) or now<self.cooldowns[slot]:return []
         if slot in (0,10) and start==dest or slot==1 and not self.e_count or slot==10 and not self.r_count:return []
-        from bot_ai import team_visible
+        from bangbang.ai.legacy_policy import team_visible
         target=self.arena.actors.get(target_id)
         if slot==2 and (not target or target not in enemies(self) or math.dist(start,target.position_at(now))>720
                        or not team_visible(self.arena,self,target,now)):return []

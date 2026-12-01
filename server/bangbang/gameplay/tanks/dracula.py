@@ -191,7 +191,7 @@ class DraculaActions(TankActions):
             cast,index=data
             if self.bat is not cast or not self.alive or self.generation!=cast['generation']:return []
             start=self.position_at(now)
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             targets=[t for t in enemies(self) if math.dist(start,t.position_at(now))<=360 and team_visible(self.arena,self,t,now)]
             packets=[]
             if targets:
@@ -248,7 +248,7 @@ class DraculaActions(TankActions):
         if slot in (2,10) and (not target or target is self or not target.alive or target.is_untargetable() or target.info.get('npc_template')
                 or math.dist(start,target.position_at(now))>{2:264,10:360}[slot] or slot==10 and target.camp==self.camp):return []
         if slot in (2,10) and target.camp!=self.camp:
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             if not team_visible(self.arena,self,target,now):return []
         if slot==2 and self.link:return []
         if slot==0 and start==dest:return []

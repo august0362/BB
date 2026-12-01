@@ -236,7 +236,7 @@ def choose_air_goal(actor, target_pos, now, *, preferred_range=None,
 
 
 def _target(actor, state, now):
-    from bot_ai import observable
+    from bangbang.ai.legacy_policy import observable
 
     arena = actor.arena
     pos = actor.position_at(now)

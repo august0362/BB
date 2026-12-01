@@ -297,7 +297,7 @@ def resume_packets(arena, viewer=None):
             return [(1707,struct.pack('<IIIII',0,arena.scene_id,arena.player.info['acct_id'],1,0))]
         from bangbang.gameplay.modes.pvp.pk_rules import settlement
         if arena.geometry.id in PVE_MAPS:
-            from pve_progress import reward_packet
+            from bangbang.services.pve_progress import reward_packet
             return [reward_packet(arena.pk['winner']==1,arena.state),settlement(arena)]
         return [settlement(arena)]
     if arena.pk:

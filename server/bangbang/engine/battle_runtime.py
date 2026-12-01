@@ -12,7 +12,7 @@ import random
 import struct
 import time
 
-from battle_entry import _tank_info, self_snapshot_packets
+from bangbang.services.battle_entry import _tank_info, self_snapshot_packets
 from bangbang.engine.geometry import BattleMap
 from bangbang.persistence.template_repo import table_row, tank_stats, active_buff_effect_types
 from bangbang.engine.collision import actor_contact, circle_contact, point_at, rect_contact
@@ -220,7 +220,7 @@ class BattleArena:
             install_pve(self,self.clock())
             return
         if self.geometry.id in (1,4,7,9,10,12,14,17,18,19,20,21,30,40,34,35,36,37,50,70,169,170):
-            from bot_setup import room_bots
+            from bangbang.services.bot_setup_service import room_bots
             from bangbang.gameplay.modes.pvp.pk_rules import initialize
             from bangbang.gameplay.tanks.robo import RoboActions,MayaChieftain
             self.actors={1:self.player}
@@ -491,7 +491,7 @@ class BattleArena:
 
     def _pk_tick(self,now):
         if self.tank_test:return []
-        from bot_ai import tick
+        from bangbang.ai.legacy_policy import tick
         packets=tick(self,now)
         if not self.pk['finished']:self.queue(now+50,self._pk_tick)
         return packets
@@ -562,16 +562,16 @@ class TankActions:
         self.scene_id = arena.scene_id
         self.stats = tank_stats(info['tank_id'],info['tank_level'],info.get('tank_strength',0))
         from bangbang.gameplay.modifiers.crystal_combat import apply_flat
-        from bot_loadouts import eligible
+        from bangbang.ai.loadouts import eligible
         if eligible(ident, info):
             apply_flat(self.stats, info)
-            from military_rank import apply_flat as apply_military, equipped as military_equipped
+            from bangbang.services.military_rank import apply_flat as apply_military, equipped as military_equipped
             if military_equipped(ident, info):
                 apply_military(self.stats, info)
             from bangbang.gameplay.modifiers.guild_combat import apply_passives
             apply_passives(self.stats, info)
             if info.get('human',ident == 1) and not info.get('npc_template'):
-                from boosters import apply_flat as apply_booster
+                from bangbang.services.booster_service import apply_flat as apply_booster
                 apply_booster(self.stats, info, self.state.get('room', {}))
         self.crystal_crits = {}
         self.crystal_heal_at = self.clock() + 5000
@@ -1484,7 +1484,7 @@ class TankActions:
             packets = [private(self,p) for p in self_snapshot_packets(self.state,self)]
             packets.extend(self._cooldown(slot) for slot in self.cooldowns)
             if self.arena.state.get('multiplayer_players'):
-                from battle_entry import actor_info
+                from bangbang.services.battle_entry import actor_info
                 packets.append(other_viewers(self,(1552,actor_info(self,now))))
             return packets+map_bonuses+self.on_spawn(now)
         return [(1552,_tank_info(self.id,self.info['acct_id'],self.info['name'],

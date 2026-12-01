@@ -195,11 +195,11 @@ class IchigoActions(TankActions):
             if not self.e_count or self.mp<40 or not target or target is self or not target.alive or target.is_untargetable() or math.dist(start,target.position_at(now))>432:return []
             if target.has_buff(339210,now) and target.buff_sources.get(339210)==self.id:return []
             if target.camp!=self.camp:
-                from bot_ai import team_visible
+                from bangbang.ai.legacy_policy import team_visible
                 if not team_visible(self.arena,self,target,now):return []
         if slot==10 and self.mp<30:return []
         if skill==339306:
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             candidates=[t for t in enemies(self) if self._airborne(t,now) and math.dist(start,t.position_at(now))<=600
                         and team_visible(self.arena,self,t,now)]
             if not candidates:return []

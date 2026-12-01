@@ -50,7 +50,7 @@ def _eligible(actor, target, now, radius=RANGE):
             or target.info.get('npc_template') or target.info.get('pve_hostage')
             or target.in_stasis() or not target.is_area_targetable()):
         return False
-    from bot_ai import observable
+    from bangbang.ai.legacy_policy import observable
     return (observable(actor.arena, actor, target, now, radius)
             and rect_contact(actor.position_at(now), target.position_at(now),
                              actor.arena.water_rects(now)) is None)
@@ -111,7 +111,7 @@ def resume(actor, now):
 
 
 def _start(actor, state, target, now, laser):
-    from bot_ai import stop
+    from bangbang.ai.legacy_policy import stop
     # A native 24px step can be legal at both ends while an interpolated
     # corner pose is not a legal new walk origin. Own the AI tick but let
     # this one step finish before parking; no warning/deadline starts early.

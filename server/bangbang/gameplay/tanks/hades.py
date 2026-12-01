@@ -156,7 +156,7 @@ class HadesActions(TankActions):
         target=self.arena.actors.get(target_id)
         if slot==2 and (not target or target not in enemies(self) or math.dist(start,target.position_at(now))>480):return []
         if slot==2:
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             if not team_visible(self.arena,self,target,now):return []
         skill=self._skill(slot,now);power=self.combat_stat('iEgAtk',now)
         self.cooldowns[slot]=now+self.skill_cooldown({0:self.fire_interval(now),1:6000,2:25000,10:6000}[slot], slot)

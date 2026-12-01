@@ -261,7 +261,7 @@ class PveNpc(TankActions):
             return [scene(expired_bullets=(struct.pack('<I', data[0]),))]
         if kind == 'pve_burst':
             generation, target_id = data
-            from bot_ai import observable
+            from bangbang.ai.legacy_policy import observable
             target = self.arena.actors.get(target_id)
             prior = getattr(self.arena,'forced_basic_actor',None)
             if self.has_buff(314303,now) and self.buff_sources.get(314303)==target_id:

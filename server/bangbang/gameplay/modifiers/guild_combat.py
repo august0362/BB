@@ -4,7 +4,7 @@ import struct
 
 from bangbang.persistence.template_repo import table_row
 from bangbang.engine.combat_math import D
-from bot_loadouts import eligible
+from bangbang.ai.loadouts import eligible
 from bangbang.engine.collision import rect_contact
 from combat_protocol import props, scene, stop_move
 from bangbang.gameplay.tanks._melee_common import prepare_displacement
@@ -98,7 +98,7 @@ def line(actor, target, now):
 
 
 def target_for(actor, ident, radius, now):
-    from bot_ai import team_visible
+    from bangbang.ai.legacy_policy import team_visible
     target=actor.arena.actors.get(ident)
     if (not target or not target.alive or target.camp==actor.camp or target.is_untargetable()
             or math.dist(actor.position_at(now),target.position_at(now))>radius
@@ -140,7 +140,7 @@ def cast(actor, dest, ident, now):
         if target is None:return []
         if group==3200 and target.info.get('npc_template') and not mobile_npc(target):return []
     if group==3000 and actor.blocked('move',now):return []
-    from military_rank import cooldown_rate
+    from bangbang.services.military_rank import cooldown_rate
     actor.guild_ready_at=now+max(0,round(D(row['iCoolTime'])*max(D(0),1+cooldown_rate(actor))))
     start=actor.position_at(now)
     packets=[scene(skills=(actor._skill_event(skill,start,target.position_at(now) if target else dest if group==3000 else start,

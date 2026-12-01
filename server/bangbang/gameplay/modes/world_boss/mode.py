@@ -8,7 +8,7 @@ from combat_protocol import scene, props, stop_move
 from bangbang.gameplay.tanks._melee_common import in_strip
 from bangbang.gameplay.modes.pve.pve_npc import PveNpc
 from bangbang.gameplay.modes.pve.pve_shots import targets
-from world_boss_store import MAP, MAX_HP
+from bangbang.services.world_boss_service import MAP, MAX_HP
 
 ENERGY_FLAT = (0, 400, 600, 800, 1000, 1500, 2000, 2500)
 # HTML5 user balance 2026-11-15: exactly 100 physical and energy armor.
@@ -257,7 +257,7 @@ def tick(arena, now):
             packets += spawn(arena,record['point'],now)
         else: waiting.append(record)
     wb['spawns'] = waiting
-    from bot_ai import observable, walk, stop
+    from bangbang.ai.legacy_policy import observable, walk, stop
     for actor in list(arena.actors.values()):
         if not actor.info.get('world_boss_npc') or not actor.alive: continue
         if actor.wb_life_end_at and actor.wb_life_end_at <= now:
@@ -356,7 +356,7 @@ class WorldBossNpc(PveNpc):
         return packets
 
     def special(self,now):
-        from bot_ai import observable,stop
+        from bangbang.ai.legacy_policy import observable,stop
         phase=self.wb_phase;self.wb_phase=(phase+1)%5;self.wb_cycle_at+=8000
         if phase==4:
             self.wb_weak_until=now+5000

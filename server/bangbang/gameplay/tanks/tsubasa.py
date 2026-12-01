@@ -117,7 +117,7 @@ class TsubasaActions(TankActions):
             if current:packets.extend(self._resource(5))
             cast=flight['context'];cast['visited'].add((target.id,target.generation))
             if cast['count']<3:
-                from bot_ai import team_visible
+                from bangbang.ai.legacy_policy import team_visible
                 pos=target.position_at(now)
                 choices=[t for t in enemies(self) if (t.id,t.generation) not in cast['visited'] and math.dist(pos,t.position_at(now))<=300 and team_visible(self.arena,self,t,now)]
                 if choices:

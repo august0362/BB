@@ -270,7 +270,7 @@ class KurumiClone(KurumiActions):
             if not self.alive: return []
             self._queue(now+100,kind)
             pos = self.position_at(now)
-            from bot_ai import observable,team_visible
+            from bangbang.ai.legacy_policy import observable,team_visible
             candidates = [a for a in enemies(self) if math.dist(pos,a.position_at(now)) <= 960
                           and (observable(self.arena,self,a,now) or team_visible(self.arena,self,a,now))]
             packets = []

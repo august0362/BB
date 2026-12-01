@@ -92,7 +92,7 @@ def respawn_delay(arena,now):
 
 def firing_position(arena,actor,target,now,*,reach=None):
     """Reachable firing cells, never a solid building's centre or hidden bodies."""
-    from bot_ai import Navigation
+    from bangbang.ai.legacy_policy import Navigation
     if not hasattr(arena,'navigation'):arena.navigation=Navigation(arena.geometry)
     nav=arena.navigation;pos=actor.position_at(now);source=nav.nearest(pos)
     if source is None:return None

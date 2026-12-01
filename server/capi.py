@@ -43,11 +43,11 @@ def handle(path_qs: str) -> tuple[bytes, str] | None:
         return None
 
     if name in ('goodsshopquery.php', 'cshopquery.php') and qs.get('gt', [''])[0] in ('3', '9'):
-        from cosmetic_shop import shop_query
+        from bangbang.services.cosmetic_shop_service import shop_query
         return shop_query(qs), 'application/xml; charset=utf-8'
 
     if path == "/capi/normalshopquery.php":
-        from normal_shop import public_catalog
+        from bangbang.services.normal_shop_service import public_catalog
         return _json(public_catalog())
 
     if name in ("ongamestart.php", "ongamestart"):

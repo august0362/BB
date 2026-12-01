@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 import admin_buff
-from auth_store import Store
+from bangbang.services.auth_service import Store
 from capi import handle as capi_handle
 from character_info import HTTP_ROUTES as CHARACTER_ROUTES
 from bangbang.native.accel import initialize as initialize_acceleration, status as acceleration_status
@@ -241,9 +241,9 @@ class Handler(SimpleHTTPRequestHandler):
             session = STORE.session_from_cookie(self._cookie())
             if not session:
                 return self._json(401,dict(success=False,message='Đăng nhập lại để thiết lập trận.'))
-            from bot_setup import load_setup, save_setup, AI_TANKS
+            from bangbang.services.bot_setup_service import load_setup, save_setup, AI_TANKS
             try:
-                import characters
+                from bangbang.services import character_service as characters
                 from bangbang.persistence.storage import for_profile
                 with for_profile(characters.for_username(session['username'])):
                     setup = save_setup(self._read_json()) if path.endswith('/save') else load_setup()
@@ -326,13 +326,13 @@ def main() -> None:
     DATA.mkdir(parents=True, exist_ok=True)
     WWW.mkdir(parents=True, exist_ok=True)
     initialize()
-    import characters
+    from bangbang.services import character_service as characters
     characters.initialize()
-    import guilds
+    from bangbang.services import guild_service as guilds
     guilds.initialize()
-    import offline_mail
+    from bangbang.services import mail_service as offline_mail
     offline_mail.initialize()
-    import world_boss_store
+    from bangbang.services import world_boss_service as world_boss_store
     world_boss_store.initialize()
     if args.enable_admin_buff:
         key_path = admin_buff.enable(args.admin_key_file)

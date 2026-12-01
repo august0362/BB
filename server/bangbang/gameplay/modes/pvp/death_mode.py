@@ -84,7 +84,7 @@ def transition(arena, now):
 
 
 def reset_round(arena, now):
-    from battle_entry import self_snapshot_packets,actor_info
+    from bangbang.services.battle_entry import self_snapshot_packets,actor_info
     from bangbang.gameplay.modes.pvp.pk_rules import static_packets,score_packets
     old=arena.pk
     packets=[(1559,struct.pack('<II',owner,ident))
@@ -103,7 +103,7 @@ def reset_round(arena, now):
     arena.__dict__.clear()
     arena.__init__(state,clock=clock,rng=rng,bot_attacks=ai,serial_start=serial)
     if navigation_seed is not None:
-        from multiplayer_battle import install_navigation
+        from bangbang.services.multiplayer_battle import install_navigation
         install_navigation(arena,navigation_seed)
     for key in ('scores','stats','initial_bots','match_started_at','first_blood'):
         if key in old:arena.pk[key]=old[key]

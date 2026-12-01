@@ -38,7 +38,7 @@ class PantherActions(TankActions):
         return self.combo is cast and self.alive and self.generation==cast['generation']
 
     def _enemies(self, position, radius, now):
-        from bot_ai import team_visible
+        from bangbang.ai.legacy_policy import team_visible
         return [a for a in self.arena.actors.values() if a.alive and a.camp!=self.camp
                 and not a.is_untargetable() and math.dist(position,a.position_at(now))<=radius and team_visible(self.arena,self,a,now)]
 
@@ -365,7 +365,7 @@ class PantherActions(TankActions):
             return []
         target = self.arena.actors.get(target_id)
         if slot in (2,10):
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             if (not target or not target.alive or target.camp==self.camp or target.is_untargetable()
                     or math.dist(start,target.position_at(now))>(240 if slot==2 else 408)
                     or not team_visible(self.arena,self,target,now)):

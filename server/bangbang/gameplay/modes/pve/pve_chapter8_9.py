@@ -144,7 +144,7 @@ def route_goal(arena,actor,now):
 
 
 def ai(arena,now):
-    from bot_ai import observable,stop as stop_tank
+    from bangbang.ai.legacy_policy import observable,stop as stop_tank
     if arena.pk['finished']:return []
     packets=[]
     for actor in list(arena.actors.values()):

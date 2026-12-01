@@ -6,7 +6,7 @@ from bangbang.gameplay.modes.pve.pve_shots import targets
 
 
 def visible(actor,target,now):
-    from bot_ai import observable
+    from bangbang.ai.legacy_policy import observable
     return any(observable(actor.arena,scout,target,now,600)
                for scout in actor.arena.actors.values() if scout.alive and scout.camp==actor.camp)
 

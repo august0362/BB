@@ -114,7 +114,7 @@ class ShadowbladeActions(TankActions):
         if current:packets.extend(self._resource(10))
         cast['index']+=1
         if cast['index']<4:
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             choices=[a for a in enemies(self) if (a.id,a.generation) not in cast['hits']
                      and math.dist(pos,a.position_at(now))<=300 and team_visible(self.arena,self,a,now)]
             if choices:

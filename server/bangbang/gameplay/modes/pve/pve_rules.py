@@ -171,7 +171,7 @@ def tick(arena, now):
             packets += spawn(arena, record['point'], record['template'], now)
         else: remaining.append(record)
     pve['spawns'] = remaining
-    from bot_ai import observable, stop
+    from bangbang.ai.legacy_policy import observable, stop
     from bangbang.gameplay.modes.pve.pve_movement import patrol_goal, move
     for actor in list(arena.actors.values()):
         if not actor.info.get('pve_npc') or not actor.alive: continue
@@ -211,7 +211,7 @@ def finish(arena, now, won=False):
         actor.position, actor.motion = actor.position_at(now), None
     arena.pending.clear()
     arena.state['room']['state'] = 0  # RST_WAIT for the native return-to-room flow.
-    from pve_progress import reward_packet
+    from bangbang.services.pve_progress import reward_packet
     # S1708 clears isServerInBattle, but not Flash's isInBattle. EXIT_END
     # clears the latter without navigating away from the PvE result panel.
     exit_end = (1707, struct.pack('<IIIII', 0, arena.scene_id,

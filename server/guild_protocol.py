@@ -8,9 +8,9 @@ import time
 import xml.etree.ElementTree as ET
 
 from bangbang.persistence import storage
-import guilds as g
-from characters import pstr
-from cosmetic_shop import tip
+from bangbang.services import guild_service as g
+from bangbang.services.character_service import pstr
+from bangbang.services.cosmetic_shop_service import tip
 
 _peers = {}
 _guard = threading.Lock()

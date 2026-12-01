@@ -167,7 +167,7 @@ def _channel(state, key, actor, now, duration):
 
 
 def _stop(actor, now):
-    from bot_ai import stop
+    from bangbang.ai.legacy_policy import stop
     # Native terrain is sampled on a24px grid. Interpolated points between
     # two legal steps can fail the next path query; finish this one short
     # step before parking the utility vehicle, never snap it onto a wall.
@@ -308,7 +308,7 @@ def fortification_ai(actor, now):
         return None
     if arena.pk['finished'] or not actor.alive:
         return []
-    from bot_ai import observable, stop
+    from bangbang.ai.legacy_policy import observable, stop
     from bangbang.gameplay.modes.pve.pve_movement import move
     brain = arena.bot_brains.setdefault(actor.id, dict(path=[], notice_at=0))
     packets = []

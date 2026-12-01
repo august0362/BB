@@ -134,7 +134,7 @@ class FoxActions(TankActions):
 
     def _event(self,now,kind,data):
         if kind=='fox_fire':
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             cast, = data
             if self.foxfire is not cast or not self.alive or cast['generation']!=self.generation:
                 return []
@@ -171,7 +171,7 @@ class FoxActions(TankActions):
         return super()._event(now,kind,data)
 
     def cast(self,slot,start,dest,target_id,now):
-        from bot_ai import team_visible
+        from bangbang.ai.legacy_policy import team_visible
         if slot not in SLOTS or self.blocked('attack',now) or self.skill_sealed(slot,now) or self.cooldowns[slot]>now:
             return []
         if slot in (0,1,2) and (start==dest or not self._inside(dest)):

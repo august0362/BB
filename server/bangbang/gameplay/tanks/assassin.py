@@ -32,7 +32,7 @@ class AssassinActions(TankActions):
         return [self._cooldown(2,True),self._cooldown(2)]
 
     def _stab_target(self, start, cursor, now):
-        from bot_ai import team_visible
+        from bangbang.ai.legacy_policy import team_visible
         candidates=[]
         for actor in self.arena.actors.values():
             if (actor.camp not in (1,2) or actor.camp==self.camp or not actor.alive

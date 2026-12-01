@@ -138,7 +138,7 @@ def _patrol(arena,actor,now):
 
 def trap_patrol_goal(arena,actor,now):
     """Advance short patrol legs at movement boundaries, without idle AI ticks."""
-    from bot_ai import Navigation
+    from bangbang.ai.legacy_policy import Navigation
     if not hasattr(arena,'navigation'):arena.navigation=Navigation(arena.geometry)
     pos=actor.position_at(now);visited=set()
     while True:
@@ -158,7 +158,7 @@ def trap_patrol_goal(arena,actor,now):
 
 
 def _ai(arena,now):
-    from bot_ai import observable,stop
+    from bangbang.ai.legacy_policy import observable,stop
     from bangbang.gameplay.modes.pve.pve_movement import patrol_goal,move
     if arena.pk['finished']:return []
     packets=[]

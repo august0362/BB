@@ -164,7 +164,7 @@ class PumpkinActions(TankActions):
         if kind=='pumpkin_volley':
             cast,index=data
             if self.volley is not cast or not self.alive:return []
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             packets=[];pos=self.position_at(now);targets=[t for t in enemies(self) if math.dist(pos,t.position_at(now))<=600
                 and team_visible(self.arena,self,t,now)]
             if targets:
@@ -260,7 +260,7 @@ class PumpkinGhost(TankActions):
             if not self.alive:return []
             self._queue(now+100,kind);packets=[]
             if self.blocked('attack',now):return []
-            from bot_ai import observable,team_visible
+            from bangbang.ai.legacy_policy import observable,team_visible
             candidates=[t for t in enemies(self) if observable(self.arena,self,t,now) or team_visible(self.arena,self,t,now)];pos=self.position_at(now)
             if not candidates:return []
             target=min(candidates,key=lambda t:(math.dist(pos,t.position_at(now)),t.id));dest=target.position_at(now)

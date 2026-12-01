@@ -23,7 +23,7 @@ def patrol_goal(arena, actor, now, *, air_arrival=12):
     if (actor.motion and actor.motion[3] > now or actor.blocked('move', now)
             or actor.info.get('pve_stationary') or actor._speed(now) <= 0):
         return brain.get('goal', actor.position_at(now))
-    from bot_ai import Navigation
+    from bangbang.ai.legacy_policy import Navigation
     flying = actor.info.get('pve_flying')
     if not flying and not hasattr(arena, 'navigation'):
         arena.navigation = Navigation(arena.geometry)
@@ -104,7 +104,7 @@ def move(arena, actor, brain, now):
     if (arena.pk['finished'] or not actor.alive or goal is None
             or actor.info.get('pve_stationary')):
         return []
-    from bot_ai import walk
+    from bangbang.ai.legacy_policy import walk
     # Traps already have their separately verified boundary-advance policy in
     # bot_ai.walk. Do not modify it or turn combat movement into patrol.
     patrol = brain.get('pve_patrolling', False) and not actor.info.get('pve_trap')

@@ -29,11 +29,11 @@ def refresh_stats(actor):
     if level==1:return
     bonus=row(level)
     base=tank_stats(actor.info['tank_id'],actor.info['tank_level'],actor.info.get('tank_strength',0))
-    from bot_loadouts import eligible
+    from bangbang.ai.loadouts import eligible
     if eligible(actor.id,actor.info):
         from bangbang.gameplay.modifiers.crystal_combat import apply_flat
         apply_flat(base,actor.info)
-        from military_rank import apply_flat as apply_military, equipped as military_equipped
+        from bangbang.services.military_rank import apply_flat as apply_military, equipped as military_equipped
         if military_equipped(actor.id, actor.info):
             apply_military(base,actor.info)
         from bangbang.gameplay.modifiers.guild_combat import apply_passives

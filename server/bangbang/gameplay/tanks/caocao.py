@@ -185,7 +185,7 @@ class CaoCaoActions(TankActions):
                        or enemy.is_untargetable() or enemy.has_buff(366806,now) or getattr(enemy,'caocao_hostage',None)
                        or math.dist(start,enemy.position_at(now))>264):return []
         if slot==2:
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             if not team_visible(self.arena,self,enemy,now):return []
         if slot in (0,1) and (start==dest or not self._inside(dest)):return []
         if slot==0:

@@ -164,7 +164,7 @@ def goal(arena,actor,seen,now):
     wanted=(center[0]+dx*ahead-dy*side,center[1]+dy*ahead+dx*side)
     # A desired flank can be on a rail/wall. Pick a connected walk cell within
     # escort range so a ranged tank doesn't stop 400px away from the cart.
-    from bot_ai import Navigation
+    from bangbang.ai.legacy_policy import Navigation
     if not hasattr(arena,'navigation'):arena.navigation=Navigation(arena.geometry)
     nav=arena.navigation;source=nav.nearest(actor.position_at(now))
     if source is not None:

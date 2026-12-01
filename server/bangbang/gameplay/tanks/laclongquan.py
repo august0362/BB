@@ -182,7 +182,7 @@ class LacLongQuanActions(TankActions):
         if slot in (0,1) and (start==dest or not self._inside(dest)):return []
         if wave and (not self._inside(dest) or math.dist(start,dest)>600):return []
         if slot==10:
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             targets = [a for a in enemies(self) if math.dist(start,a.position_at(now))<=192
                        and team_visible(self.arena,self,a,now)]
             if not targets:return []

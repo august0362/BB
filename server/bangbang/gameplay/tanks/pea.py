@@ -254,7 +254,7 @@ class PeaActions(TankActions):
             return []
         if slot==1 and math.dist(start,dest)>360:
             return []
-        from bot_ai import team_visible
+        from bangbang.ai.legacy_policy import team_visible
         target = self.arena.actors.get(target_id)
         if slot==10 and (target is None or not target.alive or
                          target.camp!=self.camp and (target.is_untargetable() or not team_visible(self.arena,self,target,now))

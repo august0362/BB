@@ -133,7 +133,7 @@ def mechanisms(arena,now):
 
 
 def ai(arena,now):
-    from bot_ai import observable,stop
+    from bangbang.ai.legacy_policy import observable,stop
     from bangbang.gameplay.modes.pve.pve_movement import patrol_goal as _patrol,move
     if arena.pk['finished']:return []
     packets=[]

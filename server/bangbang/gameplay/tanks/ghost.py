@@ -216,7 +216,7 @@ class GhostActions(TankActions):
                         or target.is_untargetable() or math.dist(start,target.position_at(now))>264):
             return []
         if slot==2:
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             if not team_visible(self.arena,self,target,now):return []
         power = self.combat_stat('iEgAtk',now)
         self.cooldowns[slot] = now+self.skill_cooldown({0:self.fire_interval(now),1:8000,2:25000,10:6000}[slot], slot)

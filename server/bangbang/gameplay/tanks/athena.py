@@ -134,7 +134,7 @@ class AthenaActions(TankActions):
                 return []
             # User-approved AI02 rule: acquire only a currently team-visible
             # enemy. Allied vision may still permit casting through a wall.
-            from bot_ai import observable
+            from bangbang.ai.legacy_policy import observable
             scouts=[a for a in self.arena.actors.values() if a.alive
                     and a.camp==self.camp and not a.info.get('npc_template')]
             targets = [a for a in self.arena.actors.values() if a.alive and a.camp!=self.camp

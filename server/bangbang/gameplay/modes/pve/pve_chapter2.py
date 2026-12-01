@@ -163,7 +163,7 @@ def mechanisms(arena,now):
 
 
 def ai(arena,now):
-    from bot_ai import observable,stop
+    from bangbang.ai.legacy_policy import observable,stop
     if arena.pk['finished']:return []
     packets=[]
     for actor in list(arena.actors.values()):

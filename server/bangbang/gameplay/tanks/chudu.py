@@ -322,7 +322,7 @@ class ChuDuActions(TankActions):
                 self._queue(now+400,'chu_cost',cast)
                 return packets+[self._cooldown(10,True),self._cooldown(10)]
             packets.extend(self._buff(388302,now))
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             for target in self._enemies(pos,10000,now):
                 if not team_visible(self.arena,self,target,now):continue
                 packets.extend(self._buff(388301,now,target.id))

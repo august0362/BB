@@ -91,7 +91,7 @@ class SongokuActions(TankActions):
         if slot==1 and (not target or not target.alive or target.is_untargetable()
                        or math.dist(start,target.position_at(now))>432):return []
         if slot==1 and target.camp!=self.camp:
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             if not team_visible(self.arena,self,target,now):return []
         power=self._power(now)
         self.cooldowns[slot]=now+self.skill_cooldown({0:self.fire_interval(now),1:6000,2:20000}[slot], slot)

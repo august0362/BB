@@ -177,7 +177,7 @@ class DiaoChanActions(TankActions):
 
     def _event(self,now,kind,data):
         if kind=='diao_flowers':
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             cast,index = data
             if not self.alive or cast['generation']!=self.generation:
                 return []

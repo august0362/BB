@@ -243,7 +243,7 @@ class NightWingActions(TankActions):
         if slot in (0,10) and start==dest:return []
         cost={0:0,1:15,2:60,10:25}[slot]
         if self.mp<cost or slot==10 and self.r_count==0:return []
-        from bot_ai import team_visible
+        from bangbang.ai.legacy_policy import team_visible
         target=self.arena.actors.get(target_id)
         if slot==2 and (not target or target not in enemies(self) or math.dist(start,target.position_at(now))>480
                        or not team_visible(self.arena,self,target,now)):return []

@@ -192,7 +192,7 @@ def crossing(arena,now,*,ends=None):
 
 
 def ai(arena,now):
-    from bot_ai import observable,stop as stop_tank
+    from bangbang.ai.legacy_policy import observable,stop as stop_tank
     from bangbang.gameplay.modes.pve.pve_support import explode
     if arena.pk['finished']:return []
     packets=[]

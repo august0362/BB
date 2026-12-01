@@ -20,32 +20,32 @@ from pathlib import Path
 from contextlib import ExitStack
 
 from policy import POLICY
-from battle_entry import entry_packets, ensure_test_ally
-from bot_setup import room_bots, configure_room, load_setup, BOT_MAPS, MODE_MAPS
+from bangbang.services.battle_entry import entry_packets, ensure_test_ally
+from bangbang.services.bot_setup_service import room_bots, configure_room, load_setup, BOT_MAPS, MODE_MAPS
 from bangbang.engine.battle_runtime import BattleArena, SUPPORTED_TANKS
 from bangbang.persistence.template_repo import preload as preload_combat_data
 from bangbang.engine.collision import map101_tank_bounds
 from bangbang.persistence import storage
-import inventory
-import tank_upgrade
-import tank_skins
-import tank_halos
-import character_rename
-import ranked_matches
-import cosmetic_shop
-import crystals
-import boosters
-import pve_progress
-import pve_stamina
-import offline_mail
-import economy_actions
-import normal_shop
-import world_boss_store
+from bangbang.services import inventory_service as inventory
+from bangbang.services import tank_upgrade
+from bangbang.services import tank_skins
+from bangbang.services import tank_halos
+from bangbang.services import character_rename
+from bangbang.services import ranked_service as ranked_matches
+from bangbang.services import cosmetic_shop_service as cosmetic_shop
+from bangbang.services import crystal_service as crystals
+from bangbang.services import booster_service as boosters
+from bangbang.services import pve_progress
+from bangbang.services import pve_stamina
+from bangbang.services import mail_service as offline_mail
+from bangbang.services import economy_service as economy_actions
+from bangbang.services import normal_shop_service as normal_shop
+from bangbang.services import world_boss_service as world_boss_store
 import uuid
-import military_rank
-import prebattle_selection
-import characters
-import guilds
+from bangbang.services import military_rank
+from bangbang.services import prebattle_selection
+from bangbang.services import character_service as characters
+from bangbang.services import guild_service as guilds
 import guild_protocol
 from bangbang.gameplay.modifiers import guild_combat
 import queue
@@ -487,7 +487,7 @@ def _template_batch(frames: list[bytes], state=None) -> bytes:
     # Refresh live garage data; omit ping replies from the captured session.
     result = []
     items = None
-    from player_settings import snapshot
+    from bangbang.services.player_settings_service import snapshot
     preferences = snapshot() if any(struct.unpack_from('<H',f,2)[0] in (1036,1047) for f in frames) else {}
     appearance = cosmetic_shop.snapshot() if any(struct.unpack_from('<H',f,2)[0] in (1016,1023) for f in frames) else None
     rank_stars = None
@@ -787,9 +787,9 @@ def _client_handler(conn: socket.socket, addr) -> None:
         if not resuming:
             prebattle_selection.begin(session_state, storage.garage())
         if r['map_id'] in BOT_MAPS:
-            from bot_setup import unique_room_roster
+            from bangbang.services.bot_setup_service import unique_room_roster
             unique_room_roster(session_state)
-            from bot_cosmetics import prepare_selection
+            from bangbang.ai.cosmetics import prepare_selection
             prepare_selection(session_state,resuming=resuming)
             r['room_type'] = 9 if r.get('ranked') else 2
         if not resuming:
@@ -871,7 +871,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
         if session_state["battle"] is not None and not resuming:
             return  # Ignore duplicate start requests during load or battle.
         if r['map_id'] in BOT_MAPS:
-            from bot_setup import unique_room_roster
+            from bangbang.services.bot_setup_service import unique_room_roster
             unique_room_roster(session_state)
             r['room_type']=9 if r.get('ranked') else 2  # Native ranked or normal PvP.
         r["state"] = 1  # RST_BATTLE
@@ -879,7 +879,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
             session_state['guild_build']=guilds.battle_build(world_db)
             session_state['booster_build']=boosters.battle_build(world_db,r)
             session_state["battle"] = {"scene_id": r["room_id"], "loaded": 0, "entered": False}
-            from bot_policy import prepare_match
+            from bangbang.ai.policy import prepare_match
             prepare_match(session_state)
             if r.get('room_type')==4:
                 session_state['battle']['pve_run']=uuid.uuid4().hex
@@ -1140,7 +1140,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         continue  # The wallet and personal stamina already committed together.
 
                     elif mid in (79,88):
-                        from player_settings import save
+                        from bangbang.services.player_settings_service import save
                         try:
                             reply_id,body=save(mid,payload)
                         except (ValueError,UnicodeError) as exc:
@@ -1472,7 +1472,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         session_state["tank_ext"] = tank_info["external_id"]
                         session_state["halo_id"] = tank_info.get("halo_id", 0)
                         session_state["skin_frame_type"] = tank_info.get("skin_frame_type", 0)
-                        from bot_setup import unique_room_roster
+                        from bangbang.services.bot_setup_service import unique_room_roster
                         rerolled_bots=unique_room_roster(session_state)
                         checkpoint()
                         changed = [r for r in garage_for_state(session_state)
@@ -1651,7 +1651,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                             log.warning('[sixcube] select tank: %s', exc)
                             continue
                         if record is not None:
-                            from bot_setup import unique_room_roster
+                            from bangbang.services.bot_setup_service import unique_room_roster
                             changed_bots = unique_room_roster(session_state)
                             checkpoint()
                             notify_selection(changed_bots)

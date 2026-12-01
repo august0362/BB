@@ -234,7 +234,7 @@ class MinionTurret(HuluTurret):
             packets=self.commit_hp(D(0) if tick>=20 else max(D(0),self.hp-self.max_hp*D('.05')),now)
             if not self.alive:return packets
             start=self.position_at(now)
-            from bot_ai import observable,team_visible
+            from bangbang.ai.legacy_policy import observable,team_visible
             candidates=[t for t in enemies(self) if math.dist(start,t.position_at(now))<=480
                 and (observable(self.arena,self,t,now) or team_visible(self.arena,self,t,now))
                 and self.arena.geometry.wall_contact(start,t.position_at(now)) is None and rect_contact(start,t.position_at(now),self.arena.water_rects(now)) is None]

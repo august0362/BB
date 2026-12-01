@@ -123,7 +123,7 @@ def _state(actor, brain, now):
 
 
 def _target(actor, state, now):
-    from bot_ai import observable
+    from bangbang.ai.legacy_policy import observable
     from bangbang.gameplay.modes.pve.pve_tactics import weapon_line
 
     arena, pos = actor.arena, actor.position_at(now)

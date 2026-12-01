@@ -1,6 +1,6 @@
 """Frozen player / opted-in bot crystals; native combat rules stay authoritative."""
 from bangbang.engine.combat_math import D
-from bot_loadouts import eligible
+from bangbang.ai.loadouts import eligible
 
 FLAT = {2: ('iArmor', 'iEgArmor'), 4: ('iAttack',), 5: ('iEgAtk',),
         6: ('iArmor',), 7: ('iEgArmor',), 8: ('iCentesis',), 9: ('iEgCtsis',), 12: ('iHp',)}
@@ -22,7 +22,7 @@ def apply_flat(stats, info):
 
 
 def cooldown(actor, duration, slot):
-    from military_rank import cooldown_rate
+    from bangbang.services.military_rank import cooldown_rate
     rate = bonus(actor, (16,)) + cooldown_rate(actor)
     if not rate:
         from bangbang.gameplay.modifiers.battle_levels import cooldown as native_cooldown

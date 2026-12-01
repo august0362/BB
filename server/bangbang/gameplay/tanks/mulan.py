@@ -210,7 +210,7 @@ class MulanActions(TankActions):
         target=None
         if second:
             # AI05: user-approved team visibility filter for both human and bot.
-            from bot_ai import observable
+            from bangbang.ai.legacy_policy import observable
             scouts=[a for a in self.arena.actors.values() if a.alive and a.camp==self.camp and not a.info.get('npc_template')]
             targets=[t for t in enemies(self) if math.dist(start,t.position_at(now))<=600
                      and t.has_buff(374405,now) and t.buff_sources.get(374405)==self.id

@@ -12,18 +12,18 @@ import time
 import uuid
 
 from bangbang.persistence import storage
-import bot_setup
-import boosters
-import crystals
-import cosmetic_shop
-import guilds
+from bangbang.services import bot_setup_service as bot_setup
+from bangbang.services import booster_service as boosters
+from bangbang.services import crystal_service as crystals
+from bangbang.services import cosmetic_shop_service as cosmetic_shop
+from bangbang.services import guild_service as guilds
 from bangbang.gameplay.modifiers import guild_combat
-import military_rank
-import prebattle_selection
-import ranked_matches
+from bangbang.services import military_rank
+from bangbang.services import prebattle_selection
+from bangbang.services import ranked_service as ranked_matches
 from bangbang.engine.battle_runtime import SUPPORTED_TANKS
-from multiplayer_rooms import HUB, REQUEST, REPLY, RoomError, decode_request, encode_reply
-from multiplayer_battle import service
+from bangbang.services.room_service import HUB, REQUEST, REPLY, RoomError, decode_request, encode_reply
+from bangbang.services.multiplayer_battle import service
 
 log = logging.getLogger(__name__)
 INPUT_MESSAGES = frozenset((501, 503, 510, 514))

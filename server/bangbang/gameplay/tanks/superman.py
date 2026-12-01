@@ -107,7 +107,7 @@ class SupermanActions(TankActions):
         if not self._inside(dest) or slot in (0,1) and start==dest:
             return []
         if slot==2:
-            from bot_ai import team_visible
+            from bangbang.ai.legacy_policy import team_visible
             candidates = [a for a in self.arena.actors.values() if a.alive and a.camp!=self.camp
                           and not a.is_untargetable() and math.dist(start,a.position_at(now))<=240
                           and team_visible(self.arena,self,a,now)]

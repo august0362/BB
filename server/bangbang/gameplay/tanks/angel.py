@@ -71,7 +71,7 @@ class AngelActions(TankActions):
 
     def _next_bounce(self,cast,pos,now):
         if cast['index']>=4:return []
-        from bot_ai import team_visible
+        from bangbang.ai.legacy_policy import team_visible
         choices=[a for a in self.arena.actors.values() if a.alive and not a.is_untargetable()
                  and (a.camp==self.camp or team_visible(self.arena,self,a,now))
                  and a.id not in cast['visited'] and math.dist(pos,a.position_at(now))<=336]

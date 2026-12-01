@@ -88,7 +88,7 @@ class BorrowedKits:
                     or target.info['tank_id']==10000055 or target.info['tank_id'] not in tank_action_classes()
                     or math.dist(start,target.position_at(now))>960):return []
             if target.camp!=self.camp:
-                from bot_ai import team_visible
+                from bangbang.ai.legacy_policy import team_visible
                 if not team_visible(self.arena,self,target,now):return []
             self.borrow_serial+=1;serial=self.borrow_serial
             self.borrow_sessions[serial]=dict(serial=serial,tank=target.info['tank_id'],generation=self.generation,

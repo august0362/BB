@@ -223,7 +223,7 @@ class NativeGuard:
             raise WebSocketError("Invalid native message", 1008) from exc
 
     def _validate_body(self, mid, body):
-        import characters
+        from bangbang.services import character_service as characters
         if self.role == "AUTH":
             if mid == 52:
                 # VersionCheckMessage: 3 u32 followed by one u16-length UTF-8 string.
@@ -341,7 +341,7 @@ class NativeGuard:
         Schema sources: protocol_m3_rooms.json and protocol_m3_scene.json.
         C215 is per-match selection. M8 C200 is a separate garage request.
         """
-        import characters
+        from bangbang.services import character_service as characters
         lengths = {215: 13, 509: 4, 512: 4, 552: 4, 601: 18, 602: 5, 605: 16,
                    607: 5, 610: 1, 611: 0, 614: 4}
         if mid == 600:
@@ -383,27 +383,27 @@ class NativeGuard:
                 raise ValueError('World Boss request must have an empty body')
             return
         if mid == 60002:
-            from world_boss_store import validate_meta_request
+            from bangbang.services.world_boss_service import validate_meta_request
             validate_meta_request(body)
             return
         if mid == 60000:
             # Explicit M29 HTML5-only mail-v1 extension, not guessed C271 ABI.
             # This parser checks framing/types only; GATE owns profile/economy.
-            from offline_mail import decode_request
+            from bangbang.services.mail_service import decode_request
             decode_request(body)
             return
         if mid == 60006:
-            from multiplayer_rooms import decode_request
+            from bangbang.services.room_service import decode_request
             decode_request(body)
             return
         if mid == 60004:
             # M32 versioned HTML5 economy: native C151/156/162 stay unchanged.
-            from economy_actions import decode_request
+            from bangbang.services.economy_service import decode_request
             decode_request(body)
             return
         if mid == 60008:
             # M45 shop-v1 has its own strict schema; C250 stays unchanged.
-            from normal_shop import decode_request
+            from bangbang.services.normal_shop_service import decode_request
             decode_request(body)
             return
         pos = 0

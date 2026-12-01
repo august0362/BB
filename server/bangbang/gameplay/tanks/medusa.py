@@ -123,7 +123,7 @@ class MedusaActions(TankActions):
         cast['hits'].add((target.id,target.generation))
         if len(cast['hits'])>=5:
             return packets
-        from bot_ai import team_visible
+        from bangbang.ai.legacy_policy import team_visible
         pos = target.position_at(now)
         choices = [a for a in self.arena.actors.values() if a.alive and a.camp!=self.camp
                    and not a.is_untargetable() and (a.id,a.generation) not in cast['hits']
@@ -226,7 +226,7 @@ class MedusaActions(TankActions):
             return []
         if slot in (0,10) and (not self._inside(dest) or start==dest):
             return []
-        from bot_ai import team_visible
+        from bangbang.ai.legacy_policy import team_visible
         target = self.arena.actors.get(target_id)
         if slot==1 and (not self.e_count or not target or not target.alive or target.camp==self.camp
                        or target.is_untargetable() or math.dist(start,target.position_at(now))>600

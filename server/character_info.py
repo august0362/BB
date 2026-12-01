@@ -6,9 +6,9 @@ leaderboards stay empty until their progression rules are implemented.
 import json
 import struct
 
-import guilds
-import military_rank
-import ranked_matches
+from bangbang.services import guild_service as guilds
+from bangbang.services import military_rank
+from bangbang.services import ranked_service as ranked_matches
 from bangbang.persistence import storage
 
 HTTP_ROUTES = frozenset(('observechar.php', 'crankquery.php', 'ccharrankquery.php',

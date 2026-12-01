@@ -60,7 +60,7 @@ def _eligible(actor, target, now, radius):
             or target.info.get('map_object') or target.info.get('pve_hostage')
             or target.in_stasis() or not target.is_area_targetable()):
         return False
-    from bot_ai import observable
+    from bangbang.ai.legacy_policy import observable
     return (observable(actor.arena, actor, target, now, radius)
             and rect_contact(actor.position_at(now), target.position_at(now), actor.arena.water_rects(now)) is None)
 
@@ -102,7 +102,7 @@ def _guard_position(actor, now, cursor):
               if a.alive and not a.info.get('map_object')]
     # Native24px centres, enough body clearance and a real first step out.
     from bangbang.engine.battle_runtime import DIRECTIONS
-    from bot_ai import Navigation
+    from bangbang.ai.legacy_policy import Navigation
     if not hasattr(arena, 'navigation'):
         arena.navigation = Navigation(arena.geometry)
     offsets = ((-144, 120), (144, 120), (0, 216), (-216, 0), (216, 0),

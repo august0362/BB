@@ -21,9 +21,9 @@ import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from bangbang.persistence import storage
-import offline_mail
-import mail_rewards
-from mail_rewards import RewardError
+from bangbang.services import mail_service as offline_mail
+from bangbang.services import mail_rewards
+from bangbang.services.mail_rewards import RewardError
 
 COOKIE = 'bb_admin_session'
 PREFIX = '/api/admin/'
@@ -163,7 +163,7 @@ def enable(key_path=None):
             raise ValueError('Admin key must be owned by this account and chmod 600')
         secret = stream.read(129).strip().decode('ascii')
     _access = Access(secret)
-    import admin_accounts
+    from bangbang.services import admin_accounts
     admin_accounts.initialize()
     return path
 
@@ -374,7 +374,7 @@ def handle(handler):
             _access.logout(token)
             return _send(handler, 200, dict(ok=True, authenticated=False), clear=True)
         if path == PREFIX + 'accounts' and not mutation:
-            import admin_accounts
+            from bangbang.services import admin_accounts
             values = _query(parsed.query, {'q', 'status', 'offset', 'limit'})
             offset, limit = _page(values, maximum=100)
             query = values.get('q', '').strip()
@@ -384,21 +384,21 @@ def handle(handler):
                 result = admin_accounts.accounts(db, _access.secret_hash, query, values.get('status', 'active'), offset, limit)
             return _send(handler, 200, dict(ok=True, **result))
         if path == PREFIX + 'accounts/receipt' and not mutation:
-            import admin_accounts
+            from bangbang.services import admin_accounts
             values = _query(parsed.query, {'request_id'})
             return _send(handler, 200, dict(ok=True, **admin_accounts.receipt(values.get('request_id'))))
         if path == PREFIX + 'accounts/preview' and mutation:
-            import admin_accounts
+            from bangbang.services import admin_accounts
             result, payload_hash = admin_accounts.preview(body, _access.secret_hash)
             proof, expiry = _access.prove(session, payload_hash) if payload_hash else (None, None)
             return _send(handler, 200, dict(ok=True, preview_token=proof, expires_at=expiry, **result))
         if path == PREFIX + 'accounts/execute' and mutation:
-            import admin_accounts
+            from bangbang.services import admin_accounts
             result = admin_accounts.execute(body, _access.secret_hash,
                                             lambda proof, digest: _access.check_proof(session, proof, digest))
             return _send(handler, 200, dict(ok=True, **result))
         if path == PREFIX + 'accounts/cancel' and mutation:
-            import admin_accounts
+            from bangbang.services import admin_accounts
             if set(body) != {'request_id'}:
                 raise AdminError(400, 'payload_invalid', 'Nội dung hủy thao tác tài khoản không hợp lệ.')
             return _send(handler, 200, dict(ok=True, **admin_accounts.cancel(body['request_id'])))
