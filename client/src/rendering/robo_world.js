@@ -185,6 +185,7 @@ export class RoboWorld {
   }
 
   consume(events) {
+    if (this.view.damageNumbersEnabled === false) return;
     const camera = this.view.roboCamera.snapshot();
     for (const event of events) {
       if (event.kind !== 'hpChange' || !event.position || !Number.isFinite(event.packet?.delta)) continue;
@@ -207,6 +208,10 @@ export class RoboWorld {
   }
 
   drawFloats(now) {
+    if (this.view.damageNumbersEnabled === false) {
+      if (this.floats.length) this.floats = [];
+      return;
+    }
     this.floats = this.floats.filter(record => !sampleRoboFloat(record, now).expired);
     for (const record of this.floats) {
       const sample = sampleRoboFloat(record, now);

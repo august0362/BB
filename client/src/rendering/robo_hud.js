@@ -244,6 +244,8 @@ export class RoboHud {
       onSelectAccount, onPortraitHover, portraitCopyAvailability, onChat, onSignal, onInteraction, resolveFrameAsset});
     this.root = element(this.document, 'div', 'm7-robo-hud', host);
     this.root.setAttribute('aria-label', 'Giao diện trận đấu');
+    this.hudMode = 'full';
+    this.root.dataset.hudMode = 'full';
     this.addNativeHighlightFilters();
     this.root.hidden = true; this.rows = new Map(); this.last = null;
     this.catalog = null; this.missing = new Set(); this.listeners = [];
@@ -584,6 +586,11 @@ export class RoboHud {
   resize(width, height) {
     if (width > 0 && height > 0) { this.width = width; this.height = height;
       this.root.style.width = `${width}px`; this.root.style.height = `${height}px`; }
+  }
+  setHudMode(mode) {
+    const next = mode === 'compact' || mode === 'minimal' ? mode : 'full';
+    this.hudMode = next;
+    this.root.dataset.hudMode = next;
   }
   update(options) {
     const {state, catalog, hudCatalog, now, connected = true, spectator = {},
@@ -940,7 +947,7 @@ export class RoboHud {
     this.skills.forEach(node => { node.wasReady = false; node.skillKey = null;node.tooltipCleanup?.();node.tooltipCleanup=null;node.tooltipKey=null; });
   }
   snapshot() {
-    return {visible: !this.root.hidden, width: this.width, height: this.height,
+    return {visible: !this.root.hidden, hudMode: this.hudMode, width: this.width, height: this.height,
       killBanner: {visible: !this.honor.hidden, active: this.honorCurrent ? {...this.honorCurrent} : null,
         history: this.honorHistory.map(row => ({...row}))},
       roster: (this.rosterRows || []).map(({portrait, space, ...row}) => ({...row,

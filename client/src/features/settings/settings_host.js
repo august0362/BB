@@ -4,6 +4,7 @@ export function createSettingsSurface({document:doc=globalThis.document,width=72
   const parent=doc.fullscreenElement||doc.body;
   const root=doc.createElement('div');root.className='m8-shell m85-settings-surface';
   root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Cài đặt');
+  root.tabIndex=-1;
   const stage=doc.createElement('div');stage.className='m85-settings-stage';root.append(stage);
   const inert=[];
   for(const node of parent.children)if('inert' in node){inert.push([node,node.inert]);node.inert=true;}
@@ -15,6 +16,14 @@ export function createSettingsSurface({document:doc=globalThis.document,width=72
     stage.style.transform=`translate(-50%, -50%) scale(${scale})`;
   };
   const observer=new view.ResizeObserver(resize);observer.observe(root);resize();
+  root.addEventListener('pointerdown',event=>{
+    event.stopPropagation();
+    if(event.target===root){
+      const panel=stage.querySelector('.m81-settings');
+      panel?.focus?.({preventScroll:true});
+    }
+  });
+  root.addEventListener('mousedown',event=>event.stopPropagation());
   root.addEventListener('keydown',event=>{
     if(event.key!=='Tab')return;
     const controls=[...stage.querySelectorAll('button,input,select,textarea,[tabindex]')]

@@ -35,6 +35,9 @@ export class SpriteSurface {
     this.batchCount = 0; this.batchTexture = null; this.batchAdditive = false; this.batchNearest = false;
     this.batchedSprites = 0; this.flushes = 0; this.activeProgram = 'single';
     this.bufferAllocations = 0; this.vertexUpdates = 0;
+    this.textureFiltering = 'linear';
+    this.imageSmoothingQuality = 'high';
+    this.colorFiltersEnabled = true;
     this.requestedAttributes = {alpha: false, antialias: false, depth: false, stencil: false,
       premultipliedAlpha: true, preserveDrawingBuffer: false,
       powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false};
@@ -93,10 +96,33 @@ export class SpriteSurface {
     this.contextAttributes = gl.getContextAttributes();
   }
 
+  setRenderOptions({textureFiltering, imageSmoothingQuality, colorFiltersEnabled} = {}) {
+    const nextFilter = textureFiltering === 'nearest' ? 'nearest' : textureFiltering === 'linear' ? 'linear' : this.textureFiltering;
+    const filterChanged = nextFilter !== this.textureFiltering;
+    this.textureFiltering = nextFilter;
+    if (imageSmoothingQuality === 'low' || imageSmoothingQuality === 'medium' || imageSmoothingQuality === 'high') {
+      this.imageSmoothingQuality = imageSmoothingQuality;
+    }
+    if (typeof colorFiltersEnabled === 'boolean') this.colorFiltersEnabled = colorFiltersEnabled;
+    if (filterChanged && this.gl && !this.lost) {
+      this.flush();
+      const gl = this.gl;
+      const mode = this.textureFiltering === 'nearest' ? gl.NEAREST : gl.LINEAR;
+      for (const tex of this.textures.values()) {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mode);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mode);
+      }
+    }
+  }
+
   snapshot() {
     return {backend: this.backend, preference: this.fallbackReason === 'user-compatibility' ? 'canvas' : 'auto',
       fallbackReason: this.fallbackReason, contextLost: this.lost, ...this.driver,
       restoreError: this.restoreError || null,
+      textureFiltering: this.textureFiltering,
+      imageSmoothingQuality: this.imageSmoothingQuality,
+      colorFiltersEnabled: this.colorFiltersEnabled,
       requestedAttributes: {...this.requestedAttributes}, contextAttributes: this.contextAttributes || null,
       maxTextureSize: this.maxTextureSize || null, textureBytes: this.textureBytes,
       uploads:{...this.uploadStats},prewarm:this.prewarmResult?{...this.prewarmResult}:null,
@@ -115,6 +141,10 @@ export class SpriteSurface {
   }
 
   withColorMatrix(matrix, draw, {alpha = 1, key = ''} = {}) {
+    if (!this.colorFiltersEnabled) {
+      draw();
+      return {drawn: true, applied: false};
+    }
     if (this.groupCapture) throw new Error('Nested native color filters are not supported');
     this.flush();
     const commands = []; this.groupCapture = commands;
@@ -259,7 +289,8 @@ export class SpriteSurface {
     this.bindBatchProgram();
     gl.bindTexture(gl.TEXTURE_2D, this.batchTexture);
     const nearest = this.batchNearest;
-    if (nearest) {
+    const overrideFilter = nearest && this.textureFiltering !== 'nearest';
+    if (overrideFilter) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     }
@@ -272,7 +303,7 @@ export class SpriteSurface {
       this.flushes += 1;
       gl.drawArrays(gl.TRIANGLES, 0, count * 6);
     } finally {
-      if (nearest) {
+      if (overrideFilter) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       }
@@ -289,9 +320,10 @@ export class SpriteSurface {
       throw new Error(`Ảnh ${width}×${height} vượt giới hạn texture của trình duyệt.`);
     }
     const gl = this.gl, begun=performance.now();
+    const filterMode = this.textureFiltering === 'nearest' ? gl.NEAREST : gl.LINEAR;
     value = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, value);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filterMode);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filterMode);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
@@ -354,7 +386,9 @@ export class SpriteSurface {
     if (!this.gl) {
       this.drawCalls += 1;
       const c = this.context; c.save(); c.globalAlpha = alpha;
-      if(bitmapSmoothing===false)c.imageSmoothingEnabled=false;
+      const smooth = bitmapSmoothing !== false && this.textureFiltering !== 'nearest';
+      c.imageSmoothingEnabled = smooth;
+      if (smooth && 'imageSmoothingQuality' in c) c.imageSmoothingQuality = this.imageSmoothingQuality;
       c.globalCompositeOperation = additive ? 'lighter' : 'source-over';
       c.translate(x, y);
       if (matrix) c.transform(...matrix, 0, 0); else c.rotate(rotation);
@@ -374,7 +408,7 @@ export class SpriteSurface {
     const x2 = x + hw * a + hh * c, y2 = y + hw * b + hh * d;
     const x3 = x - hw * a + hh * c, y3 = y - hw * b + hh * d;
     const texture = this.texture(image);
-    const nearest = bitmapSmoothing === false;
+    const nearest = bitmapSmoothing === false || this.textureFiltering === 'nearest';
     if (!this.batchDirect && this.batchProgram) {
       if (this.batchCount > 0 && (this.batchTexture !== texture || this.batchAdditive !== !!additive
           || this.batchNearest !== nearest || this.batchCount >= MAX_BATCH_QUADS)) {
@@ -406,7 +440,8 @@ export class SpriteSurface {
     vertices[16] = x2; vertices[17] = y2; vertices[18] = u1; vertices[19] = v1;
     vertices[20] = x3; vertices[21] = y3; vertices[22] = u0; vertices[23] = v1;
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    if (nearest) {
+    const overrideFilter = nearest && this.textureFiltering !== 'nearest';
+    if (overrideFilter) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     }
@@ -416,7 +451,7 @@ export class SpriteSurface {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices); this.vertexUpdates += 1;
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     } finally {
-      if (nearest) {
+      if (overrideFilter) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       }

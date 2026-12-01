@@ -3,12 +3,21 @@
  * gameplay behavior. Duplicate imported mappings are disabled, never double-fire.
  */
 const ACTIONS=[82,69,32,81,1000,1001,71,70,90,88,67,66,72];
+const ACTIVE_ACTIONS=[82,69,32,81,1000,1001];
 const ALLOWED=new Set([...'BCEFGHIJKLMNOPQRTUVXYZ'.split('').map(k=>k.charCodeAt(0)),
  ...Array.from({length:10},(_,i)=>48+i),32,1000,1001,...Array.from({length:10},(_,i)=>96+i)]);
 export const INPUT_ACTION_SLOTS=Object.freeze({82:10,69:1,32:2,81:4,1000:0});
 // M8.5's user-selected first-use default. An explicit empty native array means
 // the player chose ordinary casting and must never be replaced by this default.
 export const DEFAULT_QUICKCAST_SLOTS=Object.freeze([10,1,2,4]);
+export function movementKeyLookup(movementKeys={}) {
+ const up=movementKeys.up||'KeyW',down=movementKeys.down||'KeyS',left=movementKeys.left||'KeyA',right=movementKeys.right||'KeyD';
+ const map={[right]:1,[left]:2,[down]:4,[up]:8};
+ for(const [arrow,bit] of [['ArrowRight',1],['ArrowLeft',2],['ArrowDown',4],['ArrowUp',8]]){
+  if(!Object.hasOwn(map,arrow))map[arrow]=bit;
+ }
+ return Object.freeze(map);
+}
 export function quickcastSlots(options) {
  return Array.isArray(options?.skillSlot)?options.skillSlot.filter(Number.isInteger):[...DEFAULT_QUICKCAST_SLOTS];
 }
@@ -29,8 +38,8 @@ export function nativeInputOptions(settings) {
   const action=Number(m[1]),key=Number(m[2]);
   if(Object.hasOwn(mapping,action))mapping[action]=ALLOWED.has(key)?key:null;
  }
- const counts=new Map();for(const key of Object.values(mapping))if(key!==null)counts.set(key,(counts.get(key)||0)+1);
- const byKey=new Map();for(const [action,key] of Object.entries(mapping))if(key!==null&&counts.get(key)===1)byKey.set(key,Number(action));
+ const counts=new Map();for(const action of ACTIVE_ACTIONS){const key=mapping[action];if(key!==null)counts.set(key,(counts.get(key)||0)+1);}
+ const byKey=new Map();for(const action of ACTIVE_ACTIONS){const key=mapping[action];if(key!==null&&counts.get(key)===1)byKey.set(key,action);}
  const quickcast=new Set(quickcastSlots(settings?.options));
  return {mapping,byKey,quickcast,signature:JSON.stringify([mapping,[...quickcast]])};
 }

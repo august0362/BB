@@ -1,3 +1,5 @@
+import {effectiveBattleGain} from '../core/game_settings.ts';
+
 /** SoundManager.getPanning/getVol + ScrollDefine constants, current Flash.
  * Listener is the followed tank; viewport is the visible world rectangle.
  */
@@ -19,6 +21,7 @@ export class NativeBattleAudio {
   constructor(store, getSpace = () => null) {
     this.store = store; this.getSpace = getSpace;
     this.context = null; this.master = null; this.analyser = null; this.enabled = false;
+    this.masterGain = 0.5; this.muted = false;
     this.voices = new Map(); this.loops = new Map(); this.pendingLoops = new Map(); this.seen = new Set(); this.nextId = 0;
     this.history = []; this.generation = 0; this.stats = {played: 0, ended: 0, blocked: 0,
       duplicates: 0, offscreen: 0, decodeFailures: 0, missing: 0, limited: 0, peak: 0, rms: 0,
@@ -36,11 +39,27 @@ export class NativeBattleAudio {
     const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!Context) throw new Error('Trình duyệt không có AudioContext.');
     this.context = new Context();
-    this.master = this.context.createGain(); this.master.gain.value = .5;
+    this.master = this.context.createGain(); this.master.gain.value = this.muted ? 0 : this.masterGain;
     this.analyser = this.context.createAnalyser(); this.analyser.fftSize = 1024;
     this.master.connect(this.analyser); this.analyser.connect(this.context.destination);
     this.samples = new Float32Array(this.analyser.fftSize);
     return this.context;
+  }
+
+  setGain(gain) {
+    const parsed = Number(gain);
+    this.masterGain = Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0.5;
+    if (this.master) this.master.gain.value = this.muted ? 0 : this.masterGain;
+    if (this.muted || this.masterGain <= 0) this.stopAll();
+  }
+
+  applyAudioSettings(audio) {
+    if (!audio) return;
+    const gain = effectiveBattleGain(audio);
+    this.muted = gain <= 0;
+    this.masterGain = gain;
+    if (this.master) this.master.gain.value = gain;
+    if (gain <= 0) this.stopAll();
   }
 
   async setEnabled(enabled) {
@@ -49,13 +68,14 @@ export class NativeBattleAudio {
     try {
       await this.getContext().resume();
       if (this.context.state !== 'running') throw new Error('AudioContext chưa chạy.');
+      if (this.master) this.master.gain.value = this.muted ? 0 : this.masterGain;
       return true;
     } catch (error) { this.enabled = false; this.stats.blocked += 1; throw error; }
   }
 
   async play(resource, position, {eventKey = null, kind = 'effect', normalFire = false, loopId = null,
     casterId = null, objectId = null, sourceSequence = null} = {}) {
-    if (!this.enabled || !resource) return null;
+    if (!this.enabled || !resource || this.muted || this.masterGain <= 0) return null;
     const source = this.store.source(resource);
     if (!source?.exists) { this.stats.missing += 1; this.store.recordMissing(source, 'source_absent'); return null; }
     const mix = nativeSoundMix(position, this.getSpace(), normalFire);
@@ -146,7 +166,8 @@ export class NativeBattleAudio {
 
   snapshot() {
     this.sample();
-    return {...this.stats, enabled: this.enabled, contextState: this.context?.state || 'uninitialized',
+    return {...this.stats, enabled: this.enabled, muted: this.muted, masterGain: this.masterGain,
+      contextState: this.context?.state || 'uninitialized',
       contextTime: this.context?.currentTime || 0, active: this.voices.size, loops: this.loops.size, pendingLoops: this.pendingLoops.size,
       decodedBuffers: this.store.audio.size, history: this.history.map(record => ({...record}))};
   }

@@ -1,5 +1,6 @@
 import {SpriteSurface, rendererPreference, saveRendererPreference,
   graphicsQualityPreference, saveGraphicsQualityPreference} from './sprite_surface.js';
+import {gameSettingsStore, resolveEffectiveGraphicsRuntime, isBattleAudioWanted} from '../core/game_settings.ts';
 import {createBattleGeometry} from '../gameplay/battle_geometry.js';
 import {BattleInput} from '../gameplay/battle_input.js';
 import {visualPosition, visualProjectilePosition, projectileDestination,
@@ -87,19 +88,31 @@ export class BattleView {
     }});
     this.canvas = this.surface.canvas;
     this.camera = {x: 0, y: 0, zoom: 1}; this.geometry = null; this.prepared = null;
-    this.qualityPreference = graphicsQualityPreference();
+    this.settingsStore = gameSettingsStore;
+    this.settings = this.settingsStore.get();
+    this.qualityPreference = this.settings.graphics.preset || graphicsQualityPreference();
     this.adaptiveLowQuality = false; this.culledSprites = 0;
+    this.damageNumbersEnabled = this.settings.graphics.damageNumbers;
+    this.screenShakeEnabled = this.settings.graphics.screenShake;
+    this.effectsRuntime = resolveEffectiveGraphicsRuntime(this.settings.graphics, false, globalThis.devicePixelRatio || 1);
+    this.surface.setRenderOptions({
+      textureFiltering: this.effectsRuntime.textureFiltering,
+      imageSmoothingQuality: this.effectsRuntime.imageSmoothingQuality,
+      colorFiltersEnabled: this.effectsRuntime.colorFiltersEnabled,
+    });
     this._liveBuffKeys = new Set(); this._liveLinkKeys = new Set(); this._liveActorIds = new Set();
     this.roboActive = false; this.roboCamera = new RoboCamera(); this.roboWorld = new RoboWorld(this);
-    this.roboInputLife = null; this.roboSoundWanted = true;
+    this.roboInputLife = null; this.roboSoundWanted = isBattleAudioWanted(this.settings.audio);
     this.shake = new NativeScreenShake(); this.shakeOffset = {x: 0, y: 0};
     this.linkFrames = new Map(); this.linkDiagnostics = []; this.mapNpcDiagnostics = new Map();
     this.drawnResources = new Map();
     this.audio = new NativeBattleAudio(store, () => this.soundSpace());
+    this.audio.applyAudioSettings(this.settings.audio);
     store.onEvictImage = image => this.surface.releaseTexture(image);
     this.combatSeen = null; this.effects = new BattleEffects(store,
       (source, position, options) => this.playSound(source, position, options),
       (type, owner, now, position) => {
+        if (!this.screenShakeEnabled) return;
         if (position) {
           const screen = this.screenPoint(position.x, position.y);
           if (screen.x < 0 || screen.y < 0 || screen.x > this.width || screen.y > this.height) return;
@@ -158,28 +171,39 @@ export class BattleView {
       if (self?.dead) nextSpectator();
     });
     $('battle-zoom').onchange = () => { this.camera.zoom = Number($('battle-zoom').value); };
-    $('battle-sound').onclick = () => run(async () => {
-      await this.audio.setEnabled(!this.audio.enabled);
+    const toggleBattleSound = async () => {
+      const wantEnable = !this.audio.enabled;
+      if (wantEnable) {
+        const cur = this.settingsStore.get().audio;
+        this.settingsStore.updateAudio({
+          muted: false,
+          effectsOn: true,
+          masterVolume: cur.masterVolume > 0 ? cur.masterVolume : 100,
+          effectsVolume: cur.effectsVolume > 0 ? cur.effectsVolume : 60,
+        });
+        await this.audio.setEnabled(true);
+      } else {
+        await this.audio.setEnabled(false);
+        this.settingsStore.updateAudio({muted: true});
+      }
       this.roboSoundWanted = this.audio.enabled;
-      $('battle-sound').textContent = this.audio.enabled ? 'Tắt âm thanh' : 'Bật âm thanh';
+      const label = this.audio.enabled ? 'Tắt âm thanh' : 'Bật âm thanh';
+      $('battle-sound').textContent = label;
       $('battle-sound').setAttribute('aria-pressed', String(this.audio.enabled));
-    });
+      if ($('robo-sound')) $('robo-sound').textContent = label;
+    };
+    $('battle-sound').onclick = () => run(toggleBattleSound);
     this.toggleFullscreen = async () => {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await $('battle-panel').requestFullscreen();
     };
     $('battle-fullscreen').onclick = () => run(()=>this.toggleFullscreen());
-    $('robo-sound').onclick = () => run(async () => {
-      await this.audio.setEnabled(!this.audio.enabled);
-      this.roboSoundWanted = this.audio.enabled;
-      $('robo-sound').textContent = this.audio.enabled ? 'Tắt âm thanh' : 'Bật âm thanh';
-      $('battle-sound').textContent = $('robo-sound').textContent;
-      $('battle-sound').setAttribute('aria-pressed', String(this.audio.enabled));
-    });
+    $('robo-sound').onclick = () => run(toggleBattleSound);
     $('robo-fullscreen').onclick = $('battle-fullscreen').onclick;
     $('robo-renderer').value = rendererPreference();
     $('robo-renderer-apply').onclick = () => this.run(async () => {
       saveRendererPreference($('robo-renderer').value);
+      this.settingsStore.updateGraphics({renderer: $('robo-renderer').value});
       this.input.releaseAll(); window.location.reload();
     });
     $('robo-settings-close').onclick = () => { $('robo-settings').hidden = true; this.input.activate(); };
@@ -196,8 +220,10 @@ export class BattleView {
     };
     this.canvas.addEventListener('pointerdown', unlockRoboSound);
     window.addEventListener('keydown', event => {
-      if (/^(Key[WASDER]|Space|Arrow(Up|Down|Left|Right))$/.test(event.code)) unlockRoboSound();
+      if (this.input.movementMap?.[event.code] || /^(Key[WASDER]|Space|Arrow(Up|Down|Left|Right))$/.test(event.code)) unlockRoboSound();
     });
+    this.roboHud.setHudMode(this.settings.gameplay.hudMode);
+    this.unsubscribeSettings = this.settingsStore.subscribe(settings => this.applyGameSettings(settings));
     for (const node of document.querySelectorAll('[data-skill-slot]')) {
       node.onclick = () => this.input.castFromButton(Number(node.dataset.skillSlot));
       let pointerInside=false;
@@ -273,16 +299,54 @@ export class BattleView {
     if (active) { this.camera.zoom = 1; $('battle-zoom').value = '1'; this.roboCamera.reset(); }
   }
 
+  applyGameSettings(settings) {
+    if (!settings) return;
+    this.settings = settings;
+    this.qualityPreference = settings.graphics.preset;
+    this.damageNumbersEnabled = settings.graphics.damageNumbers;
+    this.screenShakeEnabled = settings.graphics.screenShake;
+    if (!this.screenShakeEnabled) {
+      this.shake.reset();
+      this.shakeOffset = {x: 0, y: 0};
+    }
+    this.effectsRuntime = resolveEffectiveGraphicsRuntime(
+      settings.graphics,
+      this.adaptiveLowQuality,
+      globalThis.devicePixelRatio || 1,
+    );
+    this.surface.setRenderOptions({
+      textureFiltering: this.effectsRuntime.textureFiltering,
+      imageSmoothingQuality: this.effectsRuntime.imageSmoothingQuality,
+      colorFiltersEnabled: this.effectsRuntime.colorFiltersEnabled,
+    });
+    this.audio.applyAudioSettings(settings.audio);
+    const wanted = isBattleAudioWanted(settings.audio);
+    this.roboSoundWanted = wanted;
+    if (!wanted && this.audio.enabled) {
+      this.audio.setEnabled(false).catch(() => {});
+    }
+    const soundLabel = this.audio.enabled && wanted ? 'Tắt âm thanh' : 'Bật âm thanh';
+    if ($('battle-sound')) {
+      $('battle-sound').textContent = soundLabel;
+      $('battle-sound').setAttribute('aria-pressed', String(this.audio.enabled && wanted));
+    }
+    if ($('robo-sound')) $('robo-sound').textContent = soundLabel;
+    this.roboHud?.setHudMode(settings.gameplay.hudMode);
+    if (this.width > 0 && this.height > 0) this.resize();
+  }
+
   effectiveQuality() {
-    if (this.qualityPreference === 'low') return 'low';
-    if (this.qualityPreference === 'high') return 'high';
-    return this.adaptiveLowQuality ? 'low' : 'high';
+    return resolveEffectiveGraphicsRuntime(
+      this.settings.graphics,
+      this.adaptiveLowQuality,
+      globalThis.devicePixelRatio || 1,
+    ).qualityTier;
   }
 
   setQualityPreference(value) {
-    saveGraphicsQualityPreference(value);
-    this.qualityPreference = value;
     this.adaptiveLowQuality = false;
+    this.settingsStore.updateGraphics({preset: value}, {applyPresetDefaults: true});
+    this.qualityPreference = this.settingsStore.get().graphics.preset;
     this.resize();
   }
 
@@ -290,8 +354,12 @@ export class BattleView {
     const rect = $('battle-stage').getBoundingClientRect();
     if (!(rect.width > 0 && rect.height > 0)) return;
     this.width = rect.width; this.height = rect.height;
-    const maxDpr = this.effectiveQuality() === 'low' ? 1 : 2;
-    const ratio = Math.min(devicePixelRatio || 1, maxDpr);
+    this.effectsRuntime = resolveEffectiveGraphicsRuntime(
+      this.settings.graphics,
+      this.adaptiveLowQuality,
+      globalThis.devicePixelRatio || 1,
+    );
+    const ratio = this.effectsRuntime.pixelRatio;
     this.surface.resize(this.width, this.height, ratio);
     this.overlay.width = Math.round(this.width * ratio); this.overlay.height = Math.round(this.height * ratio);
     this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -355,8 +423,9 @@ export class BattleView {
     if (this.error) return;
     const begun = performance.now();
     try {
-      const quality = this.effectiveQuality();
-      const skipRender = quality === 'low' && this.lastFrameAt != null && now - this.lastFrameAt < 32 && !state.result;
+      const runtime = this.effectsRuntime;
+      const skipRender = runtime.minFrameIntervalMs > 0 && this.lastFrameAt != null
+        && now - this.lastFrameAt < runtime.minFrameIntervalMs && !state.result;
       const self = state.actors[String(state.selfObjectId)];
       if (!self) return;
       if (skipRender) {
@@ -364,11 +433,12 @@ export class BattleView {
         return;
       }
       this.culledSprites = 0;
+      const settingsModalOpen = !!document.querySelector('.m85-settings-surface') || !$('robo-settings').hidden;
       if (this.roboActive) {
         this.roboWorld.drawn.spawnArrow = false;
         const inputLife = `${self.objectId}:${self.lifeEpoch}`;
         if (!self.dead && this.roboInputLife !== inputLife && this.client.canControl()
-            && !document.hidden && document.hasFocus()) {
+            && !settingsModalOpen && !document.hidden && document.hasFocus()) {
           this.input.activate(now); this.roboInputLife = inputLife;
         }
       }
@@ -390,8 +460,17 @@ export class BattleView {
       if (this.roboActive) this.roboWorld.consume(events);
       this.skillNames?.consume(events, state);
       this.effects.consume(events, state, this.geometry);
+      if (this.effects.effects.length > runtime.maxActiveEffects) {
+        let excess = this.effects.effects.length - runtime.maxActiveEffects;
+        const kept = [];
+        for (const item of this.effects.effects) {
+          if (excess > 0 && (item.kind === 'fire' || item.kind === 'explode')) { excess -= 1; continue; }
+          kept.push(item);
+        }
+        this.effects.effects = kept;
+      }
       this.effects.announcer.tick(now);
-      this.shakeOffset = this.shake.sample(now);
+      this.shakeOffset = this.screenShakeEnabled ? this.shake.sample(now) : {x: 0, y: 0};
       this.store.beginFrame?.(); this.linkDiagnostics = [];
       this.audio.sample();
       const liveBuffKeys = this._liveBuffKeys;
@@ -504,7 +583,7 @@ export class BattleView {
         const prevLow = this.adaptiveLowQuality;
         if (!prevLow && p95 > 22) this.adaptiveLowQuality = true;
         else if (prevLow && p95 < 12) this.adaptiveLowQuality = false;
-        if (this.adaptiveLowQuality !== prevLow) this.resize();
+        if (this.adaptiveLowQuality !== prevLow) this.applyGameSettings(this.settings);
       }
     } catch (error) {
       this.error = error.message; this.input.releaseAll(); this.message(`Hiển thị trận cần kiểm tra: ${error.message}`);
@@ -901,7 +980,7 @@ export class BattleView {
           } else draw(alpha);
         };
         const drawTrail = drawAlpha => {
-          if (!speedTrail?.visible || this.effectiveQuality() === 'low') return;
+          if (!speedTrail?.visible || this.effectsRuntime.effectsQuality === 'low') return;
           const speed = this.prepared.statusCatalog.speedTrail;
           row.speedTrail.drawn = this.drawFrame(speed.asset, speed.frames[speedTrail.frame],
             position.x, position.y, speedTrail.rotation, drawAlpha);
@@ -1152,7 +1231,7 @@ export class BattleView {
         c.ellipse(screen.x, screen.y + 20 * this.camera.zoom, 37 * this.camera.zoom, 18 * this.camera.zoom, 0, 0, Math.PI * 2); c.stroke();
       }
     }
-    for (const value of this.effects.floats) {
+    if (this.damageNumbersEnabled !== false) for (const value of this.effects.floats) {
       const screen = this.screenPoint(value.position.x, value.position.y), age = now - value.startedAt;
       c.globalAlpha = Math.min(1, (900 - age) / 250); c.font = `${value.fury ? '800 20' : '700 16'}px system-ui`;
       c.fillStyle = value.delta > 0 ? '#8ffa97' : '#ffe2bc'; c.strokeStyle = '#352119'; c.lineWidth = 3;
@@ -1268,7 +1347,8 @@ export class BattleView {
     const kda = selfKdaView(state);
     $('battle-kda').textContent = `${kda.kills} tổng diệt · ${kda.deaths} chết · ${kda.assists} hỗ trợ`;
     $('battle-kda').title = 'Tổng diệt gồm Robo theo trạng thái server; bảng kết quả ghi riêng số tank bị hạ.';
-    $('battle-paused').hidden = input.active || self.dead || !!state.result || !this.client.canControl();
+    $('battle-paused').hidden = input.active || self.dead || !!state.result || !this.client.canControl()
+      || !$('robo-settings').hidden || !!document.querySelector('.m85-settings-surface');
     const assets = this.store.stats();
     $('battle-asset-status').textContent = `${this.surface.backend} · ${assets.loadedImages} ảnh đã tải`
       + (assets.missing.length ? ` · ${assets.missing.length} tài nguyên hoặc cách hiển thị chưa được hỗ trợ trong bản này.` : '');
@@ -1296,6 +1376,8 @@ export class BattleView {
     return {backend: this.surface.backend, renderer: this.surface.snapshot(), error: this.error, camera: {...this.camera},
       viewport: {width: this.width, height: this.height}, frames: this.frames,
       qualityPreference: this.qualityPreference, activeQuality: this.effectiveQuality(),
+      settings: this.settings, graphicsRuntime: this.effectsRuntime,
+      hudMode: this.roboHud?.hudMode ?? 'full',
       culledSprites: this.culledSprites,
       frameIntervalMs: {p50: percentile(this.frameTimes, .5), p95: percentile(this.frameTimes, .95), p99: percentile(this.frameTimes, .99)},
       drawMs: {p50: percentile(this.drawTimes, .5), p95: percentile(this.drawTimes, .95), p99: percentile(this.drawTimes, .99)},

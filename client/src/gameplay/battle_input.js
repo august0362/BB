@@ -1,4 +1,5 @@
-import {nativeEventKey,nativeInputOptions,INPUT_ACTION_SLOTS} from './input_options.js';
+import {nativeEventKey,nativeInputOptions,INPUT_ACTION_SLOTS,movementKeyLookup} from './input_options.js';
+import {gameSettingsStore} from '../core/game_settings.ts';
 import {cooldownView, nativeControlFlags, visualPosition} from './combat_state.js';
 import {selectionMode, SELECT, KNOWN_SELECT_MASK, AI_NPC_SHADOW, AI_NPC_TANK,
   nativeTemplateId, isNativeCopyTarget, canCastOnSelf, castPolicy, targetBuffsAllowed,
@@ -6,8 +7,6 @@ import {selectionMode, SELECT, KNOWN_SELECT_MASK, AI_NPC_SHADOW, AI_NPC_TANK,
 
 // Source: EightDirectionManager.initDirEmum; opposite directions are NONE.
 const DIRECTIONS = Object.freeze({1: 3, 2: 7, 4: 5, 5: 4, 6: 6, 8: 1, 9: 2, 10: 0});
-const MOVEMENT = Object.freeze({KeyD: 1, ArrowRight: 1, KeyA: 2, ArrowLeft: 2,
-  KeyS: 4, ArrowDown: 4, KeyW: 8, ArrowUp: 8});
 const ALLOWED_SLOTS = new Set([0, 1, 2, 4, 10]);
 const AI_NPC_OBJECT_TYPE = 5; // GAME_OBJECT_TYPE.ZUOBJ_AINPC; not a template ID.
 const RANGE_FEEDBACK_MS = 900;
@@ -50,12 +49,26 @@ export function basicFireDestination(position, aim, skill) {
  */
 export class BattleInput {
   constructor({canvas, client, worldPoint, getGeometry, getTarget = null,
-    onMessage = () => {}, now = () => performance.now()}) {
+    onMessage = () => {}, now = () => performance.now(), settingsStore = gameSettingsStore}) {
     if (!canvas?.addEventListener || !client || typeof worldPoint !== 'function'
         || typeof getGeometry !== 'function') throw new TypeError('Battle input requires a canvas, client and geometry');
     this.canvas = canvas; this.client = client; this.worldPoint = worldPoint;
     this.getGeometry = getGeometry; this.getTarget = getTarget;
     this.onMessage = onMessage; this.now = now;
+    this.settingsStore = settingsStore;
+    const initialControls = this.settingsStore?.get?.().controls;
+    this.movementKeys = {...(initialControls?.movementKeys || {up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD'})};
+    this.movementMap = movementKeyLookup(this.movementKeys);
+    this.aimSensitivity = initialControls?.aimSensitivity ?? 1;
+    this.unsubscribeSettings = this.settingsStore?.subscribe?.(settings => {
+      const next = settings?.controls;
+      if (!next) return;
+      const moveChanged = JSON.stringify(next.movementKeys) !== JSON.stringify(this.movementKeys);
+      this.movementKeys = {...next.movementKeys};
+      this.movementMap = movementKeyLookup(this.movementKeys);
+      this.aimSensitivity = next.aimSensitivity ?? 1;
+      if (moveChanged) this.releaseAll('settings');
+    }) || null;
     this.document = canvas.ownerDocument ?? globalThis.document;
     this.window = this.document?.defaultView ?? globalThis.window;
     this.active = false; this.aim = null; this.pointerClient = null; this.lastMapAim = null;
@@ -189,7 +202,14 @@ export class BattleInput {
           || pointer.x > rect.right || pointer.y > rect.bottom))) {
       this.aim = null; this.targetId = 0; return;
     }
-    const aim = this.worldPoint(pointer.x, pointer.y);
+    const sensitivity = this.aimSensitivity ?? 1;
+    let sampleX = pointer.x, sampleY = pointer.y;
+    if (rect && sensitivity !== 1 && Number.isFinite(sensitivity)) {
+      const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+      sampleX = Math.max(rect.left, Math.min(rect.right, cx + (pointer.x - cx) * sensitivity));
+      sampleY = Math.max(rect.top, Math.min(rect.bottom, cy + (pointer.y - cy) * sensitivity));
+    }
+    const aim = this.worldPoint(sampleX, sampleY);
     this.aim = validPoint(aim, current.geometry) ? {x: aim.x, y: aim.y} : null;
     if (this.aim) this.lastMapAim = {...this.aim};
   }
@@ -250,10 +270,12 @@ export class BattleInput {
     if (!this.active || !current || editable(event.target)
         || event.ctrlKey || event.metaKey || event.altKey) return;
     const nativeKey=nativeEventKey(event),action=this.inputOptions.byKey.get(nativeKey);
-    if (!(code in MOVEMENT) && action!==1001 && !Object.hasOwn(INPUT_ACTION_SLOTS,action)) return;
+    const isMovement = Object.hasOwn(this.movementMap, code);
+    if (!isMovement && action!==1001 && !Object.hasOwn(INPUT_ACTION_SLOTS,action)) return;
     event.preventDefault?.();
     if (event.repeat || this.keys.has(code)) return;
     this.keys.add(code);
+    if (isMovement) return;
     if(action===1001)this.autoKey=nativeKey;
     else if(action===1000){this.heldFire=true;this.fireKey=nativeKey;this.primaryCast(this.now());}
     else if(Object.hasOwn(INPUT_ACTION_SLOTS,action))this.selectOrCast(INPUT_ACTION_SLOTS[action],this.now(),!!event.shiftKey);
@@ -277,7 +299,7 @@ export class BattleInput {
 
   direction() {
     let mask = 0;
-    for (const code of this.keys) mask |= MOVEMENT[code] ?? 0;
+    for (const code of this.keys) mask |= this.movementMap[code] ?? 0;
     return DIRECTIONS[mask] ?? 8;
   }
 
@@ -638,11 +660,14 @@ export class BattleInput {
       channelActive: !!this.channel,
       channelAim: this.channel?.aim ? Object.freeze({...this.channel.aim}) : null,
       cannonAngle: this.channel?.angle ?? null, // degrees; north=0, clockwise positive
+      movementKeys: Object.freeze({...this.movementKeys}),
+      aimSensitivity: this.aimSensitivity,
       lastReason: this.lastReason, lastAction: this.lastAction ? Object.freeze({...this.lastAction}) : null});
   }
 
   destroy() {
     this.releaseAll('destroyed'); this.destroyed = true;
+    this.unsubscribeSettings?.(); this.unsubscribeSettings = null;
     for (const [target, type, listener] of this.listeners) target.removeEventListener(type, listener);
     this.listeners.length = 0;
   }

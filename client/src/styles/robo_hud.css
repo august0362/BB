@@ -183,3 +183,12 @@
 .m811-round-banner{position:absolute;top:23%;left:50%;transform:translateX(-50%);width:min(460px,70%);text-align:center;pointer-events:none;z-index:9}
 .m7-robo-hud .m811-round-banner img{display:block;max-width:100%;width:auto;height:auto;max-height:110px;margin:auto;object-fit:contain}
 .m811-round-caption{font:bold 20px Tahoma,Arial,sans-serif;color:#fff1a8;text-shadow:0 2px 3px #001c31;margin-top:10px}
+/* HUD display modes (Full / Compact / Minimal). Score, HP/MP, skills, buffs & system controls stay accessible. */
+.m7-robo-hud[data-hud-mode="compact"] .m7-battle-chat,
+.m7-robo-hud[data-hud-mode="compact"] .m7-objective { display:none !important; }
+.m7-robo-hud[data-hud-mode="minimal"] .m7-battle-chat,
+.m7-robo-hud[data-hud-mode="minimal"] .m7-objective,
+.m7-robo-hud[data-hud-mode="minimal"] .m7-roster,
+.m7-robo-hud[data-hud-mode="minimal"] .m7-kill-feed,
+.m7-robo-hud[data-hud-mode="minimal"] .m7-signal,
+.m7-robo-hud[data-hud-mode="minimal"] .m7-map-title { display:none !important; }

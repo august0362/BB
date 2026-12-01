@@ -1205,7 +1205,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         changed,packets,error=character_rename.apply(session_state,payload,world_db)
                         reply=b''.join(_frame(m,b) for m,b in packets)
                         if changed:
-                            reply+=_template_batch([f for f in GATE_TEMPLATES if struct.unpack_from('<H',f,2)[0]==1016],session_state)
+                            reply+=_template_batch([f for f in GATE_TEMPLATES if struct.unpack_from('<H',f,2)[0] in (1016,1036)],session_state)
                         conn.sendall(reply)
                         if changed and session_state.get('room'):
                             notify_selection()

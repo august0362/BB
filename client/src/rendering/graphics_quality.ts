@@ -1,12 +1,12 @@
-import type { GraphicsQualityPreference, StorageLike } from '../types/runtime.ts';
+import type { GraphicsQualityPreference, QualityTier, StorageLike } from '../types/runtime.ts';
 
 const QUALITY_STORAGE_KEY = 'bb-graphics-quality';
-const VALID_QUALITIES: ReadonlyArray<GraphicsQualityPreference> = ['auto', 'high', 'low'];
+const VALID_QUALITIES: ReadonlyArray<GraphicsQualityPreference> = ['auto', 'low', 'medium', 'high'];
 
 export function graphicsQualityPreference(storage?: StorageLike | null): GraphicsQualityPreference {
   try {
     const raw = (storage ?? globalThis.localStorage)?.getItem(QUALITY_STORAGE_KEY);
-    if (raw === 'auto' || raw === 'high' || raw === 'low') {
+    if (raw === 'auto' || raw === 'low' || raw === 'medium' || raw === 'high') {
       return raw;
     }
     return 'auto';
@@ -31,10 +31,10 @@ export function saveGraphicsQualityPreference(
 
 export function resolveEffectiveQuality(
   preference: GraphicsQualityPreference,
-  currentAutoQuality: 'high' | 'low',
+  currentAutoQuality: QualityTier,
   p95DrawMs: number | null | undefined,
-): 'high' | 'low' {
-  if (preference === 'high' || preference === 'low') {
+): QualityTier {
+  if (preference === 'high' || preference === 'medium' || preference === 'low') {
     return preference;
   }
   if (typeof p95DrawMs !== 'number' || !Number.isFinite(p95DrawMs)) {
