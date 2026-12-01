@@ -17,7 +17,7 @@ from bangbang.engine.viewers import human, private
 from bangbang.native.accel import encode_checkpoint_graph
 
 VERSION = 1
-STATIC = {'arena','state','clock','stats','skills','buffs','effects','dash_effect','_borrow_views','_checkpoint_defaults','_buff_cache'}
+STATIC = {'arena','state','clock','stats','skills','buffs','effects','dash_effect','_borrow_views','_checkpoint_defaults','_buff_cache','_crystal_cache','_actor_buffs_cache','_speed_cache','_interval_cache','_guild_passives_cache'}
 TIMES = {'forced_until','e_second_until','r_next_charge','e_next_charge','combo_until',
          'begin','finish','previous','began','end','passive_ready_at','counter_ready_at','next_tick_at','rage_until','space_next_charge','next_stack_at','phase_end','phase_gap',
          'portal_safe_until','dora_next_tick','used_at','copied_at'}
@@ -246,6 +246,7 @@ def restore_arena(state, text, clock=None):
         if 3 in arena.actors:
             state['ally_bot'] = arena.actors[3].info
     arena.active_buffs = {k:(ident,shift(end)) for k,(ident,end) in data['buffs'].items()}
+    arena._buff_rev = getattr(arena, '_buff_rev', 0) + 1
     arena.objects = data['objects']
     arena.serial,arena.event_serial = data['serial'],data['event_serial']
     arena.rng.setstate(data['rng'])

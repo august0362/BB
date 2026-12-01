@@ -14,7 +14,7 @@ import time
 
 from bangbang.services.battle_entry import _tank_info, self_snapshot_packets
 from bangbang.engine.geometry import BattleMap
-from bangbang.persistence.template_repo import table_row, tank_stats, active_buff_effect_types
+from bangbang.persistence.template_repo import table_row, buff_row_ro, tank_stats, active_buff_effect_types
 from bangbang.engine.collision import actor_contact, circle_contact, point_at, rect_contact
 from bangbang.engine.combat_math import D, Shield, apply_damage, damage_amount, heal, quantize
 from bangbang.network.combat_codecs import move_event, skill_event, scene, stop_move
@@ -321,13 +321,48 @@ class BattleArena:
         self.event_serial += 1
         heapq.heappush(self.pending, (due, self.event_serial, callback, args))
 
+    def _non_map_actors(self):
+        actors = self.actors
+        count = len(actors)
+        cached = getattr(self, '_non_map_cache', None)
+        if cached is not None and cached[0] == count:
+            return cached[1], cached[2]
+        non_map = tuple(a for a in actors.values() if not a.info.get('map_object'))
+        borrowers = tuple(a for a in non_map if hasattr(a, 'borrowed_views'))
+        self._non_map_cache = (count, non_map, borrowers)
+        return non_map, borrowers
+
     def water_rects(self,now):
-        actors=[actor for actor in self.actors.values() if not actor.info.get('map_object')]
-        for actor in list(actors):
-            if hasattr(actor,'borrowed_views'):actors.extend(actor.borrowed_views(current=False))
-        return tuple((x-36,y-36,x+36,y+36) for actor in actors
-                     if (wall:=getattr(actor,'water_wall',None)) and wall['end']>now
-                     for _,(x,y) in wall['blocks'])
+        non_map, borrowers = self._non_map_actors()
+        has_wall = False
+        for actor in non_map:
+            wall = getattr(actor, 'water_wall', None)
+            if wall and wall['end'] > now:
+                has_wall = True
+                break
+        if not has_wall and borrowers:
+            for actor in borrowers:
+                for view in actor.borrowed_views(current=False):
+                    wall = getattr(view, 'water_wall', None)
+                    if wall and wall['end'] > now:
+                        has_wall = True
+                        break
+                if has_wall:
+                    break
+        if not has_wall:
+            return ()
+        out = []
+        for actor in non_map:
+            wall = getattr(actor, 'water_wall', None)
+            if wall and wall['end'] > now:
+                out.extend((x-36,y-36,x+36,y+36) for _,(x,y) in wall['blocks'])
+        if borrowers:
+            for actor in borrowers:
+                for view in actor.borrowed_views(current=False):
+                    wall = getattr(view, 'water_wall', None)
+                    if wall and wall['end'] > now:
+                        out.extend((x-36,y-36,x+36,y+36) for _,(x,y) in wall['blocks'])
+        return tuple(out)
 
     def clip_motion(self,start,dest,now):
         dest = self.geometry.clip_tank_motion(start,dest)
@@ -698,17 +733,28 @@ class TankActions:
         # into area hits while hidden (Stone God's approved burrow rule).
         return not self.is_untargetable()
 
+    def _own_active_buffs(self):
+        rev = getattr(self.arena, '_buff_rev', 0)
+        cached = getattr(self, '_actor_buffs_cache', None)
+        if cached is not None and cached[0] == rev:
+            return cached[1]
+        sid = self.id
+        own = tuple((t, end) for (owner, t), (_, end) in self.active_buffs.items() if owner == sid)
+        self._actor_buffs_cache = (rev, own)
+        return own
+
     def attr_bonus(self, attributes, now):
         from bangbang.gameplay.modifiers.crystal_combat import bonus
         value = bonus(self, attributes)
-        for (owner,template),(_,end) in self.active_buffs.items():
-            if self.arena.geometry.id == 40002 and 483 <= template <= 489:
+        geom_id = self.arena.geometry.id
+        for template, end in self._own_active_buffs():
+            if geom_id == 40002 and 483 <= template <= 489:
                 continue  # World Boss energy is a flat attack bonus plus 5%.
             if 500101 <= template <= 508109 or 510801 <= template <= 510839:
                 continue  # Frozen Guild passives are already in base stats.
-            if owner!=self.id or end<=now or template in (416412,416413,416415,416416,388112,336106,344207,358923,305110,305111,305112,305314,381203,381204,391103,391104,391105,330122):
+            if end<=now or template in (416412,416413,416415,416416,388112,336106,344207,358923,305110,305111,305112,305314,381203,381204,391103,391104,391105,330122):
                 continue  # Borrowed values are in stat_loans, these buffs show stacks.
-            row = table_row('BuffTemplate_table.xml',nBuffId=template)
+            row = buff_row_ro(template)
             attribute = 10 if template==358607 else int(row.get('nTypeParam',0))
             if row.get('nEffectType')=='201' and attribute in attributes:
                 amount = D(row.get('fEffectValA','0'))+D(row.get('iStackAdd','0'))*(self.buff_stacks.get(template,1)-1)
@@ -734,8 +780,29 @@ class TankActions:
         return max(D(0),value) if key not in ('iArmor','iEgArmor') else value
 
     def fire_interval(self, now):
+        rev = getattr(self.arena, '_buff_rev', 0)
+        i_fire = self.stats['iFireInterv']
+        cached = getattr(self, '_interval_cache', None)
+        if cached is not None and cached[0] == rev and cached[1] == i_fire and now < cached[2]:
+            return cached[3]
+        min_end = 2**63 - 1
+        time_decay = False
+        for template, end in self._own_active_buffs():
+            if end <= now:
+                continue
+            if end < min_end:
+                min_end = end
+            if not (500101 <= template <= 508109 or 510801 <= template <= 510839):
+                row = buff_row_ro(template)
+                attribute = 10 if template == 358607 else int(row.get('nTypeParam', 0))
+                if row.get('nEffectType') == '201' and attribute == 10 and row.get('fTimeEffectValA') and int(row.get('iCoolTime', 0)) > 0:
+                    time_decay = True
+                    break
         from bangbang.gameplay.modifiers.guild_combat import weaken_factor
-        return max(1,round(int(self.stats['iFireInterv'])/max(D('.01'),(1+self.attr_bonus((10,),now))*weaken_factor(self,(10,),now))))
+        val = max(1,round(int(i_fire)/max(D('.01'),(1+self.attr_bonus((10,),now))*weaken_factor(self,(10,),now))))
+        if not time_decay:
+            self._interval_cache = (rev, i_fire, min_end, val)
+        return val
 
     def projectile_blocked(self, target, now):
         if target.info['tank_id']==10000115 and target.dodge_projectile(now):return True
@@ -757,8 +824,8 @@ class TankActions:
 
     def cleanse(self, now):
         packets = []
-        for (owner,template) in list(self.active_buffs):
-            if owner==self.id and (table_row('BuffTemplate_table.xml',nBuffId=template).get('iAspect')=='-1'
+        for template, _ in list(self._own_active_buffs()):
+            if (buff_row_ro(template).get('iAspect')=='-1'
                     or template in (344207,344211,368305,368405) and self.buff_sources.get(template)!=self.id):
                 packets.extend(self.remove_buff(template,now))
         # Naruto's approved hit counter survives CC immunity, independently
@@ -793,7 +860,7 @@ class TankActions:
 
     @staticmethod
     def defense_buff(template):
-        row = table_row('BuffTemplate_table.xml',nBuffId=template)
+        row = buff_row_ro(template)
         if template in (350302,367406,368302,314101,383323,381307):
             return True
         return (row.get('nEffectType')=='201' and int(row.get('nTypeParam',0)) in (2,6,7)
@@ -813,9 +880,8 @@ class TankActions:
             return cached[2]
         active = []
         min_end = 2**63 - 1
-        sid = self.id
-        for (owner, t), (_, end) in self.active_buffs.items():
-            if owner == sid and end > now:
+        for t, end in self._own_active_buffs():
+            if end > now:
                 active.append(t)
                 if end < min_end:
                     min_end = end
@@ -827,15 +893,24 @@ class TankActions:
         if self.in_stasis() or (getattr(self,'dracula_ritual',None) or getattr(self,'caocao_hostage',None)) or 36 in self.buff_types(now):
             # SelfTank movement uses S1560/selfSpeed, not the root buff alone.
             return 0
+        rev = getattr(self.arena, '_buff_rev', 0)
+        i_speed = self.stats['iSpeed']
+        cached = getattr(self, '_speed_cache', None)
+        if cached is not None and cached[0] == rev and cached[1] == i_speed and now < cached[2]:
+            return cached[3]
         from bangbang.gameplay.modifiers.crystal_combat import bonus
         bonuses, slows = [float(bonus(self, (11,)))], []
         flat = 0
-        for (owner, template), (_, end) in self.active_buffs.items():
-            if owner != self.id or end <= now:
+        min_end = 2**63 - 1
+        can_cache = True
+        for template, end in self._own_active_buffs():
+            if end <= now:
                 continue
+            if end < min_end:
+                min_end = end
             if 500101 <= template <= 508109 or 510801 <= template <= 510839:
                 continue
-            row = table_row('BuffTemplate_table.xml',nBuffId=template)
+            row = buff_row_ro(template)
             if template==30106:
                 flat+=72  # Pickup is a flat speed bonus, not +7200%.
                 continue
@@ -851,7 +926,7 @@ class TankActions:
                     continue
             if (template==247 and self.info.get('pve_npc') or template==50311 and source
                     and source.info.get('pve_npc') and getattr(source,'shot_skill',0)==1000065):
-                flat-=min(100,int(self.stats['iSpeed']))
+                flat-=min(100,int(i_speed))
                 continue  # Source-approved flat slow of shield/nuclear PvE NPCs.
             if template in (391103,391104,391105,330122):continue  # V1 uses the explicit linear missing-HP bonus.
             if row.get('nEffectType')=='201' and (row.get('nTypeParam')=='11' or template==381203) and template!=358607:
@@ -868,12 +943,16 @@ class TankActions:
                 if template==350112:
                     value=.05*self.buff_stacks.get(template,1)  # Q35, not the old 10% speed.
                 if template not in (362107,384223) and row.get('fTimeEffectValA') and int(row.get('iCoolTime',0))>0:
+                    can_cache = False
                     changed = value+float(row['fTimeEffectValA'])*\
                               ((now-self.buff_started[template])//int(row['iCoolTime']))
                     value = max(0,changed) if value>0 else min(0,changed)
                 (slows if value < 0 else bonuses).append(value)
         from bangbang.gameplay.modifiers.guild_combat import weaken_factor
-        return round(max(0,int(self.stats['iSpeed'])*max(0,1+sum(bonuses)+min(slows,default=0))+flat)*float(weaken_factor(self,(11,),now)))
+        res = round(max(0,int(i_speed)*max(0,1+sum(bonuses)+min(slows,default=0))+flat)*float(weaken_factor(self,(11,),now)))
+        if can_cache:
+            self._speed_cache = (rev, i_speed, min_end, res)
+        return res
 
     def blocked(self, action, now):
         if self.arena.geometry.id == 40002:
@@ -883,7 +962,7 @@ class TankActions:
             return True
         types = self.buff_types(now)
         forced_basic = action=='attack' and getattr(self.arena,'forced_basic_actor',None)==self.id
-        charm = any(self.has_buff(t,now) and table_row('BuffTemplate_table.xml',nBuffId=t)['nEffectType']=='62'
+        charm = any(self.has_buff(t,now) and buff_row_ro(t)['nEffectType']=='62'
                     and not (forced_basic and t==314304) for t in self.buff_started) if forced_basic else 62 in types
         if 30 in types or charm:  # stun/knockup or server-controlled charm
             return True
@@ -900,10 +979,15 @@ class TankActions:
             return True
         # SkillTool.getBanSlots: silence excludes common attack; masks E/Space/R.
         mask = {0:1, 1:2, 2:4, 10:8, 4:16}.get(slot,0)
-        for (owner,template),(_,end) in self.active_buffs.items():
-            if owner!=self.id or end<=now or not mask:
+        if not mask:
+            return False
+        types = self.buff_types(now)
+        if 66 not in types and (slot == 0 or 35 not in types):
+            return False
+        for template, end in self._own_active_buffs():
+            if end <= now:
                 continue
-            row = table_row('BuffTemplate_table.xml',nBuffId=template)
+            row = buff_row_ro(template)
             effect = int(row['nEffectType'])
             if effect==66 or effect==35 and slot!=0:
                 bits = int(row.get('fEffectValB',0))
@@ -1120,10 +1204,14 @@ class TankActions:
             self.map_shield_hits=0
             self.position, self.motion = self.position_at(now), None
             packets.extend(self.interrupt(now))
+            removed_any = False
             for key,(ident,_) in list(self.active_buffs.items()):
                 if key[0] == self.id:
                     packets.append((1559,struct.pack('<II',self.id,ident)))
                     del self.active_buffs[key]
+                    removed_any = True
+            if removed_any:
+                self.arena._buff_rev = getattr(self.arena, '_buff_rev', 0) + 1
             self.on_death()
             # A death listener can deal secondary damage and create a rescue
             # actor. Notify only the recipients present when this dispatch

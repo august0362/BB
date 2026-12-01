@@ -205,4 +205,5 @@ class AsyncCheckpointWriter:
 
 
 writer = AsyncCheckpointWriter()
+storage.register_before_close(writer.flush)
 atexit.register(writer.close, 2.0)

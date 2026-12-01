@@ -1,7 +1,7 @@
 import {M81337Connection as M8Connection} from '../network/handlers/shared_rooms_handler.js';
 import {M8BattleAssets} from '../resources/ui_asset_registry.js';
 import {M8UI} from './shell_router.js';
-import {BattleView} from '../rendering/battle_view.js';
+import {fetchCatalogJson} from '../resources/catalog_cache.ts';
 import {NATIVE_TANK_IDS} from '../gameplay/tank_registry.js';
 
 const byId = id => document.getElementById(id);
@@ -9,7 +9,7 @@ let catalog = {}, assets = {}, lastState = null;
 let renderingKey = '', hallKey = '', rosterKey = '', sceneKey = '', settingsKey = '';
 let queuedState = null, renderTimer = null;
 const battleAssets = new M8BattleAssets();
-let battleView = null, outsideUI = null;
+let battleView = null, battleViewPromise = null, outsideUI = null;
 // Keep the accepted battle DOM independent of the replaced outside shell.
 document.body.append(byId('battle-panel'));
 const nativeTankIds = new Set(NATIVE_TANK_IDS);
@@ -177,6 +177,9 @@ function renderPlay(state) {
 
 function render(state) {
   lastState = state;
+  if (['selecting', 'loading', 'scene'].includes(state.play?.phase)) {
+    ensureBattleView().catch(() => {});
+  }
   if (outsideUI) { outsideUI.update(state); battleView?.update(state); return; }
   const busy = ['web', 'auth', 'gate', 'sync', 'reconnecting'].includes(state.phase), ready = state.phase === 'ready';
   byId('status-badge').textContent = phaseNames[state.phase] || state.phase;
@@ -224,21 +227,39 @@ const client = new M8Connection(state => {
   if (renderTimer != null) return;
   renderTimer = setTimeout(() => { renderTimer = null; render(queuedState); }, 80);
 }, async(scene, accountId, progress) => {
-  const prepared=await battleAssets.prepareScene(scene, accountId, progress);
-  return battleView.prepareSceneGraphics(prepared,scene,progress);
+  const [prepared, view] = await Promise.all([
+    battleAssets.prepareScene(scene, accountId, progress),
+    ensureBattleView(),
+  ]);
+  return view.prepareSceneGraphics(prepared, scene, progress);
 });
-render(client.snapshot());
+function ensureBattleView() {
+  if (battleView) return Promise.resolve(battleView);
+  if (!battleViewPromise) {
+    battleViewPromise = import('../rendering/battle_view.js').then(({BattleView}) => {
+      const view = new BattleView(client, battleAssets, run);
+      battleView = view;
+      view.onOpenSettings = () => outsideUI?.showSettings();
+      if (outsideUI) {
+        outsideUI.ready.then(() => { if (outsideUI.loaded) view.postmatch.setUI(outsideUI); });
+      }
+      view.update(lastState || client.snapshot());
+      return view;
+    }).catch(error => {
+      battleViewPromise = null;
+      throw error;
+    });
+  }
+  return battleViewPromise;
+}
 const run = async action => {
   const play = client.state.play;
   try { return await action(); }
   catch (error) { if (client.state.play === play) { play.error = error.message; client.update(); } }
 };
-battleView = new BattleView(client, battleAssets, run);
+render(client.snapshot());
 client.prepareDynamicAssets = packet => battleAssets.preparePacket(packet);
-battleView.update(client.snapshot());
 outsideUI = new M8UI({host: byId('m8-shell'), client, run, getBattleView: () => battleView});
-outsideUI.ready.then(()=>{if(outsideUI.loaded)battleView.postmatch.setUI(outsideUI);});
-battleView.onOpenSettings=()=>outsideUI.showSettings();
 outsideUI.update(client.snapshot());
 byId('login-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -293,19 +314,21 @@ const diagnostics = Object.freeze({snapshot: () => client.snapshot()});
 Object.defineProperty(window, 'bbM2', {value: diagnostics, writable: false});
 Object.defineProperty(window, 'bbM3', {value: diagnostics, writable: false});
 const battleDiagnostics = Object.freeze({snapshot: () => ({
-  ...client.snapshot(), view: battleView.snapshot(),
+  ...client.snapshot(), view: battleView?.snapshot() ?? null,
 })});
 Object.defineProperty(window, 'bbM4', {value: battleDiagnostics, writable: false});
 Object.defineProperty(window, 'bbM5', {value: battleDiagnostics, writable: false});
 Object.defineProperty(window, 'bbM6', {value: battleDiagnostics, writable: false});
 Object.defineProperty(window, 'bbM7', {value: battleDiagnostics, writable: false});
 Object.defineProperty(window, 'bbM8', {value: Object.freeze({snapshot: () => ({
-  ...client.snapshot(), ui: outsideUI.snapshot(), view: battleView.snapshot(),
+  ...client.snapshot(), ui: outsideUI.snapshot(), view: battleView?.snapshot() ?? null,
 })}), writable: false});
-Promise.all([fetch('./tank_catalog.json', {cache: 'no-store'}), fetch('./m3_asset_catalog.json', {cache: 'no-store'})])
-  .then(async responses => {
-    if (!responses.every(response => response.ok)) throw new Error('Không tải được danh mục hiển thị.');
-    [catalog, assets] = await Promise.all(responses.map(response => response.json()));
-    renderingKey = ''; hallKey = ''; if (lastState) render(lastState);
-  }).catch(() => {});
+Promise.all([
+  fetchCatalogJson('./tank_catalog.json', {errorMessage: 'Không tải được danh mục hiển thị.'}),
+  fetchCatalogJson('./m3_asset_catalog.json', {errorMessage: 'Không tải được danh mục hiển thị.'}),
+]).then(([loadedCatalog, loadedAssets]) => {
+  catalog = loadedCatalog;
+  assets = loadedAssets;
+  renderingKey = ''; hallKey = ''; if (lastState) render(lastState);
+}).catch(() => {});
 client.restore();

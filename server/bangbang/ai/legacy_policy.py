@@ -6,6 +6,8 @@ import struct
 from collections import Counter,OrderedDict,deque
 from functools import lru_cache
 
+_DIAG_DELTA = math.sqrt(2.0) - 1.0
+
 from bangbang.engine.battle_runtime import DIRECTIONS
 from bangbang.engine.collision import point_at,rect_contact
 from bangbang.network.combat_codecs import scene
@@ -188,37 +190,72 @@ class Navigation:
             if cached is not None and self.route_clear_of_blockers(cached, blockers):
                 self._route_cache.move_to_end(cache_key)
                 return [(p[0], p[1]) for p in cached]
-        def estimate(p):
-            dx,dy=abs(p[0]-end[0]),abs(p[1]-end[1])
-            return max(dx,dy)+(math.sqrt(2)-1)*min(dx,dy)
+        def _est(px, py, ex=end[0], ey=end[1], d=_DIAG_DELTA):
+            dx = px - ex
+            if dx < 0:
+                dx = -dx
+            dy = py - ey
+            if dy < 0:
+                dy = -dy
+            return (dx + d * dy) if dx >= dy else (dy + d * dx)
         # Exact unobstructed distance on this eight-neighbour grid. Euclidean
         # distance expanded many unnecessary cells on long diagonal routes.
-        queue=[(estimate(source),0,source)];cost={source:0};parent={}
+        sx, sy = source
+        ex, ey = end
+        hypot = math.hypot
+        heappush = heapq.heappush
+        heappop = heapq.heappop
+        queue=[(_est(sx, sy),0,source)];cost={source:0};parent={}
+        cost_get = cost.get
+        inf = float('inf')
         best=source
+        best_dist=hypot(sx-ex, sy-ey)
         # An ally's exclusion disc is local. Nodes far outside all those discs
         # cannot approach it below 64px; avoid repeated distance work there.
         bounds=((min(p[0] for p in blockers)-64,min(p[1] for p in blockers)-64,
                  max(p[0] for p in blockers)+64,max(p[1] for p in blockers)+64)
                 if blockers and self.geometry.id in (14,19,70) else None)
+        fast_map = self.geometry.id in (14,19,70)
+        neighbors_fn = self.neighbors if fast_map else self._neighbors
         max_expansions = 1000 if (blockers or threats) else 1500
         for _ in range(max_expansions):
             if not queue:break
-            _,g,p=heapq.heappop(queue)
+            _,g,p=heappop(queue)
             if g!=cost[p]:continue
-            if math.dist(p,end)<math.dist(best,end):best=p
+            px, py = p
+            p_dist = hypot(px-ex, py-ey)
+            if p_dist < best_dist:
+                best = p
+                best_dist = p_dist
             if p==end:break
-            edges=(self.neighbors(p) if self.geometry.id in (14,19,70) else self._neighbors(p))
+            edges = neighbors_fn(p)
+            blocker_limits = tuple((bx, by, min(64, hypot(px-bx, py-by))) for bx, by in blockers) if blockers else ()
             for q,step_cost in edges:
+                qx, qy = q
                 # Allow already-close allies to separate, but never plan a
                 # new step into their spacing. Dynamic bodies are not cached
                 # as map terrain and never include hidden enemy positions.
-                if (blockers and (bounds is None or bounds[0]<q[0]<bounds[2] and bounds[1]<q[1]<bounds[3])
-                        and any(math.dist(q,b)<min(64,math.dist(p,b)) for b in blockers)):continue
-                danger=sum(max(0,1-math.dist(q,p)/360) for p in threats) if threats else 0
+                if blocker_limits and (bounds is None or (bounds[0]<qx<bounds[2] and bounds[1]<qy<bounds[3])):
+                    blocked_q = False
+                    for bx, by, limit in blocker_limits:
+                        if abs(qx-bx) < limit and abs(qy-by) < limit and hypot(qx-bx, qy-by) < limit:
+                            blocked_q = True
+                            break
+                    if blocked_q:
+                        continue
+                if threats:
+                    danger = 0
+                    for tx, ty in threats:
+                        if abs(qx-tx) < 360 and abs(qy-ty) < 360:
+                            d = 1 - hypot(qx-tx, qy-ty)/360
+                            if d > 0:
+                                danger += d
+                else:
+                    danger = 0
                 ng=g+step_cost+danger*48
-                if ng<cost.get(q,float('inf')):
+                if ng<cost_get(q,inf):
                     cost[q]=ng;parent[q]=p
-                    heapq.heappush(queue,(ng+estimate(q),ng,q))
+                    heappush(queue,(ng+_est(qx, qy),ng,q))
         route=[];p=best
         while p!=source:route.append(p);p=parent[p]
         if self.geometry.id==19:
@@ -260,7 +297,11 @@ def _visible_kind(arena,observer,target,now,*,navigation=False):
 def _visible_line(arena,observer,target,now,radius,pos,exclude,start=None):
     if start is None:start=observer.position_at(now)
     if arena.geometry.id==40:radius=min(radius,600)
-    if math.dist(start,pos)>radius:return False
+    dx = start[0] - pos[0]
+    if dx > radius or dx < -radius:return False
+    dy = start[1] - pos[1]
+    if dy > radius or dy < -radius:return False
+    if math.hypot(dx, dy)>radius:return False
     if arena.geometry.id in (1,40):
         from bangbang.gameplay.maps.maya_map import visible_from
         if not visible_from(arena,observer,target,now):return False

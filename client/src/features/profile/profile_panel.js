@@ -1,6 +1,6 @@
 import {element,nativeText,note} from '../../core/dom_helpers.js';
 import {createNativePanel} from '../lobby/native_panel.js';
-import {openPublicGuild,openPublicTeam} from '../leaderboard/leaderboard_view.js';
+import {openPublicGuild,openPublicTeam} from '../leaderboard/public_modals.js';
 import {at,panelArt,panelAsset,nativeLabel,nativeButton,createCharacterAppearance} from '../lobby/character.js';
 import {PANEL_ART} from '../../resources/panel_art.js';
 import {companionTooltipData,createCompanionTooltip,M81317TooltipLayer} from '../pve/companion_tooltip.js';

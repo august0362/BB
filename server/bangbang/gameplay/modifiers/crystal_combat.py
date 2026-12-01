@@ -2,15 +2,35 @@
 from bangbang.engine.combat_math import D
 from bangbang.ai.loadouts import eligible
 
+_ZERO = D(0)
+
 FLAT = {2: ('iArmor', 'iEgArmor'), 4: ('iAttack',), 5: ('iEgAtk',),
         6: ('iArmor',), 7: ('iEgArmor',), 8: ('iCentesis',), 9: ('iEgCtsis',), 12: ('iHp',)}
 
 
 def bonus(actor, attributes, value_type=2):
     if not eligible(actor.id, actor.info):
-        return D(0)
-    return sum((D(value) for attr, kind, value in actor.info.get('crystals', [])
-                if kind == value_type and attr in attributes), D(0))
+        return _ZERO
+    crystals = actor.info.get('crystals')
+    if not crystals:
+        return _ZERO
+    cache = getattr(actor, '_crystal_cache', None)
+    key = (id(crystals), len(crystals))
+    if cache is None or cache[0] != key:
+        sums = {}
+        for attr, kind, value in crystals:
+            k = (kind, attr)
+            sums[k] = sums.get(k, _ZERO) + D(value)
+        cache = (key, sums)
+        actor._crystal_cache = cache
+    else:
+        sums = cache[1]
+    total = _ZERO
+    for attr in attributes:
+        val = sums.get((value_type, attr))
+        if val is not None:
+            total += val
+    return total
 
 
 def apply_flat(stats, info):

@@ -12,6 +12,8 @@ No cache survives a path call; legacy Navigation.path remains unchanged.
 import heapq
 import math
 
+_DIAG_DELTA = math.sqrt(2.0) - 1.0
+
 
 # The earlier invalid-start recovery remains separate from waypoint clipping.
 # _grid_path retains the canonical search; the native executor owns all motion.
@@ -186,14 +188,27 @@ def _grid_path(nav, start, goal, threats=(), blockers=()):
             nav._route_cache.move_to_end(cache_key)
             return [(p[0], p[1]) for p in cached]
 
-    def estimate(p):
-        dx, dy = abs(p[0]-end[0]), abs(p[1]-end[1])
-        return max(dx, dy)+(math.sqrt(2)-1)*min(dx, dy)
+    ex, ey = end
+    def _est(px, py, ex=ex, ey=ey, d=_DIAG_DELTA):
+        dx = px - ex
+        if dx < 0:
+            dx = -dx
+        dy = py - ey
+        if dy < 0:
+            dy = -dy
+        return (dx + d * dy) if dx >= dy else (dy + d * dx)
 
-    queue = [(estimate(source), 0, source)]
+    sx, sy = source
+    hypot = math.hypot
+    heappush = heapq.heappush
+    heappop = heapq.heappop
+    queue = [(_est(sx, sy), 0, source)]
     cost = {source: 0}
+    cost_get = cost.get
+    inf = float('inf')
     parent = {}
     best = source
+    best_dist = hypot(sx - ex, sy - ey)
     # Preserve the original strict rectangle on its three existing fast maps.
     # A new general rectangle must be inclusive: floating subtraction at an
     # exact64px boundary can make math.dist slightly below64. The native
@@ -207,35 +222,52 @@ def _grid_path(nav, start, goal, threats=(), blockers=()):
         # never incorrectly remove an edge close to a floating boundary.
         bounds = (math.nextafter(bounds[0], -math.inf), math.nextafter(bounds[1], -math.inf),
                   math.nextafter(bounds[2], math.inf), math.nextafter(bounds[3], math.inf))
+    neighbors_fn = nav.neighbors if original_bounds else nav._neighbors
     max_expansions = 1000 if (blockers or threats) else 1500
     for _ in range(max_expansions):
         if not queue:
             break
-        _, g, p = heapq.heappop(queue)
+        _, g, p = heappop(queue)
         if g != cost[p]:
             continue
-        if math.dist(p, end) < math.dist(best, end):
+        px, py = p
+        p_dist = hypot(px - ex, py - ey)
+        if p_dist < best_dist:
             best = p
+            best_dist = p_dist
         if p == end:
             break
-        edges = (nav.neighbors(p) if nav.geometry.id in (14, 19, 70)
-                 else nav._neighbors(p))
+        edges = neighbors_fn(p)
         # These values depend on p and each ally, never the candidate edge q.
         # Computing once retains the same strict float comparisons and order.
-        blocker_limits = tuple((b, min(64, math.dist(p, b))) for b in blockers)
+        blocker_limits = tuple((bx, by, min(64, hypot(px - bx, py - by))) for bx, by in blockers) if blockers else ()
         for q, step_cost in edges:
+            qx, qy = q
             if (bounds is not None
-                    and ((bounds[0] < q[0] < bounds[2] and bounds[1] < q[1] < bounds[3])
+                    and ((bounds[0] < qx < bounds[2] and bounds[1] < qy < bounds[3])
                          if original_bounds else
-                         (bounds[0] <= q[0] <= bounds[2] and bounds[1] <= q[1] <= bounds[3]))
-                    and any(math.dist(q, b) < limit for b, limit in blocker_limits)):
-                continue
-            danger = sum(max(0, 1-math.dist(q, p)/360) for p in threats) if threats else 0
+                         (bounds[0] <= qx <= bounds[2] and bounds[1] <= qy <= bounds[3]))):
+                blocked_q = False
+                for bx, by, limit in blocker_limits:
+                    if abs(qx - bx) < limit and abs(qy - by) < limit and hypot(qx - bx, qy - by) < limit:
+                        blocked_q = True
+                        break
+                if blocked_q:
+                    continue
+            if threats:
+                danger = 0
+                for tx, ty in threats:
+                    if abs(qx - tx) < 360 and abs(qy - ty) < 360:
+                        d = 1 - hypot(qx - tx, qy - ty) / 360
+                        if d > 0:
+                            danger += d
+            else:
+                danger = 0
             ng = g+step_cost+danger*48
-            if ng < cost.get(q, float('inf')):
+            if ng < cost_get(q, inf):
                 cost[q] = ng
                 parent[q] = p
-                heapq.heappush(queue, (ng+estimate(q), ng, q))
+                heappush(queue, (ng+_est(qx, qy), ng, q))
     route = []
     p = best
     while p != source:

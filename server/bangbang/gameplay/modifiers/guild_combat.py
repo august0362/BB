@@ -2,7 +2,7 @@
 import math
 import struct
 
-from bangbang.persistence.template_repo import table_row
+from bangbang.persistence.template_repo import table_row, buff_row_ro
 from bangbang.engine.combat_math import D
 from bangbang.ai.loadouts import eligible
 from bangbang.engine.collision import rect_contact
@@ -31,13 +31,19 @@ def weaken_buff(template):
     return 510801 <= template <= 510839
 
 
+_ONE = D(1)
+_ZERO = D(0)
+
+
 def weaken_factor(actor, attributes, now):
-    factor=D(1)
+    if not actor.buff_started:
+        return _ONE
+    factor=_ONE
     for buff in actor.buff_started:
-        if not weaken_buff(buff) or not actor.has_buff(buff,now):continue
-        row=table_row('BuffTemplate_table.xml',nBuffId=buff)
+        if not (510801 <= buff <= 510839) or not actor.has_buff(buff,now):continue
+        row=buff_row_ro(buff)
         if int(row['nTypeParam']) in attributes:
-            factor*=max(D(0),1+D(row['fEffectValA']))
+            factor*=max(_ZERO,_ONE+D(row['fEffectValA']))
     return factor
 
 
@@ -59,9 +65,17 @@ def apply_passives(stats, info):
 
 
 def spawn_passives(actor, now):
-    if not build(actor): return []
+    cache = getattr(actor, '_guild_passives_cache', None)
+    if cache is None:
+        if not build(actor):
+            actor._guild_passives_cache = ()
+            return []
+        cache = passive_ids(actor.info)
+        actor._guild_passives_cache = cache
+    if not cache:
+        return []
     packets = []
-    for template in passive_ids(actor.info):
+    for template in cache:
         if not actor.has_buff(template,now):
             packets += actor._buff(template,now)
     return packets

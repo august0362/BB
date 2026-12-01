@@ -66,6 +66,16 @@ def table_row(filename: str, **keys: int) -> dict[str, str]:
     return _matching_row(filename,str(database_path()),tuple(sorted(keys.items()))).copy()
 
 
+def table_row_ro(filename: str, **keys: int) -> dict[str, str]:
+    """Read-only cached template row; callers MUST NOT mutate the returned dict."""
+    return _matching_row(filename,str(database_path()),tuple(sorted(keys.items())))
+
+
+def buff_row_ro(template: int) -> dict[str, str]:
+    """Read-only fast lookup for BuffTemplate_table.xml; callers MUST NOT mutate."""
+    return _matching_row('BuffTemplate_table.xml',str(database_path()),(('nBuffId',template),))
+
+
 def active_buff_effect_types(templates):
     """Static template lookup only; callers still filter live owner/expiry.
 

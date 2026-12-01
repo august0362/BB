@@ -883,7 +883,7 @@ def main():
     assert not out["client_graph"]["missing_html_refs"], f"Missing HTML refs: {out['client_graph']['missing_html_refs']}"
     assert not out["client_graph"]["node_syntax_failures"], f"Node syntax errors: {out['client_graph']['node_syntax_failures']}"
     assert out["client_graph"]["dist_built"], "Missing client/dist Vite build output"
-    assert out["client_graph"]["client_cycles"] <= 1, f"Client cycles exceeded 1: {out['client_graph']['client_cycle_details']}"
+    assert out["client_graph"]["client_cycles"] == 0, f"Client cycles found: {out['client_graph']['client_cycle_details']}"
 
     if args.mode == "verify":
         out["live_e2e"] = run_live_e2e()

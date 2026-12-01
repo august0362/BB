@@ -69,15 +69,22 @@ class _ResolvedDatabaseProxy:
 
 
 _resolved_database = _ResolvedDatabaseProxy()
+_before_close_hooks = []
+
+
+def register_before_close(hook):
+    """Register a callback (e.g., background checkpoint flush) before pooled DB close."""
+    if hook not in _before_close_hooks:
+        _before_close_hooks.append(hook)
 
 
 def close_cached_connections():
     """Close all thread-local pooled SQLite connections (used when resetting DB paths in tests)."""
-    try:
-        from bangbang.persistence import async_checkpoint
-        async_checkpoint.writer.flush()
-    except Exception:
-        pass
+    for hook in list(_before_close_hooks):
+        try:
+            hook()
+        except Exception:
+            pass
     with _open_conns_lock:
         conns = list(_open_conns)
         _open_conns.clear()

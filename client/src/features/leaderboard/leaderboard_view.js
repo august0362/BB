@@ -7,6 +7,9 @@ import {createNativePanel} from '../lobby/native_panel.js';
 import {nativeButton,panelArt} from '../lobby/character.js';
 import {renderAccountPaging,ACCOUNT_PAGER_GEOMETRY} from '../lobby/account_paging.js';
 import {renderLeaderboard as renderMilitaryLeaderboard} from '../profile/profile_view.js';
+import {openPublicGuild,openPublicTeam} from './public_modals.js';
+
+export {openPublicGuild,openPublicTeam};
 
 export const LEADERBOARD_KINDS=Object.freeze([['ranked','Đấu rank'],['stars','Quân hàm'],['guild','Guild'],['team','Đội']]);
 export function leaderboardRequest(kind='stars',page=0,season='current',identity='') {
@@ -50,17 +53,6 @@ function rankTabs(ui,body) {
   }
   body.append(tabs);
   body.append(at(ui.button('Làm mới',()=>loadLeaderboard(ui,true),{disabled:ui.loading.has('leaderboard'),testId:'rank-refresh'}),744,75,96,30));
-}
-export function openPublicGuild(ui,guildId) {
-  if(ui.disposed||!Number.isSafeInteger(Number(guildId))||Number(guildId)<=0)return;
-  ui.confirm('Thông tin Guild','',null,{kind:'rank-guild-info',guildId:Number(guildId)});
-  ui.queryServer('rankGuildInfo','cGuildInfo.php',{gid:Number(guildId)},true);
-}
-export function openPublicTeam(ui,teamId,backGuildId=0) {
-  if(ui.disposed||!Number.isSafeInteger(Number(teamId))||Number(teamId)<=0)return;
-  ui.confirm('Thông tin đội','',null,{kind:'rank-team-info',teamId:Number(teamId),backGuildId});
-  ui.queryServer('rankTeamInfo','cTeamInfo.php',{tid:Number(teamId)},true);
-  ui.queryServer('rankTeamMembers','cTeamMember.php',{tid:Number(teamId)},true);
 }
 export function renderLeaderboard(ui,body) {
   const kind=ui.rankKind||'stars';
