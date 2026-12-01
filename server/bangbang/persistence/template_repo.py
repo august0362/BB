@@ -8,7 +8,7 @@ Missing fields remain absent. Consumers must not silently invent a stat/skill.
 from __future__ import annotations
 
 from functools import lru_cache
-from storage import template_rows, database_path
+from bangbang.persistence.storage import template_rows, database_path
 
 
 class _TableRows(tuple):

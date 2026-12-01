@@ -7,7 +7,7 @@ import time
 import uuid
 import secrets
 
-import storage
+from bangbang.persistence import storage
 import inventory
 import cosmetic_shop as shop
 from crystals import bag_updates, pstr

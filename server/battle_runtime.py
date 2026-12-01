@@ -14,7 +14,7 @@ import time
 
 from battle_entry import _tank_info, self_snapshot_packets
 from battle_map import BattleMap
-from combat_data import table_row, tank_stats, active_buff_effect_types
+from bangbang.persistence.template_repo import table_row, tank_stats, active_buff_effect_types
 from combat_geometry import actor_contact, circle_contact, point_at, rect_contact
 from combat_math import D, Shield, apply_damage, damage_amount, heal, quantize
 from combat_protocol import move_event, skill_event, scene, stop_move

@@ -7,8 +7,8 @@ import time
 
 import inventory
 import skin_catalog_overrides
-import storage
-from storage_import import tank_instance_payload
+from bangbang.persistence import storage
+from bangbang.persistence.storage_import import tank_instance_payload
 
 CATALOG_SETTING = 'skin_support_phase1'
 

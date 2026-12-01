@@ -20,7 +20,7 @@ import time
 import uuid
 from datetime import datetime, timezone, timedelta
 
-import storage
+from bangbang.persistence import storage
 
 SEASON_SECONDS = 14 * 86400
 ANCHOR = int(datetime(2026, 10, 28, tzinfo=timezone(timedelta(hours=7))).timestamp())

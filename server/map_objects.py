@@ -4,7 +4,7 @@ import struct
 from copy import deepcopy
 
 from battle_runtime import TankActions
-from combat_data import table_row
+from bangbang.persistence.template_repo import table_row
 from combat_math import D,quantize
 from combat_geometry import rect_contact
 from combat_protocol import scene
@@ -76,7 +76,7 @@ class MapObject(TankActions):
         # Static map actors are reconstructed from the map on load. Save every
         # change, including fields added by skills, without repeating defaults
         # for a hundred idle obstacles on every durable checkpoint.
-        from battle_persistence import STATIC
+        from bangbang.persistence.battle_persistence import STATIC
         self._checkpoint_defaults={k:deepcopy(v) for k,v in vars(self).items() if k not in STATIC}
 
     def snapshot(self,now):

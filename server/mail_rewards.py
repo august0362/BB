@@ -14,10 +14,10 @@ import uuid
 
 import inventory
 import skin_catalog_overrides
-import storage
+from bangbang.persistence import storage
 import cosmetic_shop
 from display_locale import item_name as display_item_name
-from storage_import import GARAGE_FIELDS, garage_payload, tank_instance_payload
+from bangbang.persistence.storage_import import GARAGE_FIELDS, garage_payload, tank_instance_payload
 
 MAX_INT = 0x7fffffff
 MAX_ROWS = 16

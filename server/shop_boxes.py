@@ -12,7 +12,7 @@ import secrets
 
 import economy_actions
 import mail_rewards
-import storage
+from bangbang.persistence import storage
 from mail_rewards import RewardError
 
 

@@ -4,9 +4,9 @@ import math
 import struct
 from functools import lru_cache
 
-from combat_data import table_row, tank_stats
+from bangbang.persistence.template_repo import table_row, tank_stats
 from combat_math import D
-from storage import database_path
+from bangbang.persistence.storage import database_path
 
 
 @lru_cache(maxsize=80)

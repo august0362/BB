@@ -23,9 +23,9 @@ from policy import POLICY
 from battle_entry import entry_packets, ensure_test_ally
 from bot_setup import room_bots, configure_room, load_setup, BOT_MAPS, MODE_MAPS
 from battle_runtime import BattleArena, SUPPORTED_TANKS
-from combat_data import preload as preload_combat_data
+from bangbang.persistence.template_repo import preload as preload_combat_data
 from combat_geometry import map101_tank_bounds
-import storage
+from bangbang.persistence import storage
 import inventory
 import tank_upgrade
 import tank_skins
@@ -50,9 +50,9 @@ import guild_protocol
 import guild_combat
 import queue
 import skin_effects
-from storage_import import garage_payload, tank_instance_payload
-from battle_persistence import dump_arena, restore_arena, resume_packets
-from server_logging import get_logger
+from bangbang.persistence.storage_import import garage_payload, tank_instance_payload
+from bangbang.persistence.battle_persistence import dump_arena, restore_arena, resume_packets
+from bangbang.application.logging_config import get_logger
 
 log = get_logger('sixcube')
 
@@ -218,7 +218,7 @@ def serialize_other_brief(
     # Kill banners call initFromExternalId directly and do not resolve zero,
     # unlike garage/scoreboard avatars. Resolve only the wire appearance.
     if not tank_external:
-        from combat_data import table_row
+        from bangbang.persistence.template_repo import table_row
         tank_external=int(table_row('TankUpTemplate_table.xml',nTankId=tank_id,nLevel=tank_level)['nExternal'])
     return (
         struct.pack("<I", tank_id)
@@ -919,7 +919,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
         battle=session_state.get('battle')
         actions=battle.get('actions') if battle else None
         if battle and not actions and restore_saved and saved_arena:
-            from battle_persistence import decode
+            from bangbang.persistence.battle_persistence import decode
             if not decode(saved_arena).get('pk',{}).get('finished'):return
             actions=battle['actions']=restore_arena(session_state,saved_arena)
         if not actions or actions.geometry.id not in PVE_MAPS or not actions.pk or not actions.pk['finished']:return
@@ -1878,7 +1878,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
 
 def _serve(bind="0.0.0.0", ready=None) -> None:
     global GATE_TEMPLATES
-    from cpp_backend import initialize as initialize_acceleration
+    from bangbang.native.accel import initialize as initialize_acceleration
     initialize_acceleration()
     characters.initialize()
     guilds.initialize()
@@ -1915,7 +1915,7 @@ def _serve(bind="0.0.0.0", ready=None) -> None:
 
 def start_sixcube(bind="0.0.0.0") -> None:
     # Fail required-cpp mode synchronously, before launching a daemon thread.
-    from cpp_backend import initialize as initialize_acceleration
+    from bangbang.native.accel import initialize as initialize_acceleration
     initialize_acceleration()
     ready = threading.Event()
     threading.Thread(target=_serve, args=(bind, ready), daemon=True).start()
@@ -1924,8 +1924,8 @@ def start_sixcube(bind="0.0.0.0") -> None:
 
 
 if __name__ == "__main__":
-    from server_logging import configure
-    from storage_import import initialize
+    from bangbang.application.logging_config import configure
+    from bangbang.persistence.storage_import import initialize
     configure()
     initialize()
     _serve()

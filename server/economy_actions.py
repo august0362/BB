@@ -18,7 +18,7 @@ import struct
 import time
 
 import inventory
-import storage
+from bangbang.persistence import storage
 import cosmetic_shop as shop
 import boosters
 from crystals import bag_updates, pstr

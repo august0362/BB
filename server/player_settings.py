@@ -2,7 +2,7 @@
 import json
 import struct
 
-import storage
+from bangbang.persistence import storage
 
 
 def key(mid):

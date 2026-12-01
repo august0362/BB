@@ -8,7 +8,7 @@ Raw STAT_HARM remains the actual credited damage, as in previous releases.
 """
 from copy import deepcopy
 
-from combat_data import table_row
+from bangbang.persistence.template_repo import table_row
 from combat_math import D
 
 

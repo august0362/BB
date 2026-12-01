@@ -35,12 +35,12 @@ import admin_buff
 from auth_store import Store
 from capi import handle as capi_handle
 from character_info import HTTP_ROUTES as CHARACTER_ROUTES
-from cpp_backend import initialize as initialize_acceleration, status as acceleration_status
+from bangbang.native.accel import initialize as initialize_acceleration, status as acceleration_status
 from guild_protocol import HTTP_ROUTES as GUILD_HTTP_ROUTES
 from html5_bridge import handle_websocket
-from storage_import import initialize
-from storage import connection, SCHEMA_VERSION
-from server_logging import configure, get_logger, LEVELS
+from bangbang.persistence.storage_import import initialize
+from bangbang.persistence.storage import connection, SCHEMA_VERSION
+from bangbang.application.logging_config import configure, get_logger, LEVELS
 
 log = get_logger('http')
 
@@ -244,7 +244,7 @@ class Handler(SimpleHTTPRequestHandler):
             from bot_setup import load_setup, save_setup, AI_TANKS
             try:
                 import characters
-                from storage import for_profile
+                from bangbang.persistence.storage import for_profile
                 with for_profile(characters.for_username(session['username'])):
                     setup = save_setup(self._read_json()) if path.endswith('/save') else load_setup()
                 return self._json(200,dict(success=True,setup=setup,tanks=list(AI_TANKS.values())))

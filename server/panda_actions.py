@@ -3,7 +3,7 @@ import math
 import struct
 
 from battle_runtime import TankActions
-from combat_data import table_row
+from bangbang.persistence.template_repo import table_row
 from combat_geometry import actor_contact, TANK_CONTACT_RADIUS, circle_contact, point_at
 from combat_math import D
 from combat_protocol import props, scene

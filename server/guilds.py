@@ -11,7 +11,7 @@ import struct
 import time
 import uuid
 
-import storage
+from bangbang.persistence import storage
 import inventory
 import cosmetic_shop as wallet
 from characters import pstr, read_string

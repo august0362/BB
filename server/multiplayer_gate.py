@@ -11,7 +11,7 @@ import struct
 import time
 import uuid
 
-import storage
+from bangbang.persistence import storage
 import bot_setup
 import boosters
 import crystals

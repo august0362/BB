@@ -2,7 +2,7 @@
 import math
 import struct
 
-from combat_data import table_row
+from bangbang.persistence.template_repo import table_row
 from combat_math import D
 from bot_loadouts import eligible
 from combat_geometry import rect_contact

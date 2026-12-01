@@ -75,7 +75,7 @@ class ElsaActions(TankActions):
         return packets+self.sync_speed(now)
 
     def on_control(self,source,template,now):
-        from combat_data import table_row
+        from bangbang.persistence.template_repo import table_row
         row = table_row('BuffTemplate_table.xml',nBuffId=template)
         mask = int(row.get('fEffectValB',0))
         blocked = (self.ready and (not mask or mask&2)) or (self.channel and (not mask or mask&4))
@@ -99,7 +99,7 @@ class ElsaActions(TankActions):
 
     @staticmethod
     def _silences_space(template):
-        from combat_data import table_row
+        from bangbang.persistence.template_repo import table_row
         row = table_row('BuffTemplate_table.xml',nBuffId=template)
         return row['nEffectType'] in ('35','66') and (not int(row.get('fEffectValB',0)) or int(row['fEffectValB'])&4)
 

@@ -2,7 +2,7 @@
 import hashlib
 import secrets
 import time
-from storage import connection
+from bangbang.persistence.storage import connection
 from account_lifecycle import account_lock, blocked, valid_user
 
 

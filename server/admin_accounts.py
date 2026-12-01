@@ -14,7 +14,7 @@ import unicodedata
 
 import account_lifecycle as lifecycle
 import characters
-import storage
+from bangbang.persistence import storage
 from auth_store import hash_pw
 from mail_rewards import RewardError
 

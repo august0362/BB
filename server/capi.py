@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 from urllib.parse import parse_qs, urlparse
-from storage import capture_payload
+from bangbang.persistence.storage import capture_payload
 
 
 def _read_capture(*names: str) -> bytes | None:

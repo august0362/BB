@@ -76,7 +76,7 @@ class MedusaActions(TankActions):
 
     @staticmethod
     def _silence_row(template):
-        from combat_data import table_row
+        from bangbang.persistence.template_repo import table_row
         row = table_row('BuffTemplate_table.xml',nBuffId=template)
         return int(row['nEffectType']) in (35,66) and (not int(row.get('fEffectValB',0)) or int(row.get('fEffectValB',0))&4)
 

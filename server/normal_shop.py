@@ -23,10 +23,10 @@ import economy_actions
 import inventory
 import mail_rewards
 import shop_boxes
-import storage
+from bangbang.persistence import storage
 from crystals import bag_updates
 from mail_rewards import RewardError
-from storage_import import garage_payload
+from bangbang.persistence.storage_import import garage_payload
 
 REQUEST, REPLY, VERSION = 60008, 60009, 1
 MAX_INT = 0x7fffffff

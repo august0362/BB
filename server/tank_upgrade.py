@@ -6,10 +6,10 @@ import struct
 import time
 
 import inventory
-import storage
+from bangbang.persistence import storage
 import military_rank
-from combat_data import table_row
-from storage_import import tank_instance_payload
+from bangbang.persistence.template_repo import table_row
+from bangbang.persistence.storage_import import tank_instance_payload
 
 
 def next_strength(record):

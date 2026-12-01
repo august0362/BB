@@ -158,7 +158,7 @@ class SessionLease:
         self._active_checked_at = 0.0
 
     def _row(self, sql, args):
-        import storage
+        from bangbang.persistence import storage
         with storage.connection(self.database) as db:
             return db.execute(sql, args).fetchone()
 

@@ -6,7 +6,7 @@ import time
 from collections import defaultdict
 from functools import lru_cache
 
-import storage
+from bangbang.persistence import storage
 from combat_math import D
 
 FLAT = {1: ('iAttack', 'iEgAtk'), 3: ('iCentesis', 'iEgCtsis'),

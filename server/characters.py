@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 
-import storage
+from bangbang.persistence import storage
 import starter_appearance
 import account_lifecycle
 

@@ -12,7 +12,7 @@ import json
 import struct
 
 import cosmetic_shop
-import storage
+from bangbang.persistence import storage
 
 REQUEST = 78
 NOTIFY = 1027

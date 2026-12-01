@@ -3,7 +3,7 @@ import math
 import struct
 
 from battle_runtime import TankActions
-from combat_data import table_row
+from bangbang.persistence.template_repo import table_row
 from combat_math import D,quantize
 from combat_protocol import props,scene
 from melee_common import enemies,prepare_displacement

@@ -3,7 +3,7 @@ import json
 import time
 
 import inventory
-import storage
+from bangbang.persistence import storage
 from cosmetic_shop import CAPACITY
 
 ASH = 2801001

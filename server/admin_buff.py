@@ -20,7 +20,7 @@ import threading
 import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
-import storage
+from bangbang.persistence import storage
 import offline_mail
 import mail_rewards
 from mail_rewards import RewardError
@@ -355,7 +355,7 @@ def handle(handler):
                 raise AdminError(403, 'csrf_invalid', 'Phiên xác nhận đã đổi; tải lại trang quản trị.')
             body = _json_body(handler)
         if path == PREFIX + 'logging':
-            import server_logging
+            from bangbang.application import logging_config as server_logging
             if parsed.query:
                 raise AdminError(400, 'query_invalid', 'Log không nhận tham số URL.')
             if mutation:

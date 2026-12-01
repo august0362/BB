@@ -4,9 +4,9 @@ from collections import Counter
 from functools import lru_cache
 
 from combat_geometry import point_at, rect_contact, map101_walls, map101_tank_bounds
-from storage import database_path, setting
-from combat_data import table_row
-from cpp_backend import create_index
+from bangbang.persistence.storage import database_path, setting
+from bangbang.persistence.template_repo import table_row
+from bangbang.native.accel import create_index
 
 
 @lru_cache(maxsize=8)

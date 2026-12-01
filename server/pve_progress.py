@@ -6,7 +6,7 @@ import struct
 import boosters
 import cosmetic_shop as shop
 import inventory
-import storage
+from bangbang.persistence import storage
 from pve_catalog import MAPS, CITIES, NORMAL_TO_HARD, resolve_request
 from crystals import award_packet, bag_updates
 

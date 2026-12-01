@@ -4,7 +4,7 @@ import random
 import bot_cosmetics
 import bot_loadouts
 
-from storage import connection, setting_key
+from bangbang.persistence.storage import connection, setting_key
 
 SETTING = 'pk_bot_setup'
 AI_TANKS = {10000019:'Gundam',10000001:'Iron Man',10000056:'Quan Vũ',

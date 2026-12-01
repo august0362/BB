@@ -5,7 +5,7 @@ import json
 import struct
 import time
 
-import storage
+from bangbang.persistence import storage
 
 SETTING = 'inventory'
 FIELDS = ('template_id', 'life_time', 'ext_flag', 'count', 'level', 'up_level',

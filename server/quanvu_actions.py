@@ -2,7 +2,7 @@
 import math
 import struct
 from battle_runtime import TankActions
-from combat_data import table_row as _table_row
+from bangbang.persistence.template_repo import table_row as _table_row
 from combat_math import D, heal
 from combat_geometry import TANK_CONTACT_RADIUS, point_at
 from combat_protocol import props, scene, stop_move

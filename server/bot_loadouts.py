@@ -6,7 +6,7 @@ Catalog construction happens in the lobby; combat only reads the frozen build.
 from copy import deepcopy
 from functools import lru_cache
 
-import storage
+from bangbang.persistence import storage
 
 # These two tanks have no native level-five recommendation row. Reuse the
 # corresponding native archetype's recommendation, explicitly recorded below.
@@ -28,7 +28,7 @@ def eligible(ident, info):
 def _catalog(database):
     import crystals
     import guilds
-    from combat_data import tank_stats
+    from bangbang.persistence.template_repo import tank_stats
     _, gems, positions, _, attrs, _ = crystals.catalog()
     base = {int(r['nTankId']): r for r in storage.template_rows('TankBaseTemplate_table.xml')}
     recommendations = {int(r['nTankId']): [int(v) for v in r['szRmdCrystal'].split('|')]

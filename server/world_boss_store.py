@@ -9,7 +9,7 @@ import struct
 import time
 import json
 
-import storage
+from bangbang.persistence import storage
 import cosmetic_shop as shop
 import inventory
 import boosters

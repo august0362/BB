@@ -91,7 +91,7 @@ def observe(arena, actor, brain, now):
     timer; decisions subtract sample age. No pending enemy casts, cooldowns,
     future route, input or invisible actor is used as a sensor.
     """
-    from combat_data import active_buff_effect_types
+    from bangbang.persistence.template_repo import active_buff_effect_types
 
     seen = legacy.observe(arena, actor, brain, now)
     previous = {sample['id']: sample for sample in brain.get('observations', ())}
@@ -236,7 +236,7 @@ def basic_aim(arena, actor, sample, now):
             profile = (*aim_profile, 0.0)
     if profile is None:
         return aim(arena, actor, sample, now)
-    from combat_data import table_row
+    from bangbang.persistence.template_repo import table_row
     template, multiplier, windup = profile
     start = actor.position_at(now)
     age = max(0.0, min(.8, (now-sample['observed_at'])/1000))

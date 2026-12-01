@@ -10,7 +10,7 @@ from pve_catalog import MAPS as PVE_MAPS
 import struct
 import time
 import math
-from combat_data import table_row as _table_row, tank_stats
+from bangbang.persistence.template_repo import table_row as _table_row, tank_stats
 
 BOT_OBJECT_ID = 2  # Tank object IDs must have their top six bits clear (type 0).
 

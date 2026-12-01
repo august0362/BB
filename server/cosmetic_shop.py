@@ -8,7 +8,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 import inventory
-import storage
+from bangbang.persistence import storage
 
 CATALOG = 'cosmetic_shop_catalog'
 PROFILE = 'cosmetic_shop_profile'

@@ -8,10 +8,10 @@ import struct
 import time
 import uuid
 
-import storage
+from bangbang.persistence import storage
 import inventory
 import cosmetic_shop as shop
-from storage_import import tank_instance_payload
+from bangbang.persistence.storage_import import tank_instance_payload
 
 SETTING = 'crystal_profile'
 PIECES = 8000024

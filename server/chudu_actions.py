@@ -64,7 +64,7 @@ class ChuDuActions(TankActions):
 
     def _silenced(self, now):
         # Own initial R lock (388406) is not an external silence.
-        from combat_data import table_row
+        from bangbang.persistence.template_repo import table_row
         for (owner,t),(_,end) in self.active_buffs.items():
             if owner!=self.id or end<=now or self.buff_sources.get(t)==self.id:
                 continue

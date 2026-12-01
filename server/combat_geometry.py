@@ -6,7 +6,7 @@ Map rectangles follow MapHeader/BlockInfoChunk.unSerialize in TankLib.dat.
 """
 import math
 from functools import lru_cache
-from storage import setting, database_path
+from bangbang.persistence.storage import setting, database_path
 
 TANK_CONTACT_RADIUS = 36
 # SelfTank.TANK_EDGE / SelfMoveRule.legalMove use a 72x72 movement footprint.

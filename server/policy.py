@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import socket
 import threading
-from server_logging import get_logger
+from bangbang.application.logging_config import get_logger
 
 log = get_logger('policy')
 

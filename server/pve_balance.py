@@ -10,7 +10,7 @@ from functools import lru_cache
 import json
 from pathlib import Path
 
-from combat_data import table_row
+from bangbang.persistence.template_repo import table_row
 from combat_math import D
 from pve_catalog import MAPS, NORMAL_TO_HARD, resolve_request
 

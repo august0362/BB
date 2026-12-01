@@ -7,7 +7,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 
-import storage
+from bangbang.persistence import storage
 import guilds as g
 from characters import pstr
 from cosmetic_shop import tip

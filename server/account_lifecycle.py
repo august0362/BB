@@ -7,7 +7,7 @@ existing login semantics.  Account locks never replace SQLite transactions.
 from contextlib import contextmanager
 import threading
 
-import storage
+from bangbang.persistence import storage
 
 _guard = threading.Lock()
 _locks = {}

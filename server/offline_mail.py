@@ -20,7 +20,7 @@ import time
 import unicodedata
 import uuid
 
-import storage
+from bangbang.persistence import storage
 import mail_rewards
 import account_lifecycle
 from mail_rewards import RewardError

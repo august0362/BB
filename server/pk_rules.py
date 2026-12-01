@@ -2,7 +2,7 @@
 import struct
 from pve_catalog import MAPS as PVE_MAPS
 from fractions import Fraction
-from combat_data import table_row
+from bangbang.persistence.template_repo import table_row
 
 
 BASE_MAPS=(12,14,50,169)

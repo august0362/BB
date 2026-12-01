@@ -9,7 +9,7 @@ import struct
 import time
 
 import inventory
-import storage
+from bangbang.persistence import storage
 from cosmetic_shop import tip
 
 SUPPORTED = frozenset((5500002, 5500004, 5500005, 5500006, 5500007))

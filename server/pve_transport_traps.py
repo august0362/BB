@@ -10,7 +10,7 @@ from collections import Counter
 import math
 import struct
 
-from combat_data import table_row
+from bangbang.persistence.template_repo import table_row
 from combat_geometry import actor_contact, point_at, rect_contact
 from combat_protocol import scene, stop_move
 

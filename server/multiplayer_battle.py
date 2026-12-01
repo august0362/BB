@@ -18,7 +18,7 @@ import threading
 import time
 import uuid
 
-import storage
+from bangbang.persistence import storage
 
 log = logging.getLogger(__name__)
 TICK_SECONDS = .02
@@ -543,7 +543,7 @@ class BattleService:
 
     def _snapshot_packets(self,match,profile):
         from battle_entry import entry_packets
-        from battle_persistence import resume_packets
+        from bangbang.persistence.battle_persistence import resume_packets
         actor=match.arena.actors[match.objects[profile]]
         self._clear_mailbox(match,profile)
         match.initialized.add(profile)
@@ -571,7 +571,7 @@ class BattleService:
         """
         real_ms=time.time_ns()//1000000
         if real_ms==match.clock_ms:return
-        from battle_persistence import dump_arena,restore_arena
+        from bangbang.persistence.battle_persistence import dump_arena,restore_arena
         arena=match.arena;seed=getattr(arena,'_multiplayer_navigation_seed',None)
         snapshot=dump_arena(arena)
         previous=match.clock_ms
@@ -667,7 +667,7 @@ class BattleService:
         self._persist_many([match])
 
     def _persist_many(self,matches):
-        from battle_persistence import dump_arena
+        from bangbang.persistence.battle_persistence import dump_arena
         import ranked_matches
         # The graph snapshot is computed once per room, not once per viewer.
         snapshots={m.room_id:dump_arena(m.arena) for m in matches}

@@ -1,7 +1,7 @@
 """Approved chapter-one projectile variants, using the shared damage pipeline."""
 import math
 import struct
-from combat_data import table_row
+from bangbang.persistence.template_repo import table_row
 from combat_geometry import point_at,rect_contact
 from combat_math import D
 from combat_protocol import scene

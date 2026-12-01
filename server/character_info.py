@@ -9,7 +9,7 @@ import struct
 import guilds
 import military_rank
 import ranked_matches
-import storage
+from bangbang.persistence import storage
 
 HTTP_ROUTES = frozenset(('observechar.php', 'crankquery.php', 'ccharrankquery.php',
                          'ctoppowertanklist.php', 'cchallengerankquery.php', 'crankstatus.php'))

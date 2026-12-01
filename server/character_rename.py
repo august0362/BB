@@ -5,7 +5,7 @@ import time
 import unicodedata
 
 import inventory
-import storage
+from bangbang.persistence import storage
 from cosmetic_shop import tip
 
 CARD = 2600002
