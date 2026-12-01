@@ -1,3 +1,5 @@
+import {fetchCatalogJson} from '../catalog_cache.js';
+
 // M31 exact Vietnamese display overrides. Never translate player names,
 // filenames, IDs, stats, raw templates or source audit/native* fields.
 const displayFields=new Set(['name','description','description2','title','text','tips','story','role',
@@ -9,9 +11,7 @@ const sourceNames=new WeakMap();
 export async function loadM81331Locale(url='./m81331_locale_catalog.json',{refresh=false}={}){
   if(refresh)loads.delete(url);
   if(!loads.has(url))loads.set(url,(async()=>{
-    const response=await fetch(url,{cache:'no-store'});
-    if(!response.ok)throw new Error('Không tải được bản dịch tiếng Việt M31.');
-    const value=await response.json();
+    const value=await fetchCatalogJson(url,{refresh,errorMessage:'Không tải được bản dịch tiếng Việt M31.'});
     if(value?.schemaVersion!==1||value.locale!=='vi-VN'||!value.translations||!value.scoped)
       throw new Error('Bản dịch tiếng Việt không đúng phiên bản.');
     return value;

@@ -1,4 +1,5 @@
 import {BattleAssets} from './asset_store.js';
+import {fetchCatalogJson, fetchCatalogWithSha256} from './catalog_cache.js';
 import {loadNativeGuildCatalog, mergeNativeGuildCatalog, guildSceneManifests} from './loaders/guild_assets.js';
 import {loadPKCatalog, mergePKCatalog} from '../gameplay/pk_maps.js';
 import {isBattleMap,loadModeCatalog,mergeModeCatalog} from '../gameplay/game_modes.js';
@@ -109,9 +110,9 @@ export function mergeLocalPveSupport(catalog, extra, sourceHashes) {
 }
 
 async function loadLocalPveSupport(catalog, sourceHashes) {
-  const response=await fetch('./m81342_local_pve_catalog.json',{cache:'no-store'});
-  if(!response.ok)throw new Error('Không tải được danh mục quân hỗ trợ PvE.');
-  return mergeLocalPveSupport(catalog,await response.json(),sourceHashes);
+  const extra = await fetchCatalogJson('./m81342_local_pve_catalog.json',
+    {errorMessage: 'Không tải được danh mục quân hỗ trợ PvE.'});
+  return mergeLocalPveSupport(catalog, extra, sourceHashes);
 }
 
 function imageAssets(source, descriptor) {
@@ -178,14 +179,10 @@ export class M6Assets extends BattleAssets {
     const generation = this.catalogGeneration;
     if (!this.catalogPromise) {
       this.catalogPromise = (async () => {
-        const response = await fetch(this.catalogUrl, {cache: 'no-store'});
-        if (!response.ok) throw new Error('Không tải được danh mục tài nguyên trận.');
-        const bytes = await response.arrayBuffer();
+        const {data: rawCatalog, sha256, bytes} = await fetchCatalogWithSha256(
+          this.catalogUrl, {refresh, errorMessage: 'Không tải được danh mục tài nguyên trận.'});
         // Hash precisely the bytes this page parses. The runtime audit can
         // verify large catalogs without relying on DevTools response caches.
-        const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-          .map(value => value.toString(16).padStart(2, '0')).join('');
-        const rawCatalog = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
         const guild = this.guildCatalogUrl ? await loadNativeGuildCatalog(this.guildCatalogUrl) : null;
         if (guild) mergeNativeGuildCatalog(rawCatalog, guild.catalog, sha256);
         const pk = this.pkCatalogUrl ? await loadPKCatalog(this.pkCatalogUrl) : null;
@@ -236,7 +233,7 @@ export class M6Assets extends BattleAssets {
           'm6_asset_catalog.json':sha256,'m81314_assets_catalog.json':pve.sha256});
         Object.defineProperty(catalog, 'm6Hydrated', {value: true});
         if (generation === this.catalogGeneration) {
-          this.catalog = catalog; this.catalogSha256 = sha256; this.catalogBytes = bytes.byteLength;
+          this.catalog = catalog; this.catalogSha256 = sha256; this.catalogBytes = bytes;
           this.guildCatalogSha256 = guild?.sha256 || null; this.guildCatalogBytes = guild?.bytes || 0;
           this.pkCatalogSha256 = pk?.sha256 || null;
           this.pveCatalogSha256=pve?.sha256||null;

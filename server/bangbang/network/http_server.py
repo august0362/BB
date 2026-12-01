@@ -174,11 +174,19 @@ class Handler(SimpleHTTPRequestHandler):
             return True
         accept_enc = (self.headers.get("Accept-Encoding") or "").lower()
         if fs_path.suffix.lower() in _COMPRESSIBLE_EXTS and st.st_size >= _GZIP_MIN_BYTES and "gzip" in accept_enc:
+            gz_path = fs_path.with_name(fs_path.name + ".gz")
+            gz = None
             try:
-                raw = fs_path.read_bytes()
+                if gz_path.is_file() and gz_path.stat().st_mtime_ns >= st.st_mtime_ns:
+                    gz = gz_path.read_bytes()
             except OSError:
-                return False
-            gz = gzip.compress(raw, compresslevel=3)
+                gz = None
+            if gz is None:
+                try:
+                    raw = fs_path.read_bytes()
+                except OSError:
+                    return False
+                gz = gzip.compress(raw, compresslevel=3)
             ctype = self.guess_type(str(fs_path))
             self.send_response(200)
             self.send_header("Content-Type", ctype)

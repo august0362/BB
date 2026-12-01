@@ -12,8 +12,8 @@ Nhánh làm việc: `m1/structural-refactoring` (nhánh gốc trước tái cấ
 | **M1** | Accelerated Structural Refactoring | Hoàn thành (100% kiểm thử đạt) | `8aee4db` (+ tài liệu tracker này) |
 | **M2** | Web Deployment (Linux / Incus / Tailscale) | Bị chặn (Server Linux đang offline) | Chưa triển khai từ xa |
 | **M3** | Backend Performance (Mục tiêu 50 Hz 5v5) | Hoàn thành (Benchmark + E2E đạt) | `d47082a` |
-| **M4** | Frontend Performance (60 FPS / 30 FPS) | Hoàn thành (Mock GL + Regression batch đạt; chưa đo GPU browser) | Đang commit M4 |
-| **M5** | Asset Optimization | Đang thực hiện | — |
+| **M4** | Frontend Performance (60 FPS / 30 FPS) | Hoàn thành (Mock GL + Regression batch đạt; chưa đo GPU browser) | `c0758e5` |
+| **M5** | Asset Optimization | Hoàn thành (Precompress `.json.gz` + ETag 304 + Dedupe) | Đã ghi cùng commit M5 |
 | **M6–M8** | Modernization, System Opt, AI-Ready Engine | Chờ duyệt sau M5 | — |
 
 ---
@@ -93,6 +93,26 @@ Nhánh làm việc: `m1/structural-refactoring` (nhánh gốc trước tái cấ
    - Chế độ `low` giới hạn vẽ ở ~30 FPS (`>= 32 ms`, vẫn giữ `input.tick(now)` ở 60 Hz để không trễ điều khiển), giới hạn DPR `1.0`, và ẩn vệt tốc độ trang trí (`drawTrail`) trong khi vẫn giữ nguyên mọi cảnh báo chiêu, đạn, vòng buff và hitbox. Chế độ `auto` tự chuyển giữa `high` và `low` theo p95 `drawTimes` (`> 22 ms` / `< 12 ms`).
 
 > **Kiểm thử M4**: `node --check` `0` lỗi trên toàn bộ 175 file JS, bài test mock WebGL xác nhận gom nhiều sprite cùng texture thành 1 `drawArrays` và ngắt batch đúng khi đổi blend/texture (`batchedSprites: 5, flushes: 3, drawCalls: 3`), `scratch/m1_regression.py --mode batch --skip-golden-hash` đạt (`0` top-level cycles, `js_cycles = 1`, `portable_check = 0`). **Giới hạn môi trường**: FPS/VRAM/DrawCall thực tế trên GPU trình duyệt chưa được đo trực tiếp trong môi trường CLI headless này.
+
+---
+
+## M5 — Asset Optimization (Hoàn thành)
+
+### Thay đổi chính (Precompression & Catalog Cache Deduplication)
+1. **Nén sẵn sidecar `.json.gz` cho 11 catalog JSON lớn ≥ 1 MB (`www/html5/*.json.gz`)**:
+   - Đã tạo sidecar `.json.gz` (`gzip compresslevel=6`) cho toàn bộ 11 file JSON ≥ 1 MB (`146.24 MB` bản gốc → `10.49 MB` gzip, giảm **92.8%** dung lượng truyền), thêm `/www/html5/*.json.gz` vào `.git/info/exclude` để không phình Git repo.
+   - Ví dụ: `m6_asset_catalog.json` `43.53 MB → 3.23 MB`, `m81314_assets_catalog.json` `60.44 MB → 3.42 MB`, `m7_robo_ui_catalog.json` `17.29 MB → 0.71 MB`, `m8_garage_catalog.json` `8.08 MB → 1.01 MB`.
+2. **Phục vụ trực tiếp `.gz` sidecar + ETag `304` (`server/bangbang/network/http_server.py`)**:
+   - `_serve_static_optimized()` kiểm tra `<file>.gz` còn mới (`st_mtime_ns >= source`) khi client gửi `Accept-Encoding: gzip`, đọc và trả trực tiếp mà không tốn CPU nén động `gzip.compress()` trên mỗi request; giữ nguyên `If-None-Match` `304 Not Modified` và kiểm tra khớp byte giải nén 100%.
+3. **Loại bỏ tải/hash/parse trùng lặp ở Frontend (`www/html5/src/resources/catalog_cache.js`)**:
+   - Tạo `catalog_cache.js` dùng chung (`fetchCatalogJson`, `fetchCatalogWithSha256`) gom các request đồng thời hoặc lặp lại theo URL qua `cache: 'no-cache'` (tận dụng xác thực `ETag` `304` thay vì `no-store`) và tái dùng `crypto.subtle` SHA-256 + `JSON.parse`; nối vào `ui_asset_registry.js`, `battle_catalog_loader.js`, `loaders/pve_companion_assets.js`, `loaders/locale.js` và khai báo trong `importmap` ở `www/html5/index.html`.
+   - Giải phóng texture/bộ nhớ khi rời trận đã được bảo toàn trong `BattleView.update()` (`releaseScene()` + `surface.dispose()`).
+
+### Kết quả đo & Kiểm thử M5
+- **HTTP `/html5/m6_asset_catalog.json` (Accept-Encoding: gzip)**: giảm từ `745.5 ms` (`M1`) / `964.8–1051.2 ms` (`M3`, `4.18 MB` nén động) xuống **`161.6 ms`** (`3.23 MB` sidecar nén sẵn, nhanh hơn **4.6×–6.5×** và bỏ hoàn toàn CPU nén động phía Python).
+- **Kiểm tra HTTP `If-None-Match`**: trả `304 Not Modified`; giải nén byte-by-byte payload `.json.gz` khớp `100%` với `43.53 MB` file gốc.
+- **Test unit `catalog_cache.js`**: gộp 2 `fetchCatalogJson` đồng thời thành `1` lần fetch và xác nhận hash SHA-256 + cache hit.
+- **Kiểm thử hồi quy toàn diện (`scratch/m1_regression.py --mode verify --skip-golden-hash`)**: **PASS 100%** (`176` file JS `node --check` 0 lỗi, `js_cycles = 1`, `portable_check = 0`, `cpp_abi = 1`, `239` asset URL HTTP `200`, E2E auth + solo battle + reconnect khôi phục checkpoint + 2-player multiplayer, SQLite `integrity_check = ok`).
 
 ---
 

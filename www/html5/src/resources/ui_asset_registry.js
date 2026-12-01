@@ -1,4 +1,5 @@
 import {M7Assets} from './robo_ui_loader.js';
+import {fetchCatalogJson, fetchCatalogWithSha256} from './catalog_cache.js';
 import {nativeHudFrames,nativeHudFrameGeometry} from '../rendering/robo_hud.js';
 import {element,assetImage} from '../core/dom_helpers.js';
 import {M82MenuAnimations} from '../core/menu_animation.js';
@@ -75,15 +76,13 @@ export class M8UIAssets {
       'm83_presentation_catalog','m83_chrome_catalog','m84_crystal_catalog','m84_panels_catalog','m84_flow_catalog','m85_tank_catalog',
       'm86_loading_catalog','m86_postmatch_catalog','m89_pk_catalog','m810_modes_catalog'];
     const data=await Promise.all(names.map(async name=>{
-      const response=await fetch(`./${name}.json`,{cache:'no-store'});
-      if(!response.ok)throw new Error(`Không tải được giao diện (${name}).`);
+      const url=`./${name}.json`,errorMessage=`Không tải được giao diện (${name}).`;
       if(name==='m8_garage_catalog'){
-        const bytes=await response.arrayBuffer();
-        this.garageCatalogSha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))]
-          .map(value=>value.toString(16).padStart(2,'0')).join('');
-        return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+        const {data:catalog,sha256}=await fetchCatalogWithSha256(url,{errorMessage});
+        this.garageCatalogSha256=sha256;
+        return catalog;
       }
-      return response.json();
+      return fetchCatalogJson(url,{errorMessage});
     }));
     [this.ui,this.garage,this.crystals,this.account,this.hud,this.m3,this.panels,this.shells,this.movies,this.presentation,this.chrome,this.crystalPresentation,this.accountPresentation,this.flowPresentation,this.tankPresentation,this.loadingPresentation,this.postmatchPresentation,this.pk]=data;
     this.modes=data.at(-1);
