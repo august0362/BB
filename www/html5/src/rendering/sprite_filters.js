@@ -157,23 +157,31 @@ export class NativeColorFilterRenderer {
   restoreGL() {
     const s = this.surface, gl = s.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, s.canvas.width, s.canvas.height);
-    gl.useProgram(s.program); gl.bindBuffer(gl.ARRAY_BUFFER, s.vertexBuffer);
-    gl.enableVertexAttribArray(s.positionAttribute); gl.enableVertexAttribArray(s.uvAttribute);
-    gl.vertexAttribPointer(s.positionAttribute, 2, gl.FLOAT, false, 16, 0);
-    gl.vertexAttribPointer(s.uvAttribute, 2, gl.FLOAT, false, 16, 8);
-    gl.uniform2f(s.viewUniform, s.width, s.height);
+    if (typeof s.bindMainProgram === 'function') s.bindMainProgram();
+    else {
+      gl.useProgram(s.program); gl.bindBuffer(gl.ARRAY_BUFFER, s.vertexBuffer);
+      gl.enableVertexAttribArray(s.positionAttribute); gl.enableVertexAttribArray(s.uvAttribute);
+      gl.vertexAttribPointer(s.positionAttribute, 2, gl.FLOAT, false, 16, 0);
+      gl.vertexAttribPointer(s.uvAttribute, 2, gl.FLOAT, false, 16, 8);
+      gl.uniform2f(s.viewUniform, s.width, s.height);
+    }
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0.035, 0.055, 0.07, 1);
   }
 
   renderGL(commands, matrix, bounds, alpha) {
     const s = this.surface, gl = s.gl;
+    s.flush?.();
     this.initializeGL(); const target = this.targetFor(bounds.pixelWidth, bounds.pixelHeight);
+    s.batchDirect = true;
     try {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer); gl.viewport(0, 0, target.width, target.height);
-      gl.useProgram(s.program); gl.bindBuffer(gl.ARRAY_BUFFER, s.vertexBuffer);
-      gl.enableVertexAttribArray(s.positionAttribute); gl.enableVertexAttribArray(s.uvAttribute);
-      gl.vertexAttribPointer(s.positionAttribute, 2, gl.FLOAT, false, 16, 0);
-      gl.vertexAttribPointer(s.uvAttribute, 2, gl.FLOAT, false, 16, 8);
+      if (typeof s.bindMainProgram === 'function') s.bindMainProgram();
+      else {
+        gl.useProgram(s.program); gl.bindBuffer(gl.ARRAY_BUFFER, s.vertexBuffer);
+        gl.enableVertexAttribArray(s.positionAttribute); gl.enableVertexAttribArray(s.uvAttribute);
+        gl.vertexAttribPointer(s.positionAttribute, 2, gl.FLOAT, false, 16, 0);
+        gl.vertexAttribPointer(s.uvAttribute, 2, gl.FLOAT, false, 16, 8);
+      }
       gl.uniform2f(s.viewUniform, target.width / bounds.ratio, target.height / bounds.ratio);
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       for (const command of commands) s.drawTransformed(command.image,
@@ -196,7 +204,7 @@ export class NativeColorFilterRenderer {
         bounds.x,bounds.y,0,1, x1,y1,u1,v1, bounds.x,y1,0,v1]);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.vertexData); s.vertexUpdates += 1; s.drawCalls += 1;
       gl.drawArrays(gl.TRIANGLES, 0, 6);
-    } finally { this.restoreGL(); }
+    } finally { s.batchDirect = false; this.restoreGL(); }
   }
 
   signature(commands, matrix, bounds) {

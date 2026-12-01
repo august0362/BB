@@ -1,4 +1,5 @@
-import {SpriteSurface, rendererPreference, saveRendererPreference} from './sprite_surface.js';
+import {SpriteSurface, rendererPreference, saveRendererPreference,
+  graphicsQualityPreference, saveGraphicsQualityPreference} from './sprite_surface.js';
 import {createBattleGeometry} from '../gameplay/battle_geometry.js';
 import {BattleInput} from '../gameplay/battle_input.js';
 import {visualPosition, visualProjectilePosition, projectileDestination,
@@ -86,6 +87,9 @@ export class BattleView {
     }});
     this.canvas = this.surface.canvas;
     this.camera = {x: 0, y: 0, zoom: 1}; this.geometry = null; this.prepared = null;
+    this.qualityPreference = graphicsQualityPreference();
+    this.adaptiveLowQuality = false; this.culledSprites = 0;
+    this._liveBuffKeys = new Set(); this._liveLinkKeys = new Set(); this._liveActorIds = new Set();
     this.roboActive = false; this.roboCamera = new RoboCamera(); this.roboWorld = new RoboWorld(this);
     this.roboInputLife = null; this.roboSoundWanted = true;
     this.shake = new NativeScreenShake(); this.shakeOffset = {x: 0, y: 0};
@@ -269,11 +273,25 @@ export class BattleView {
     if (active) { this.camera.zoom = 1; $('battle-zoom').value = '1'; this.roboCamera.reset(); }
   }
 
+  effectiveQuality() {
+    if (this.qualityPreference === 'low') return 'low';
+    if (this.qualityPreference === 'high') return 'high';
+    return this.adaptiveLowQuality ? 'low' : 'high';
+  }
+
+  setQualityPreference(value) {
+    saveGraphicsQualityPreference(value);
+    this.qualityPreference = value;
+    this.adaptiveLowQuality = false;
+    this.resize();
+  }
+
   resize() {
     const rect = $('battle-stage').getBoundingClientRect();
     if (!(rect.width > 0 && rect.height > 0)) return;
     this.width = rect.width; this.height = rect.height;
-    const ratio = Math.min(devicePixelRatio || 1, 2);
+    const maxDpr = this.effectiveQuality() === 'low' ? 1 : 2;
+    const ratio = Math.min(devicePixelRatio || 1, maxDpr);
     this.surface.resize(this.width, this.height, ratio);
     this.overlay.width = Math.round(this.width * ratio); this.overlay.height = Math.round(this.height * ratio);
     this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -337,8 +355,15 @@ export class BattleView {
     if (this.error) return;
     const begun = performance.now();
     try {
+      const quality = this.effectiveQuality();
+      const skipRender = quality === 'low' && this.lastFrameAt != null && now - this.lastFrameAt < 32 && !state.result;
       const self = state.actors[String(state.selfObjectId)];
       if (!self) return;
+      if (skipRender) {
+        this.input.tick(now);
+        return;
+      }
+      this.culledSprites = 0;
       if (this.roboActive) {
         this.roboWorld.drawn.spawnArrow = false;
         const inputLife = `${self.objectId}:${self.lifeEpoch}`;
@@ -369,9 +394,18 @@ export class BattleView {
       this.shakeOffset = this.shake.sample(now);
       this.store.beginFrame?.(); this.linkDiagnostics = [];
       this.audio.sample();
-      const liveBuffKeys = new Set([...Object.values(state.actors), ...Object.values(state.objects)]
-        .flatMap(actor => nativeHaloBuffVector(actor, state, this.prepared)
-          .map(buff => `${actor.objectId}:${actor.lifeEpoch}:${buff.templateId}`)));
+      const liveBuffKeys = this._liveBuffKeys;
+      liveBuffKeys.clear();
+      for (const actor of Object.values(state.actors)) {
+        for (const buff of nativeHaloBuffVector(actor, state, this.prepared)) {
+          liveBuffKeys.add(`${actor.objectId}:${actor.lifeEpoch}:${buff.templateId}`);
+        }
+      }
+      for (const actor of Object.values(state.objects)) {
+        for (const buff of nativeHaloBuffVector(actor, state, this.prepared)) {
+          liveBuffKeys.add(`${actor.objectId}:${actor.lifeEpoch}:${buff.templateId}`);
+        }
+      }
       for (const key of this.buffFirstSeen.keys()) if (!liveBuffKeys.has(key)) this.buffFirstSeen.delete(key);
       this.surface.clear(); this.context.clearRect(0, 0, this.width, this.height);
       this.drawMap();
@@ -422,9 +456,14 @@ export class BattleView {
       drawNativeTargeting(this,state,now);
       this.effects.offlinePve.draw(this,state,now);
       if (this.roboActive) { this.roboWorld.drawFloats(now); this.roboWorld.drawSelfMarker(state, now); }
-      const liveLinkKeys = new Set(this.linkDiagnostics.map(link => link.key));
+      this.surface.flush();
+      const liveLinkKeys = this._liveLinkKeys;
+      liveLinkKeys.clear();
+      for (const link of this.linkDiagnostics) liveLinkKeys.add(link.key);
       for (const key of this.linkFrames.keys()) if (!liveLinkKeys.has(key)) this.linkFrames.delete(key);
-      const liveActorIds = new Set(actors.map(actor => actor.objectId));
+      const liveActorIds = this._liveActorIds;
+      liveActorIds.clear();
+      for (const actor of actors) liveActorIds.add(actor.objectId);
       for (const id of this.positions.keys()) if (!liveActorIds.has(id)) this.positions.delete(id);
       for (const key of this.bodyTimelines.keys()) {
         const [id, epoch, change] = String(key).split(':').map(Number);
@@ -455,9 +494,18 @@ export class BattleView {
         if (this.roboActive) this.store.endRoboHudFrame();
       }
       if (this.lastFrameAt != null && now - this.lastFrameAt < 1000) this.frameTimes.push(now - this.lastFrameAt);
-      this.lastFrameAt = now; this.frames += 1; this.drawTimes.push(performance.now() - begun);
+      const drawElapsed = performance.now() - begun;
+      this.lastFrameAt = now; this.frames += 1; this.drawTimes.push(drawElapsed);
       if (this.frameTimes.length > 1200) this.frameTimes.shift();
       if (this.drawTimes.length > 1200) this.drawTimes.shift();
+      if (this.qualityPreference === 'auto' && this.frames % 30 === 0 && this.drawTimes.length >= 30) {
+        const recent = this.drawTimes.slice(-30).sort((a, b) => a - b);
+        const p95 = recent[Math.floor(recent.length * 0.95)];
+        const prevLow = this.adaptiveLowQuality;
+        if (!prevLow && p95 > 22) this.adaptiveLowQuality = true;
+        else if (prevLow && p95 < 12) this.adaptiveLowQuality = false;
+        if (this.adaptiveLowQuality !== prevLow) this.resize();
+      }
     } catch (error) {
       this.error = error.message; this.input.releaseAll(); this.message(`Hiển thị trận cần kiểm tra: ${error.message}`);
       this.recovery.show(error);
@@ -535,7 +583,10 @@ export class BattleView {
     const radius = (Math.abs(drawWidth) * Math.hypot(matrix[0],matrix[1])
       + Math.abs(drawHeight) * Math.hypot(matrix[2],matrix[3])) * zoom * transform.scale;
     const drawX = pos.x * transform.scale + transform.x, drawY = pos.y * transform.scale + transform.y;
-    if (drawX < -radius || drawY < -radius || drawX > this.width + radius || drawY > this.height + radius) return false;
+    if (drawX < -radius || drawY < -radius || drawX > this.width + radius || drawY > this.height + radius) {
+      this.culledSprites += 1;
+      return false;
+    }
     this.surface.draw(image, {sx: frame.sx, sy: frame.sy, sw: frame.w, sh: frame.h,
       x: pos.x, y: pos.y, width: drawWidth * zoom, height: drawHeight * zoom, matrix, alpha, additive,
       // Native SWF bitmap fills 0x42/0x43 explicitly disable interpolation.
@@ -850,7 +901,7 @@ export class BattleView {
           } else draw(alpha);
         };
         const drawTrail = drawAlpha => {
-          if (!speedTrail?.visible) return;
+          if (!speedTrail?.visible || this.effectiveQuality() === 'low') return;
           const speed = this.prepared.statusCatalog.speedTrail;
           row.speedTrail.drawn = this.drawFrame(speed.asset, speed.frames[speedTrail.frame],
             position.x, position.y, speedTrail.rotation, drawAlpha);
@@ -1244,6 +1295,8 @@ export class BattleView {
     };
     return {backend: this.surface.backend, renderer: this.surface.snapshot(), error: this.error, camera: {...this.camera},
       viewport: {width: this.width, height: this.height}, frames: this.frames,
+      qualityPreference: this.qualityPreference, activeQuality: this.effectiveQuality(),
+      culledSprites: this.culledSprites,
       frameIntervalMs: {p50: percentile(this.frameTimes, .5), p95: percentile(this.frameTimes, .95), p99: percentile(this.frameTimes, .99)},
       drawMs: {p50: percentile(this.drawTimes, .5), p95: percentile(this.drawTimes, .95), p99: percentile(this.drawTimes, .99)},
       drawCalls: this.surface.drawCalls, textureBytes: this.surface.textureBytes,

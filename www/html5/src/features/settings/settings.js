@@ -1,6 +1,7 @@
 import {element, actionButton, field, selectInput, note} from '../../core/dom_helpers.js';
 import {createNativePanel} from '../lobby/native_panel.js';
-import {rendererPreference, saveRendererPreference} from '../../rendering/sprite_surface.js';
+import {rendererPreference, saveRendererPreference,
+  graphicsQualityPreference, saveGraphicsQualityPreference} from '../../rendering/sprite_surface.js';
 import {nativeEventKey,quickcastSlots,DEFAULT_QUICKCAST_SLOTS} from '../../gameplay/input_options.js';
 import {M85_SETTINGS_ASSETS} from '../../resources/loaders/settings_assets.js';
 import {nativeMenuFilters} from '../lobby/chrome.js';
@@ -400,6 +401,22 @@ export class M81Settings {
       const renderer=selectInput([{value:'auto',label:'Tự động · ưu tiên GPU'},{value:'canvas',label:'Tương thích · Canvas 2D'}],rendererPreference());renderer.dataset.testid='m8-renderer';
       body.append(field('Đồ họa trong trận',renderer),note('Lưu tại trình duyệt này. Tải lại trang để áp dụng chế độ đồ họa.'));
       body.append(this.button('Lưu đồ họa và tải lại',()=>{saveRendererPreference(renderer.value);globalThis.location.reload();},{disabled:this.pending||!!this.changed,testId:'m8-renderer-save'}));
+      const view=this.getBattleView();
+      const quality=selectInput([
+        {value:'auto',label:'Tự động · cân bằng 60/30 FPS'},
+        {value:'high',label:'Cao · 60 FPS sắc nét'},
+        {value:'low',label:'Tiết kiệm · 30 FPS ổn định'},
+      ],view?.qualityPreference||graphicsQualityPreference());
+      quality.dataset.testid='m4-quality';
+      quality.addEventListener('change',()=>{
+        try{
+          if(view?.setQualityPreference)view.setQualityPreference(quality.value);
+          else saveGraphicsQualityPreference(quality.value);
+          this.notice='Đã cập nhật chất lượng đồ họa.';
+          this.render();
+        }catch(err){this.notice=err.message;this.render();}
+      });
+      body.append(field('Chất lượng hiển thị',quality));
       if(this.snapshot?.play?.phase==='scene'&&typeof this.onFullscreen==='function')body.append(this.button(document.fullscreenElement?'Thoát toàn màn hình':'Toàn màn hình',()=>this.toggleFullscreen(),{
         disabled:!this.mutable||!!this.changed,testId:'m85-settings-fullscreen',title:this.changed?'Bấm OK để lưu thay đổi trước khi chuyển toàn màn hình.':''}));
     }else if(this.tab==='audio')this.renderAudio(body);

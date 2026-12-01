@@ -4,6 +4,23 @@ import {NativeColorFilterRenderer} from './sprite_filters.js';
  * Both backends draw the same source rectangles, pivots, opacity and rotation.
  * WebGL is preferred; Canvas2D is a supported fallback when GL is unavailable.
  */
+const MAX_BATCH_QUADS = 512;
+const BATCH_FLOATS_PER_VERTEX = 5;
+const BATCH_FLOATS_PER_QUAD = 6 * BATCH_FLOATS_PER_VERTEX;
+
+export function graphicsQualityPreference(storage) {
+  try {
+    const raw = (storage ?? globalThis.localStorage)?.getItem('bb-graphics-quality');
+    return ['auto', 'high', 'low'].includes(raw) ? raw : 'auto';
+  } catch { return 'auto'; }
+}
+
+export function saveGraphicsQualityPreference(value, storage) {
+  if (!['auto', 'high', 'low'].includes(value)) throw new Error('Chất lượng đồ họa không hợp lệ.');
+  try { (storage ?? globalThis.localStorage)?.setItem('bb-graphics-quality', value); }
+  catch { throw new Error('Trình duyệt chưa cho lưu cài đặt chất lượng đồ họa.'); }
+}
+
 export function rendererPreference(storage) {
   try { return (storage ?? globalThis.localStorage)?.getItem('bb-renderer') === 'canvas' ? 'canvas' : 'auto'; }
   catch { return 'auto'; }
@@ -24,6 +41,9 @@ export class SpriteSurface {
     this.transform = {scale: 1, x: 0, y: 0};
     this.vertexData = new Float32Array(24); this.cornerData = new Float32Array(16);
     this.cornerOrder = [0, 1, 2, 0, 2, 3];
+    this.batchFloats = new Float32Array(MAX_BATCH_QUADS * BATCH_FLOATS_PER_QUAD);
+    this.batchCount = 0; this.batchTexture = null; this.batchAdditive = false; this.batchNearest = false;
+    this.batchedSprites = 0; this.flushes = 0; this.activeProgram = 'single';
     this.bufferAllocations = 0; this.vertexUpdates = 0;
     this.requestedAttributes = {alpha: false, antialias: false, depth: false, stencil: false,
       premultipliedAlpha: true, preserveDrawingBuffer: false,
@@ -90,7 +110,8 @@ export class SpriteSurface {
       requestedAttributes: {...this.requestedAttributes}, contextAttributes: this.contextAttributes || null,
       maxTextureSize: this.maxTextureSize || null, textureBytes: this.textureBytes,
       uploads:{...this.uploadStats},prewarm:this.prewarmResult?{...this.prewarmResult}:null,
-      drawCalls: this.drawCalls, vertexUpdates: this.vertexUpdates, bufferAllocations: this.bufferAllocations,
+      drawCalls: this.drawCalls, batchedSprites: this.batchedSprites, flushes: this.flushes,
+      vertexUpdates: this.vertexUpdates, bufferAllocations: this.bufferAllocations,
       colorFilter: this.colorFilters?.snapshot() || {backend: this.backend, passes: 0, framePasses: 0,
         failures: 0, lastError: null, gpuReadbacks: 0, canvasPixelReads: 0, cacheHits: 0,
         cacheEntries: 0, targetBytes: 0}};
@@ -105,10 +126,43 @@ export class SpriteSurface {
 
   withColorMatrix(matrix, draw, {alpha = 1, key = ''} = {}) {
     if (this.groupCapture) throw new Error('Nested native color filters are not supported');
+    this.flush();
     const commands = []; this.groupCapture = commands;
     try { draw(); } finally { this.groupCapture = null; }
     this.colorFilters ??= new NativeColorFilterRenderer(this);
     return this.colorFilters.render(commands, matrix, {alpha, key});
+  }
+
+  bindMainProgram() {
+    const gl = this.gl;
+    if (!gl || !this.program) return;
+    gl.useProgram(this.program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+    gl.enableVertexAttribArray(this.positionAttribute);
+    gl.enableVertexAttribArray(this.uvAttribute);
+    if (this.batchAlphaAttr >= 0 && this.batchAlphaAttr !== this.positionAttribute && this.batchAlphaAttr !== this.uvAttribute) {
+      gl.disableVertexAttribArray(this.batchAlphaAttr);
+    }
+    gl.vertexAttribPointer(this.positionAttribute, 2, gl.FLOAT, false, 16, 0);
+    gl.vertexAttribPointer(this.uvAttribute, 2, gl.FLOAT, false, 16, 8);
+    gl.uniform2f(this.viewUniform, this.width, this.height);
+    this.activeProgram = 'single';
+  }
+
+  bindBatchProgram() {
+    const gl = this.gl;
+    if (!gl || !this.batchProgram) return;
+    if (this.activeProgram === 'batch') return;
+    gl.useProgram(this.batchProgram);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.batchBuffer);
+    gl.enableVertexAttribArray(this.batchPosAttr);
+    gl.enableVertexAttribArray(this.batchUvAttr);
+    gl.enableVertexAttribArray(this.batchAlphaAttr);
+    gl.vertexAttribPointer(this.batchPosAttr, 2, gl.FLOAT, false, 20, 0);
+    gl.vertexAttribPointer(this.batchUvAttr, 2, gl.FLOAT, false, 20, 8);
+    gl.vertexAttribPointer(this.batchAlphaAttr, 1, gl.FLOAT, false, 20, 16);
+    gl.uniform2f(this.batchViewUniform, this.width, this.height);
+    this.activeProgram = 'batch';
   }
 
   initializeGL() {
@@ -118,33 +172,57 @@ export class SpriteSurface {
       if (!gl.getShaderParameter(value, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(value));
       return value;
     };
-    const vertex = shader(gl.VERTEX_SHADER, `
+    const buildProgram = (vsSource, fsSource) => {
+      const vertex = shader(gl.VERTEX_SHADER, vsSource);
+      const fragment = shader(gl.FRAGMENT_SHADER, fsSource);
+      const prog = gl.createProgram();
+      gl.attachShader(prog, vertex); gl.attachShader(prog, fragment);
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+      gl.deleteShader(vertex); gl.deleteShader(fragment);
+      return prog;
+    };
+    const program = buildProgram(`
       attribute vec2 a_position; attribute vec2 a_uv;
       uniform vec2 u_view; varying vec2 v_uv;
       void main() { gl_Position = vec4(a_position.x / u_view.x * 2.0 - 1.0,
         1.0 - a_position.y / u_view.y * 2.0, 0.0, 1.0); v_uv = a_uv; }
-    `);
-    const fragment = shader(gl.FRAGMENT_SHADER, `
+    `, `
       precision mediump float; varying vec2 v_uv;
       uniform sampler2D u_image; uniform float u_alpha;
       void main() { gl_FragColor = texture2D(u_image, v_uv) * u_alpha; }
     `);
-    const program = gl.createProgram(); gl.attachShader(program, vertex); gl.attachShader(program, fragment);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-    gl.deleteShader(vertex); gl.deleteShader(fragment);
     this.program = program; gl.useProgram(program);
     this.vertexBuffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, this.vertexData.byteLength, gl.STREAM_DRAW); this.bufferAllocations += 1;
-    const position = gl.getAttribLocation(program, 'a_position');
-    const uv = gl.getAttribLocation(program, 'a_uv');
-    this.positionAttribute = position; this.uvAttribute = uv;
-    gl.enableVertexAttribArray(position); gl.enableVertexAttribArray(uv);
-    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 16, 0);
-    gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 16, 8);
+    this.positionAttribute = gl.getAttribLocation(program, 'a_position');
+    this.uvAttribute = gl.getAttribLocation(program, 'a_uv');
     this.viewUniform = gl.getUniformLocation(program, 'u_view');
     this.alphaUniform = gl.getUniformLocation(program, 'u_alpha');
     gl.uniform1i(gl.getUniformLocation(program, 'u_image'), 0);
+
+    const batchProgram = buildProgram(`
+      attribute vec2 a_position; attribute vec2 a_uv; attribute float a_alpha;
+      uniform vec2 u_view; varying vec2 v_uv; varying float v_alpha;
+      void main() { gl_Position = vec4(a_position.x / u_view.x * 2.0 - 1.0,
+        1.0 - a_position.y / u_view.y * 2.0, 0.0, 1.0); v_uv = a_uv; v_alpha = a_alpha; }
+    `, `
+      precision mediump float; varying vec2 v_uv; varying float v_alpha;
+      uniform sampler2D u_image;
+      void main() { gl_FragColor = texture2D(u_image, v_uv) * v_alpha; }
+    `);
+    this.batchProgram = batchProgram;
+    this.batchBuffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.batchBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, this.batchFloats.byteLength, gl.STREAM_DRAW); this.bufferAllocations += 1;
+    this.batchPosAttr = gl.getAttribLocation(batchProgram, 'a_position');
+    this.batchUvAttr = gl.getAttribLocation(batchProgram, 'a_uv');
+    this.batchAlphaAttr = gl.getAttribLocation(batchProgram, 'a_alpha');
+    this.batchViewUniform = gl.getUniformLocation(batchProgram, 'u_view');
+    gl.useProgram(batchProgram);
+    gl.uniform1i(gl.getUniformLocation(batchProgram, 'u_image'), 0);
+
+    this.batchCount = 0; this.batchTexture = null;
+    this.bindMainProgram();
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.clearColor(0.035, 0.055, 0.07, 1);
@@ -159,18 +237,57 @@ export class SpriteSurface {
     }
     if (this.gl) {
       this.gl.viewport(0, 0, w, h);
+      this.gl.useProgram(this.program);
       this.gl.uniform2f(this.viewUniform, this.width, this.height);
+      if (this.batchProgram) {
+        this.gl.useProgram(this.batchProgram);
+        this.gl.uniform2f(this.batchViewUniform, this.width, this.height);
+      }
+      this.activeProgram = null;
+      this.bindMainProgram();
     } else this.context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   }
 
   clear() {
-    this.drawCalls = 0; this.vertexUpdates = 0;
+    this.batchCount = 0; this.batchTexture = null;
+    this.drawCalls = 0; this.batchedSprites = 0; this.flushes = 0; this.vertexUpdates = 0;
     this.colorFilters?.beginFrame();
     if (this.lost) return;
     if (this.gl) this.gl.clear(this.gl.COLOR_BUFFER_BIT);
     else {
       this.context.globalAlpha = 1; this.context.globalCompositeOperation = 'source-over';
       this.context.fillStyle = '#090e12'; this.context.fillRect(0, 0, this.width, this.height);
+    }
+  }
+
+  flush() {
+    const gl = this.gl;
+    if (!gl || this.batchCount === 0 || this.lost) {
+      this.batchCount = 0; this.batchTexture = null;
+      return;
+    }
+    this.bindBatchProgram();
+    gl.bindTexture(gl.TEXTURE_2D, this.batchTexture);
+    const nearest = this.batchNearest;
+    if (nearest) {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    }
+    try {
+      gl.blendFunc(gl.ONE, this.batchAdditive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+      const count = this.batchCount;
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.batchFloats.subarray(0, count * BATCH_FLOATS_PER_QUAD));
+      this.vertexUpdates += 1;
+      this.drawCalls += 1;
+      this.flushes += 1;
+      gl.drawArrays(gl.TRIANGLES, 0, count * 6);
+    } finally {
+      if (nearest) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      }
+      this.batchCount = 0;
+      this.batchTexture = null;
     }
   }
 
@@ -244,8 +361,8 @@ export class SpriteSurface {
 
   drawTransformed(image, {sx, sy, sw, sh, x, y, width, height,
     rotation, alpha, flipX, flipY, additive, matrix, bitmapSmoothing}) {
-    this.drawCalls += 1;
     if (!this.gl) {
+      this.drawCalls += 1;
       const c = this.context; c.save(); c.globalAlpha = alpha;
       if(bitmapSmoothing===false)c.imageSmoothingEnabled=false;
       c.globalCompositeOperation = additive ? 'lighter' : 'source-over';
@@ -261,40 +378,63 @@ export class SpriteSurface {
     const c = matrix?.[2] ?? -sin, d = matrix?.[3] ?? cos;
     const u0 = (sx + (flipX ? sw : 0)) / iw, v0 = (sy + (flipY ? sh : 0)) / ih;
     const u1 = (sx + (flipX ? 0 : sw)) / iw, v1 = (sy + (flipY ? 0 : sh)) / ih;
-    const corners = this.cornerData, vertices = this.vertexData;
-    for (let i = 0; i < 4; i++) {
-      const right = i === 1 || i === 2, bottom = i >= 2;
-      const dx = (right ? width : -width) / 2, dy = (bottom ? height : -height) / 2, offset = i * 4;
-      corners[offset] = x + dx * a + dy * c; corners[offset + 1] = y + dx * b + dy * d;
-      corners[offset + 2] = right ? u1 : u0; corners[offset + 3] = bottom ? v1 : v0;
+    const hw = width * 0.5, hh = height * 0.5;
+    const x0 = x - hw * a - hh * c, y0 = y - hw * b - hh * d;
+    const x1 = x + hw * a - hh * c, y1 = y + hw * b - hh * d;
+    const x2 = x + hw * a + hh * c, y2 = y + hw * b + hh * d;
+    const x3 = x - hw * a + hh * c, y3 = y - hw * b + hh * d;
+    const texture = this.texture(image);
+    const nearest = bitmapSmoothing === false;
+    if (!this.batchDirect && this.batchProgram) {
+      if (this.batchCount > 0 && (this.batchTexture !== texture || this.batchAdditive !== !!additive
+          || this.batchNearest !== nearest || this.batchCount >= MAX_BATCH_QUADS)) {
+        this.flush();
+      }
+      this.batchTexture = texture;
+      this.batchAdditive = !!additive;
+      this.batchNearest = nearest;
+      const dst = this.batchFloats;
+      let o = this.batchCount * BATCH_FLOATS_PER_QUAD;
+      // Triangle 1: 0, 1, 2
+      dst[o] = x0; dst[o + 1] = y0; dst[o + 2] = u0; dst[o + 3] = v0; dst[o + 4] = alpha;
+      dst[o + 5] = x1; dst[o + 6] = y1; dst[o + 7] = u1; dst[o + 8] = v0; dst[o + 9] = alpha;
+      dst[o + 10] = x2; dst[o + 11] = y2; dst[o + 12] = u1; dst[o + 13] = v1; dst[o + 14] = alpha;
+      // Triangle 2: 0, 2, 3
+      dst[o + 15] = x0; dst[o + 16] = y0; dst[o + 17] = u0; dst[o + 18] = v0; dst[o + 19] = alpha;
+      dst[o + 20] = x2; dst[o + 21] = y2; dst[o + 22] = u1; dst[o + 23] = v1; dst[o + 24] = alpha;
+      dst[o + 25] = x3; dst[o + 26] = y3; dst[o + 27] = u0; dst[o + 28] = v1; dst[o + 29] = alpha;
+      this.batchCount += 1;
+      this.batchedSprites += 1;
+      return;
     }
-    for (let i = 0; i < 6; i++) {
-      const source = this.cornerOrder[i] * 4, target = i * 4;
-      for (let j = 0; j < 4; j++) vertices[target + j] = corners[source + j];
+    this.drawCalls += 1;
+    const vertices = this.vertexData;
+    vertices[0] = x0; vertices[1] = y0; vertices[2] = u0; vertices[3] = v0;
+    vertices[4] = x1; vertices[5] = y1; vertices[6] = u1; vertices[7] = v0;
+    vertices[8] = x2; vertices[9] = y2; vertices[10] = u1; vertices[11] = v1;
+    vertices[12] = x0; vertices[13] = y0; vertices[14] = u0; vertices[15] = v0;
+    vertices[16] = x2; vertices[17] = y2; vertices[18] = u1; vertices[19] = v1;
+    vertices[20] = x3; vertices[21] = y3; vertices[22] = u0; vertices[23] = v1;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    if (nearest) {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     }
-    gl.bindTexture(gl.TEXTURE_2D, this.texture(image));
-    // These quads are submitted immediately (there is no deferred GL batch).
-    // Restore LINEAR after the native nearest draw so a shared texture's next
-    // inherited consumer cannot accidentally retain this frame's filter.
-    const nearest=bitmapSmoothing===false;
-    if(nearest){
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-    }
-    try{
+    try {
       gl.blendFunc(gl.ONE, additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
       gl.uniform1f(this.alphaUniform, alpha);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices); this.vertexUpdates += 1;
       gl.drawArrays(gl.TRIANGLES, 0, 6);
-    }finally{
-      if(nearest){
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    } finally {
+      if (nearest) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       }
     }
   }
 
   dispose() {
+    this.batchCount = 0; this.batchTexture = null;
     this.colorFilters?.dispose();
     if (!this.gl) return;
     for (const texture of this.textures.values()) this.gl.deleteTexture(texture);
@@ -304,6 +444,7 @@ export class SpriteSurface {
   releaseTexture(image) {
     const texture = this.textures.get(image);
     if (!texture || !this.gl) return;
+    if (this.batchTexture === texture) this.flush();
     this.gl.deleteTexture(texture); this.textures.delete(image);
     this.textureBytes = Math.max(0, this.textureBytes
       - (image.naturalWidth || image.width) * (image.naturalHeight || image.height) * 4);

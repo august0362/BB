@@ -11,9 +11,9 @@ Nhánh làm việc: `m1/structural-refactoring` (nhánh gốc trước tái cấ
 | **M0** | Architecture Discovery | Hoàn thành | `b455d55` (`docs/architecture/`) |
 | **M1** | Accelerated Structural Refactoring | Hoàn thành (100% kiểm thử đạt) | `8aee4db` (+ tài liệu tracker này) |
 | **M2** | Web Deployment (Linux / Incus / Tailscale) | Bị chặn (Server Linux đang offline) | Chưa triển khai từ xa |
-| **M3** | Backend Performance (Mục tiêu 50 Hz 5v5) | Hoàn thành (Benchmark + E2E đạt) | Đang commit M3 |
-| **M4** | Frontend Performance (60 FPS / 30 FPS) | Đang thực hiện | — |
-| **M5** | Asset Optimization | Chờ thực hiện | — |
+| **M3** | Backend Performance (Mục tiêu 50 Hz 5v5) | Hoàn thành (Benchmark + E2E đạt) | `d47082a` |
+| **M4** | Frontend Performance (60 FPS / 30 FPS) | Hoàn thành (Mock GL + Regression batch đạt; chưa đo GPU browser) | Đang commit M4 |
+| **M5** | Asset Optimization | Đang thực hiện | — |
 | **M6–M8** | Modernization, System Opt, AI-Ready Engine | Chờ duyệt sau M5 | — |
 
 ---
@@ -77,6 +77,22 @@ Nhánh làm việc: `m1/structural-refactoring` (nhánh gốc trước tái cấ
 | HTTP `/html5/m6_asset_catalog.json` (gzip động) | 745.5 ms (4.18 MB) | 964.8 ms (4.18 MB) | 1051.2 ms (4.18 MB) | Sẽ tối ưu triệt để ở **M5** bằng precompressed `.json.gz` |
 
 > Kiểm thử sau tối ưu M3 (`scratch/m1_regression.py --mode verify --skip-golden-hash`): **PASS 100%** (CLI `--check`, C++ ABI 1, 238 asset URL HTTP 200, auth + reconnect khôi phục checkpoint + 2-player multiplayer `RoomHub`/`BattleService`, SQLite `integrity_check = ok`).
+
+---
+
+## M4 — Frontend Performance (Hoàn thành)
+
+### Thay đổi chính (WebGL Sprite Batching & Chất lượng 60/30 FPS)
+1. **Dynamic WebGL Quad Batching (`www/html5/src/rendering/sprite_surface.js`, `sprite_filters.js`)**:
+   - Gom tới `512` sprite cùng texture/blend/filter vào một `Float32Array` dùng chung (`MAX_BATCH_QUADS = 512`, `stride = 20` gồm `a_position, a_uv, a_alpha`) và flush một lần `gl.drawArrays(gl.TRIANGLES, ...)` qua `flush()`, giúp giảm mạnh số lần `bufferSubData` và draw call mỗi frame.
+   - Giữ nguyên pipeline FBO (`vertexBuffer` `stride = 16` + `batchDirect`) cho `NativeColorFilterRenderer` (đóng băng, trúng độc, hóa đá, buff màu) và fallback Canvas2D 100% tương thích; `releaseTexture()`/`dispose()` flush an toàn trước khi hủy texture.
+2. **Giảm cấp phát & Culling trong `BattleView` (`www/html5/src/rendering/battle_view.js`)**:
+   - Tái sử dụng `_liveBuffKeys`, `_liveLinkKeys`, `_liveActorIds` thay vì tạo `Set` + mảng trung gian mới mỗi frame; bổ sung bộ đếm `culledSprites` khi cắt sprite ngoài màn hình và gọi `this.surface.flush()` cuối frame.
+3. **Chế độ chất lượng đồ họa `auto` / `high` (60 FPS) / `low` (30 FPS) (`sprite_surface.js`, `battle_view.js`, `features/settings/settings.js`)**:
+   - Hỗ trợ `graphicsQualityPreference` lưu tại `localStorage` (`bb-graphics-quality`) và tùy chọn **Chất lượng hiển thị** trong tab Đồ họa của `Cài đặt`.
+   - Chế độ `low` giới hạn vẽ ở ~30 FPS (`>= 32 ms`, vẫn giữ `input.tick(now)` ở 60 Hz để không trễ điều khiển), giới hạn DPR `1.0`, và ẩn vệt tốc độ trang trí (`drawTrail`) trong khi vẫn giữ nguyên mọi cảnh báo chiêu, đạn, vòng buff và hitbox. Chế độ `auto` tự chuyển giữa `high` và `low` theo p95 `drawTimes` (`> 22 ms` / `< 12 ms`).
+
+> **Kiểm thử M4**: `node --check` `0` lỗi trên toàn bộ 175 file JS, bài test mock WebGL xác nhận gom nhiều sprite cùng texture thành 1 `drawArrays` và ngắt batch đúng khi đổi blend/texture (`batchedSprites: 5, flushes: 3, drawCalls: 3`), `scratch/m1_regression.py --mode batch --skip-golden-hash` đạt (`0` top-level cycles, `js_cycles = 1`, `portable_check = 0`). **Giới hạn môi trường**: FPS/VRAM/DrawCall thực tế trên GPU trình duyệt chưa được đo trực tiếp trong môi trường CLI headless này.
 
 ---
 
