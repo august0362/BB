@@ -84,6 +84,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def __init__(self, *args, **kwargs):
         self._explicit_cache = False
+        self._body_drained = False
         super().__init__(*args, directory=str(CLIENT_DIST_DIR), **kwargs)
 
     def translate_path(self, path: str) -> str:
@@ -182,11 +183,67 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json(self) -> dict:
-        n = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(n) if n else b"{}"
+    def _drain_body(self) -> None:
+        if self._body_drained:
+            return
+        self._body_drained = True
+        if self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+            return
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            return
         try:
-            return json.loads(raw.decode("utf-8") or "{}")
+            remaining = int(raw_len)
+        except ValueError:
+            self.close_connection = True
+            return
+        if remaining <= 0:
+            return
+        if remaining > 1024 * 1024:
+            self.close_connection = True
+            return
+        while remaining > 0:
+            chunk = self.rfile.read(min(remaining, 65536))
+            if not chunk:
+                self.close_connection = True
+                break
+            remaining -= len(chunk)
+
+    def _read_json(self) -> dict:
+        if self._body_drained:
+            return {}
+        if self.headers.get("Transfer-Encoding"):
+            self._body_drained = True
+            self.close_connection = True
+            return {}
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            self._body_drained = True
+            return {}
+        try:
+            n = int(raw_len)
+        except ValueError:
+            self._body_drained = True
+            self.close_connection = True
+            return {}
+        if n > 1024 * 1024:
+            self._body_drained = True
+            self.close_connection = True
+            return {}
+        if n <= 0:
+            self._body_drained = True
+            return {}
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = self.rfile.read(n - len(buf))
+            if not chunk:
+                self.close_connection = True
+                break
+            buf.extend(chunk)
+        self._body_drained = True
+        try:
+            return json.loads(bytes(buf).decode("utf-8") or "{}")
         except Exception:
             return {}
 
@@ -298,57 +355,74 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self) -> None:
-        path = urlparse(self.path).path
-        if path.startswith('/api/admin/'):
-            return admin_buff.handle(self)
-        if path in ('/api/bots/get','/api/bots/save'):
-            session = STORE.session_from_cookie(self._cookie())
-            if not session:
-                return self._json(401,dict(success=False,message='Đăng nhập lại để thiết lập trận.'))
-            from bangbang.services.bot_setup_service import load_setup, save_setup, AI_TANKS
-            try:
-                from bangbang.services import character_service as characters
-                from bangbang.persistence.storage import for_profile
-                with for_profile(characters.for_username(session['username'])):
-                    setup = save_setup(self._read_json()) if path.endswith('/save') else load_setup()
-                return self._json(200,dict(success=True,setup=setup,tanks=list(AI_TANKS.values())))
-            except ValueError as exc:
-                return self._json(400,dict(success=False,message=str(exc)))
-        if path == "/api/login":
-            payload = self._read_json()
-            result = STORE.login(str(payload.get("username") or ""), str(payload.get("password") or ""))
-            if result.get("success"):
-                cookie = result.pop("cookie")
-                return self._json(200, result, set_cookie=cookie)
-            return self._json(200, result, clear_cookie=True)
-        if path == "/api/session":
-            result = STORE.refresh_from_cookie(self._cookie())
-            if result is None and AUTO_LOGIN_USER:
-                auto = STORE.auto_login(AUTO_LOGIN_USER)
-                if auto is not None:
-                    cookie = auto.pop("cookie")
-                    return self._json(200, auto, set_cookie=cookie)
-            if result is None:
-                return self._json(200, {"success": False}, clear_cookie=True)
-            return self._json(200, result)
-        if path == "/api/logout":
-            STORE.logout_cookie(self._cookie())
-            return self._json(200, {"success": True}, clear_cookie=True)
-        if path == "/__local_stop":
-            launch_id = os.environ.get("BB_LAUNCH_ID", "")
-            if not HTML5_LOCAL_MODE or not launch_id or self.client_address[0] not in ("127.0.0.1", "::1"):
-                self.send_error(404)
+        self._body_drained = False
+        try:
+            path = urlparse(self.path).path
+            if path.startswith('/api/admin/'):
+                return admin_buff.handle(self)
+            if path in ('/api/bots/get', '/api/bots/save'):
+                session = STORE.session_from_cookie(self._cookie())
+                if not session:
+                    self._drain_body()
+                    return self._json(401, dict(success=False, message='Đăng nhập lại để thiết lập trận.'))
+                from bangbang.services.bot_setup_service import load_setup, save_setup, AI_TANKS
+                try:
+                    from bangbang.services import character_service as characters
+                    from bangbang.persistence.storage import for_profile
+                    if path.endswith('/save'):
+                        payload = self._read_json()
+                        with for_profile(characters.for_username(session['username'])):
+                            setup = save_setup(payload)
+                    else:
+                        self._drain_body()
+                        with for_profile(characters.for_username(session['username'])):
+                            setup = load_setup()
+                    return self._json(200, dict(success=True, setup=setup, tanks=list(AI_TANKS.values())))
+                except ValueError as exc:
+                    return self._json(400, dict(success=False, message=str(exc)))
+            if path == "/api/login":
+                payload = self._read_json()
+                result = STORE.login(str(payload.get("username") or ""), str(payload.get("password") or ""))
+                if result.get("success"):
+                    cookie = result.pop("cookie")
+                    return self._json(200, result, set_cookie=cookie)
+                return self._json(200, result, clear_cookie=True)
+            if path == "/api/session":
+                self._drain_body()
+                result = STORE.refresh_from_cookie(self._cookie())
+                if result is None and AUTO_LOGIN_USER:
+                    auto = STORE.auto_login(AUTO_LOGIN_USER)
+                    if auto is not None:
+                        cookie = auto.pop("cookie")
+                        return self._json(200, auto, set_cookie=cookie)
+                if result is None:
+                    return self._json(200, {"success": False}, clear_cookie=True)
+                return self._json(200, result)
+            if path == "/api/logout":
+                self._drain_body()
+                STORE.logout_cookie(self._cookie())
+                return self._json(200, {"success": True}, clear_cookie=True)
+            if path == "/__local_stop":
+                launch_id = os.environ.get("BB_LAUNCH_ID", "")
+                if not HTML5_LOCAL_MODE or not launch_id or self.client_address[0] not in ("127.0.0.1", "::1"):
+                    self._drain_body()
+                    self.send_error(404)
+                    return
+                payload = self._read_json()
+                if not hmac.compare_digest(str(payload.get("instance") or ""), launch_id):
+                    self.send_error(403)
+                    return
+                self._json(200, {"ok": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
-            payload = self._read_json()
-            if not hmac.compare_digest(str(payload.get("instance") or ""), launch_id):
-                self.send_error(403)
-                return
-            self._json(200, {"ok": True})
-            threading.Thread(target=self.server.shutdown, daemon=True).start()
-            return
-        if path == "/capi":
-            return self._json(200, {"ok": True})
-        self.send_error(404)
+            if path == "/capi":
+                self._drain_body()
+                return self._json(200, {"ok": True})
+            self._drain_body()
+            self.send_error(404)
+        finally:
+            if not self._body_drained:
+                self._drain_body()
 
 
 class Server(ThreadingHTTPServer):

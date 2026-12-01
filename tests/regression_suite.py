@@ -646,6 +646,33 @@ def run_live_e2e():
         st, ses3_raw, _, _ = _http_req("127.0.0.1", http_port, "POST", "/api/session", {}, cookie=cookie)
         assert json.loads(ses3_raw).get("success") is False
 
+        # HTTP/1.1 keep-alive check: unread POST bodies must not corrupt subsequent requests on the same socket
+        ka_conn = http.client.HTTPConnection("127.0.0.1", http_port, timeout=10.0)
+        try:
+            ka_headers = {"Content-Type": "application/json"}
+            ka_conn.request("POST", "/api/session", body=b"{}", headers=ka_headers)
+            r1 = ka_conn.getresponse()
+            b1 = r1.read()
+            assert r1.status == 200 and json.loads(b1).get("success") is False
+            orig_sock = ka_conn.sock
+
+            ka_conn.request("GET", "/html5/m81334_skins_catalog.json")
+            r2 = ka_conn.getresponse()
+            _ = r2.read()
+            assert r2.status == 200 and ka_conn.sock is orig_sock
+
+            ka_conn.request("POST", "/api/logout", body=b"{}", headers=ka_headers)
+            r3 = ka_conn.getresponse()
+            b3 = r3.read()
+            assert r3.status == 200 and json.loads(b3).get("success") is True and ka_conn.sock is orig_sock
+
+            ka_conn.request("GET", "/health")
+            r4 = ka_conn.getresponse()
+            b4 = r4.read()
+            assert r4.status == 200 and json.loads(b4).get("ok") is True and ka_conn.sock is orig_sock
+        finally:
+            ka_conn.close()
+
         mp_ok = _verify_multiplayer_service()
 
         with sqlite3.connect(str(db_path)) as db:
@@ -658,6 +685,7 @@ def run_live_e2e():
             "gzip_etag_304": True,
             "forbidden_paths_404": True,
             "auth_and_session": True,
+            "http_keepalive_post_drain": True,
             "solo_room_battle_reconnect_exit": True,
             "multiplayer_hub_service": mp_ok,
             "sqlite_integrity": ic,

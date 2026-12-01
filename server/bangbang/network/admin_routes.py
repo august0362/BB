@@ -248,6 +248,7 @@ def _json_body(handler):
     try:
         handler.connection.settimeout(10)
         raw = handler.rfile.read(int(value))
+        handler._body_drained = True
     except TimeoutError as exc:
         raise AdminError(408, 'body_timeout', 'Yêu cầu quản trị gửi quá chậm; chưa thực hiện thao tác.') from exc
     finally:
@@ -286,6 +287,9 @@ def _send(handler, status, value, *, cookie=None, clear=False):
         handler.send_header('Set-Cookie', COOKIE + '=' + (cookie or '') +
                             '; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=' +
                             ('0' if clear else str(SESSION_SECONDS)) + suffix)
+    if handler.command == 'POST' and status >= 400 and not getattr(handler, '_body_drained', False):
+        handler.close_connection = True
+        handler.send_header('Connection', 'close')
     handler.end_headers()
     if handler.command != 'HEAD':
         handler.wfile.write(raw)
