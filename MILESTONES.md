@@ -14,8 +14,10 @@ Nhánh làm việc: `m1/structural-refactoring` (nhánh gốc trước tái cấ
 | **M3** | Backend Performance (Mục tiêu 50 Hz 5v5) | Hoàn thành (Benchmark + E2E đạt) | `d47082a` |
 | **M4** | Frontend Performance (60 FPS / 30 FPS) | Hoàn thành (Mock GL + Regression batch đạt; chưa đo GPU browser) | `c0758e5` |
 | **M5** | Asset Optimization | Hoàn thành (Precompress `.json.gz` + ETag 304 + Dedupe) | `118efea` |
-| **M6** | Architecture & Project-Wide Structure Modernization | Hoàn thành (Đã xác minh local, chờ chơi thử) | Commit M6 (`pre-m6-rollback` tại `f6ebc0e`) |
-| **M7–M8** | System Optimization & AI-Ready Engine | Tạm dừng (chờ chủ dự án chơi thử xong) | — |
+| **M6** | Architecture & Project-Wide Structure Modernization | Hoàn thành (Đã xác minh local) | `34170fe` (`pre-m6-rollback` tại `f6ebc0e`) |
+| **M7** | System Optimization (C++ ABI 1, 50 Hz Ready) | Hoàn thành (`5v5_elite` p50 `0.46ms` / p95 `5.20ms` / p99 `10.78ms`) | `34170fe` |
+| **M8** | AI-Ready Headless Simulation & RL Engine + WAL Fix | Hoàn thành (`1,973.23 tps`, 11/11 + 4/4 tests PASS) | Nhánh `m1/structural-refactoring` |
+| **M9** | Functional Polish & UI Restoration (M9.1–M9.5) | Hoàn thành local (chưa deploy từ xa) | Nhánh `m1/structural-refactoring` |
 
 ---
 
@@ -133,8 +135,42 @@ Nhánh làm việc: `m1/structural-refactoring` (nhánh gốc trước tái cấ
 4. **Hợp nhất kiểm thử, benchmark, tool & cấu hình triển khai**:
    - `tests/regression_suite.py`, `tests/test_frontend_build.mjs`, `benchmarks/run_benchmarks.py` + `benchmarks/results/`, `tools/{build_client.py,precompress_catalogs.py}`, `deployment/{nginx,systemd,incus}/`.
 
-### Trạng thái M7–M8
-- **Tạm dừng theo yêu cầu của chủ dự án** để chơi thử bản M6 local trước khi tiếp tục M7 và M8.
+---
+
+## M7 — System Optimization (Hoàn thành)
+
+- **Checkpoint & Combat Hot-Loop**: Giữ nguyên C++ ABI 1 (`_bb_checkpoint`, `bb_geometry`), đạt `100%` golden parity (`1v1_legacy`, `5v5_legacy`, `5v5_elite`).
+- **Hiệu năng đo được (`34170fe`)**: `5v5_elite` đạt **p50 `0.46 ms` / p95 `5.20 ms` / p99 `10.78 ms`**, thoải mái trong ngân sách tick 20 ms (`50 Hz`).
+
+---
+
+## M8 — AI-Ready Headless Simulation & Multi-Agent RL Engine (Hoàn thành)
+
+### Thay đổi chính
+1. **Headless Simulation Core (`server/bangbang/engine/headless.py`) & RL Adapter (`server/bangbang/ai/rl_adapter/`)**:
+   - Đóng gói mô phỏng không mạng (`headless.py`) và bộ chuyển đổi RL đa tác tử (`spaces.py`, `env.py`, `eval_harness.py`) giữ nguyên `Decimal` combat parity & C++ ABI 1.
+   - Tối ưu `sync_speed` trong `battle_runtime.py` & `quanvu_hint.py` đồng thời sửa lỗi parity cho hơn 55 lớp con tank ghi đè `_speed` (`test_11_sync_speed_subclass_override_parity`).
+2. **Sửa lỗi Read-Only SQLite WAL (`server/bangbang/application/portable_launcher.py`)**:
+   - Cập nhật `check_database_readonly`: thử `?mode=ro` và fallback sang `?mode=ro&immutable=1` khi có file WAL sidecar.
+
+### Kết quả & Kiểm thử M8
+- **Benchmark (`benchmarks/results/m8_headless_benchmark.json`)**: `raw_5v5_headless_rl` đạt **1,973.23 ticks/sec** (`p50=0.4309 ms`, `p95=1.2432 ms`, `p99=2.3875 ms`, `snapshot_kb=73.83 KB`, `gate_1000_tps_passed=true`).
+- **Kiểm thử**: `tests/test_m8_headless_rl.py` (`11/11` PASS) và `tests/test_portable_launcher.py` (`4/4` PASS).
+
+---
+
+## M9 — Game Feature Restoration & UI Polish (Hoàn thành local)
+
+### Thay đổi chính (M9.1–M9.5)
+1. **M9.1 — Chọn bản đồ đầy đủ (`map_picker.js`, `game_modes.js`, `bot_setup_service.py`, `room_service.py`, `multiplayer_gate.py`)**:
+   - Kiểm toán toàn bộ 150 dòng `client_MapTemplate_table`: mở 116 bản đồ hợp lệ (22 PvP, 49 PvE Thường, 44 PvE Khó, 1 World Boss `40002`) + alias luyện tập `test_desert`; ẩn map `101` thiếu tài nguyên và 33 map chưa đủ rule.
+2. **M9.2 — Cài đặt hoạt động thực (`game_settings.ts`, `controls_bindings.js`, `settings.js`, `input_options.js`, `battle_input.js`, `sixcube_server.py`)**:
+   - Kết nối trực tiếp Đồ họa (preset Auto/Low/Medium/High, FPS limit, render scale, lọc texture, sát thương nổi, rung màn hình), Âm thanh (master/music/SFX, mute tức thì), HUD (`full`/`compact`/`minimal`), phím di chuyển WASD/tùy biến, độ nhạy ngắm, và thiết lập Bot/Độ khó phòng riêng.
+   - Sửa lỗi C75 `(1016, 1036)` trên `sixcube_server.py` và sửa lỗi `nativeInputOptions` trong `input_options.js` chỉ kiểm tra trùng trên 6 hành động hoạt động thực tế (`[82,69,32,81,1000,1001]`) để gán `Tự động bắn (1001)` hoặc skill sang `F`/`G`/`Z`/`X`/`C`/`B`/`H` hoạt động bình thường trong trận.
+3. **M9.3 — Sửa ảnh Cửa hàng / Kho xe / Đường dẫn `/bangbang/`**:
+   - Sửa 14 gói tank Shop Tab 2 trong `normal_shop_catalog.json` từ icon `24×24` sang portrait gốc `200×200` (tính lại SHA-256 `revision`), thêm fallback `selectionHeads` & Kho skin Túi 6, thêm `thumbnail_cache.ts` (LRU), và chuẩn hóa helper đường dẫn `/bangbang/`.
+4. **M9.4–M9.5 — Kiểm toán UI & Chơi thử cục bộ**:
+   - Sửa `shell_router.js` (`this.back.hidden`) và xác minh qua bộ build Vite + toàn bộ test hồi quy `tests/regression_suite.py --mode verify` (**PASS 100%**, `data/bangbang.sqlite3` nguyên vẹn). Triển khai lên server từ xa (M2) tạm hoãn theo yêu cầu.
 
 ---
 
