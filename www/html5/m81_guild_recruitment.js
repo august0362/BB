@@ -1,7 +1,7 @@
 // CorpsRecruitSettingFrame: native 472×359, exact embedded bitmap skins.
 // Native LadderTool dropdown source is unavailable: retain explicit numeric
 // native-contract limit editor (0 disables requirement), never invent ranks.
-import {element,assetImage,note} from './m8_ui_helpers.js';
+import {element,assetImage,note} from './src/core/dom_helpers.js';
 function at(n,x,y,w,h){Object.assign(n.style,{position:'absolute',left:`${x}px`,top:`${y}px`,...(w?{width:`${w}px`}:{}),...(h?{height:`${h}px`}:{})});return n;}
 export function renderGuildRecruitment(ui,host,account,send,recruitmentFlags) {
  const edits=ui.recruitEdits ||= {level:false,description:false};

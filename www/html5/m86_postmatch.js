@@ -1,5 +1,5 @@
-import {element, assetImage, nativeText} from './m8_ui_helpers.js';
-import {M8UIAssets} from './m8_assets.js';
+import {element, assetImage, nativeText} from './src/core/dom_helpers.js';
+import {M8UIAssets} from './src/resources/ui_asset_registry.js';
 import {characterProgress} from './m83_chrome.js';
 import {pveResultModel,renderPveResults,renderPveEvaluation,preloadPveResultArt,PVE_RESULT_BITMAPS} from './m81314_result.js';
 

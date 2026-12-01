@@ -3,7 +3,7 @@
  * CorpsModel.formateTeamInfo: own team first. sortTeamMateRule depends on
  * unresolved runtime useNewCorps; retain packet order, never invent ladder/week.
  * No protocol actions here: host callbacks own all member/team operations. */
-import {element,assetImage,numberText} from './m8_ui_helpers.js';
+import {element,assetImage,numberText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 export const GUILD_MEMBER_GEOMETRY=Object.freeze({width:489,height:320,frame:[0,20,489,296],tree:[4,24,480,288],row:[461,32],name:[61,7,140],post:[201,5,60],contribution:[261,5,100],online:[361,5,74],setting:[435,5,22,22]});
 function at(n,x,y,w,h){Object.assign(n.style,{position:'absolute',left:`${x}px`,top:`${y}px`,...(w==null?{}:{width:`${w}px`}),...(h==null?{}:{height:`${h}px`})});return n;}

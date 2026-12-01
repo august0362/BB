@@ -1,10 +1,10 @@
-import {element, actionButton, assetImage, nativeText} from './m8_ui_helpers.js';
-import {PVE_MAP_IDS, isPveRequestMap, pveNormalMapId, pveHardMapId} from './m81314_protocol.js';
+import {element, actionButton, assetImage, nativeText} from './src/core/dom_helpers.js';
+import {PVE_MAP_IDS, isPveRequestMap, pveNormalMapId, pveHardMapId} from './src/network/codecs/pve_companion_protocol.js';
 import {cityUnlocked, cityCleared, cityHardUnlocked, pveRoomDifficulty, pveGrade} from './m81314_state.js';
-import {PANEL_ART} from './m81316_panel_art.js';
+import {PANEL_ART} from './src/resources/panel_art.js';
 import {companionTables, companionConfig, companionAttributes} from './m81314_companion_math.js';
 import {PVE_TIP_DROPS} from './m81317_pve_tip_data.js';
-import {PVE_START_GAME, PVE_TIP_REVEAL_MS, pveStartGamePosition, pveTipRevealProgress} from './m81318_pve_art.js';
+import {PVE_START_GAME, PVE_TIP_REVEAL_MS, pveStartGamePosition, pveTipRevealProgress} from './src/resources/loaders/pve_art.js';
 import {PveRoomView, pveRoomThewOffer, pveRoomGuildOptions} from './m81327_pve_room.js';
 
 const CHAPTER_SOURCE_TITLES = ['', '第一章 - 激战之始', '第二章 - 死里逃生', '第三章 - 强袭要塞',

@@ -1,4 +1,4 @@
-import {element,actionButton,assetImage,numberText,setText} from './m8_ui_helpers.js';
+import {element,actionButton,assetImage,numberText,setText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 import {worldBossView} from './m81330_state.js';
 

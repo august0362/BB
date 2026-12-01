@@ -3,7 +3,7 @@
  * Images are unchanged original PNGs resolved through fileList e0cf9afc…;
  * source and per-image SHA proof accompany the release. No catalog/gameplay edits.
  * Accepted account snapshots own levels, funds, costs, slots and permissions. */
-import {element,assetImage,nativeText,numberText} from './m8_ui_helpers.js';
+import {element,assetImage,nativeText,numberText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 export const GUILD_ART = Object.freeze({
   "title": {

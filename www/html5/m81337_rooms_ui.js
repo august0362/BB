@@ -1,5 +1,5 @@
-import {element,actionButton,assetImage,selectInput,setText} from './m8_ui_helpers.js';
-import {isManagedWaitingRoom} from './m81337_rooms_protocol.js';
+import {element,actionButton,assetImage,selectInput,setText} from './src/core/dom_helpers.js';
+import {isManagedWaitingRoom} from './src/network/codecs/rooms_protocol.js';
 import {ROOM_SIDEBAR_PLAYER_LAYOUT as SIDEBAR,roomOrnamentRect} from './m81330_room_layout.js';
 
 export const BOT_AI_OPTIONS=Object.freeze([{value:'legacy',label:'Bot gốc'},{value:'elite_v1',label:'ProV3'}]);

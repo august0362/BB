@@ -1,4 +1,4 @@
-import {element,actionButton,assetImage,setText} from './m8_ui_helpers.js';
+import {element,actionButton,assetImage,setText} from './src/core/dom_helpers.js';
 
 // CoinProxy's active vi_VN "silver" state: cash, gift(m_iSilver), gold(m_iGolden).
 export const FLASH_CURRENCIES=Object.freeze([

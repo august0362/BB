@@ -1,6 +1,6 @@
 /* Local ranked matches: server-owned rating, season, history and map selection. */
-import {element,actionButton} from './m8_ui_helpers.js';
-import {battleMapName} from './m810_modes.js';
+import {element,actionButton} from './src/core/dom_helpers.js';
+import {battleMapName} from './src/gameplay/game_modes.js';
 import {rankQueueSeconds} from './m81337_rooms_ui.js';
 
 export function buildRankedPanel(ui,{button,art}){

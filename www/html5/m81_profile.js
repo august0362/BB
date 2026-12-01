@@ -6,7 +6,7 @@ import {nativeMilitaryView} from './m8_account_state.js';
 import {militaryRankIcon} from './m81_military.js';
 /* Public profile/rank presentation. Source: character_info.py and
  * PlayerInfoView / SummerRankFrame. No private inventory or computed scores. */
-import {element,assetImage,actionButton,note,nativeText,numberText,textInput,selectInput} from './m8_ui_helpers.js';
+import {element,assetImage,actionButton,note,nativeText,numberText,textInput,selectInput} from './src/core/dom_helpers.js';
 export const PROFILE_STATS=[['totalmatchs','Số trận'],['winmatchs','Thắng'],['winpercent','Tỷ lệ thắng'],
  ['escapeprecent','Tỷ lệ rời trận'],['killerkingmatchs','Vua hạ gục'],['assistkingmatchs','Vua hỗ trợ'],['kda_count','KDA'],['destroyer_count','Công phá']];
 export function publicProfileTanks(data){return (data?.char_tank||[]).map(t=>({tankId:t.tank_tplt_id,level:t.level,externalId:t.external_id,haloId:t.halo_id,source:t}));}

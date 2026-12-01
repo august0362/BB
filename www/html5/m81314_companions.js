@@ -1,9 +1,9 @@
-import {element, actionButton, assetImage, numberText} from './m8_ui_helpers.js';
+import {element, actionButton, assetImage, numberText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 import {companionTables, companionConfig, companionAttributes, companionProgress,
   companionFeedQuote, companionUpgradeQuote, companionTransferQuote, companionPercent} from './m81314_companion_math.js';
 import {M81315CompanionFeedback} from './m81315_companion_feedback.js';
-import {PANEL_ART} from './m81316_panel_art.js';
+import {PANEL_ART} from './src/resources/panel_art.js';
 import {companionItemName, createCompanionTooltip, createMaterialTooltip, M81317TooltipLayer} from './m81317_companion_tooltip.js';
 import {M81332EconomyDialog,economyProtection,economyReceiptText} from './m81332_economy_ui.js';
 

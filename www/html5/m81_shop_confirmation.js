@@ -1,7 +1,7 @@
 /* AvatarBuyAskFrame native geometry. Only the current permanent cosmetic offer
  * is exposed; no legacy rental/gift/skin-stat behavior is implemented here.
  * Host owns attachment, background inertness and restoring the triggering focus. */
-import {element, assetImage, nativeText, numberText} from './m8_ui_helpers.js';
+import {element, assetImage, nativeText, numberText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 export const SHOP_CONFIRM_GEOMETRY=Object.freeze({width:518,height:498,titleY:19,preview:[34,66,190,260],name:[240,67,152],option:[240,106],pay:[244,225],currency:[244,252],confirmBottom:17});
 const currencyName=type=>['Xu','Bạc','Phiếu quà','Huy chương','Pha lê','Điểm quà'][Number(type)-1]||'Tiền';

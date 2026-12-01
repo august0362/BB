@@ -1,6 +1,6 @@
 // NumPaging.as + NumPagingProxy.as: 34px pitch, four visible pages in Garage.
 // Page numbers below are zero-based internally; labels preserve native one-based values.
-import {element,actionButton,assetImage} from './m8_ui_helpers.js';
+import {element,actionButton,assetImage} from './src/core/dom_helpers.js';
 export function nativePageWindow(page,total,first=0,maximum=4) {
   total=Math.max(1,Number.isFinite(total)?Math.floor(total):1);
   maximum=Math.max(1,Math.min(16,Number.isFinite(maximum)?Math.floor(maximum):4));

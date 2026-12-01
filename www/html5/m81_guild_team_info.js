@@ -1,7 +1,7 @@
 /* Read-only TeamInfoFrame/ClanMemberRender, guild_20261015 native source.
  * The host owns snapshots and all mutations. Missing ladder/maintenance data
  * stays unavailable; no HTTP request, dungeon, reward or renamed-team action. */
-import {element,assetImage,numberText} from './m8_ui_helpers.js';
+import {element,assetImage,numberText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 import {guildMemberRole} from './m81_guild_members.js';
 export const GUILD_TEAM_INFO_GEOMETRY=Object.freeze({width:458,height:508,inner:[20,54,418,384],list:[44,212,332,121],row:[314,30]});

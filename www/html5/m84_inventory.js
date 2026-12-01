@@ -1,4 +1,4 @@
-import {element,nativeText} from './m8_ui_helpers.js';
+import {element,nativeText} from './src/core/dom_helpers.js';
 import {at,panelArt,panelAsset,nativeButton,nativeLabel,characterAsset,decorationAsset,nativeCharacterBonus,nativeServerSeconds} from './m84_character.js';
 
 const P='zh_CN/gui_summer/controls/';

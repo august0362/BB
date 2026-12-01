@@ -2,8 +2,8 @@
  * Source text is current native catalog data. No gameplay formula is evaluated,
  * no item is granted, and a visual choice is never an equipment acknowledgement.
  */
-import {element, assetImage, nativeText} from './m8_ui_helpers.js';
-import {m81340LevelLookChoices} from './m81338_level_looks.js';
+import {element, assetImage, nativeText} from './src/core/dom_helpers.js';
+import {m81340LevelLookChoices} from './src/resources/loaders/level_looks.js';
 
 export const NATIVE_SKIN_GEOMETRY = Object.freeze({width:996,height:570,listX:260,listY:115,
   listWidth:690,listHeight:420,cardWidth:230,cardHeight:380,portraitX:15,portraitY:50});

@@ -22,7 +22,7 @@ import {validateNormalShopCatalog,normalShopType,normalShopOffer,normalShopIcon,
  * rendered ownership, money, rank and Guild state come from accepted packets.
  * Schemas: cosmetic_shop.py, guilds.py, guild_protocol.py, character_info.py.
  */
-import {element,actionButton,assetImage,field,selectInput,textInput,nativeText,numberText,note} from './m8_ui_helpers.js';
+import {element,actionButton,assetImage,field,selectInput,textInput,nativeText,numberText,note} from './src/core/dom_helpers.js';
 import {renderGuildManagement,renderGuildMembers,renderGuildInvitations,guildName,guildPermissions} from './m81_guild_management.js';
 import {renderPublicProfile} from './m81_profile.js';
 import {renderLeaderboard,loadLeaderboard,renderPublicRankDetail} from './m82_leaderboard.js';

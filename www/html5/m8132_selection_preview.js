@@ -1,4 +1,4 @@
-import {element} from './m8_ui_helpers.js';
+import {element} from './src/core/dom_helpers.js';
 
 // These three legacy head aliases are direction/animation sprite sheets,
 // verified against the original PNG bytes. Use the existing tank portrait

@@ -1,6 +1,6 @@
-import {element, assetImage, nativeText, numberText} from './m8_ui_helpers.js';
+import {element, assetImage, nativeText, numberText} from './src/core/dom_helpers.js';
 import {companionTables, companionConfig, companionProgress, companionAttributes} from './m81314_companion_math.js';
-import {PANEL_ART} from './m81316_panel_art.js';
+import {PANEL_ART} from './src/resources/panel_art.js';
 
 // All values come from the native item/booster tables and the current item
 // instance. This module is read-only and is also used by WatchHelperInfo.

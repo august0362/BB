@@ -2,7 +2,7 @@ import {renderGuildApplications} from './m81_guild_applications.js';
 import {renderGuildRecruitment} from './m81_guild_recruitment.js';
 /* Native guilds.py management; Flash CorpsRecruitSettingProxy / GUILD_SETTING_BIT.
  * No optimistic member, wallet or role mutations: the account facade owns replies. */
-import {element,field,selectInput,note,numberText,nativeText} from './m8_ui_helpers.js';
+import {element,field,selectInput,note,numberText,nativeText} from './src/core/dom_helpers.js';
 export function guildName(value) {
   const name=String(value??'').trim();
   if(!name||new TextEncoder().encode(name).length>12||/[\x00-\x1f]/.test(name))throw new Error('Tên không được trống, tối đa 12 byte UTF-8 và không chứa ký tự điều khiển.');

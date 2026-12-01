@@ -1,4 +1,4 @@
-import {element,assetImage,nativeText} from './m8_ui_helpers.js';
+import {element,assetImage,nativeText} from './src/core/dom_helpers.js';
 import {characterProgress} from './m83_chrome.js';
 
 // Literal native geometry comes from CharAvatarFrame and PlayerInfoFrame. The

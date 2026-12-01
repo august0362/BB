@@ -1,5 +1,5 @@
-import {element,actionButton,numberText} from './m8_ui_helpers.js';
-import {economyReference} from './m81332_economy_protocol.js';
+import {element,actionButton,numberText} from './src/core/dom_helpers.js';
+import {economyReference} from './src/network/codecs/economy_protocol.js';
 
 export function economyProtection(item,activeUuid='',helper=false){
   if(!item||!Number.isInteger(item.extFlag)||item.extFlag<0)return 'Cờ vật phẩm chưa hợp lệ.';

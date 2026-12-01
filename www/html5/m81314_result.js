@@ -1,7 +1,7 @@
-import {element,actionButton,assetImage,nativeText,numberText,setText} from './m8_ui_helpers.js';
-import {isPveMap} from './m81314_protocol.js';
+import {element,actionButton,assetImage,nativeText,numberText,setText} from './src/core/dom_helpers.js';
+import {isPveMap} from './src/network/codecs/pve_companion_protocol.js';
 import {pveGrade} from './m81314_state.js';
-import {resourceSequence,NORMAL_TICK_MS} from './battle_effects.js';
+import {resourceSequence,NORMAL_TICK_MS} from './src/rendering/battle_effects.js';
 import {characterProgress} from './m83_chrome.js';
 import {RESULT_ART} from './m81316_result_art.js';
 

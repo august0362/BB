@@ -1,6 +1,6 @@
-import {loadLocalRuffleRuntime,destroyLocalRufflePlayer,rememberLocalRuffleContexts} from './m82_swf_player.js';
+import {loadLocalRuffleRuntime,destroyLocalRufflePlayer,rememberLocalRuffleContexts} from './src/resources/swf_movie_host.js';
 import {bindCrystalRewardIcons,crystalQualityFrame} from './m84_crystal_reward_data.js';
-import {NativeEffectClock} from './m83_effect_timeline.js';
+import {NativeEffectClock} from './src/rendering/effect_timeline.js';
 import {crystalRewardLayout,positionCrystalRewardLayer} from './m88_crystal_reward_layout.js';
 
 // Catalog flags cannot authorize an arbitrary scripted SWF. These exact two

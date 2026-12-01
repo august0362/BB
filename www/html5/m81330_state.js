@@ -1,4 +1,4 @@
-import {isWorldBossScene} from './m81330_protocol.js';
+import {isWorldBossScene} from './src/network/codecs/world_boss_protocol.js';
 
 export const createWorldBossState=()=>({revision:0,status:null,hp:null,maxHp:null,
   ownDamage:0,ownRank:0,ranks:[],received:false,meta:null,metaAt:null,

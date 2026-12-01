@@ -1,4 +1,4 @@
-import {element,nativeText,numberText,textInput,note} from './m8_ui_helpers.js';
+import {element,nativeText,numberText,textInput,note} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 import {at,panelArt,panelAsset,nativeLabel,nativeButton,createCharacterAppearance,characterAsset,decorationAsset,nativeCharacterBonus} from './m84_character.js';
 import {normalShopType,renderNormalShopGoods,renderNormalShopRecovery} from './m81345_shop_ui.js';

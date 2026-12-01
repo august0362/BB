@@ -1,4 +1,4 @@
-import {element, assetImage} from './m8_ui_helpers.js';
+import {element, assetImage} from './src/core/dom_helpers.js';
 
 const PUBLIC='zh_CN/gui_summer/controls/public/';
 const INSTRUCTOR='zh_CN/gui_summer/controls/tips/jiaoguan04.png';

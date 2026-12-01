@@ -1,6 +1,6 @@
 // ClanInviteFrame 358×258; the selected native team belongs to the caller.
 // No fabricated friend directory. Existing invitation acknowledgement is not delivery proof.
-import {element,assetImage,textInput} from './m8_ui_helpers.js';
+import {element,assetImage,textInput} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 function at(n,x,y,w,h){Object.assign(n.style,{position:'absolute',left:`${x}px`,top:`${y}px`,...(w?{width:`${w}px`}:{}),...(h?{height:`${h}px`}:{})});return n;}
 export function renderGuildInvite(ui,value){

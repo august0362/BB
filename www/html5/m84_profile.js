@@ -1,8 +1,8 @@
-import {element,nativeText,note} from './m8_ui_helpers.js';
+import {element,nativeText,note} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 import {openPublicGuild,openPublicTeam} from './m82_leaderboard.js';
 import {at,panelArt,panelAsset,nativeLabel,nativeButton,createCharacterAppearance} from './m84_character.js';
-import {PANEL_ART} from './m81316_panel_art.js';
+import {PANEL_ART} from './src/resources/panel_art.js';
 import {companionTooltipData,createCompanionTooltip,M81317TooltipLayer} from './m81317_companion_tooltip.js';
 
 const P='zh_CN/gui_summer/controls/';

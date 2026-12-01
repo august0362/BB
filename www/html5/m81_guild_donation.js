@@ -1,7 +1,7 @@
 // CorpsDonateFrame (398×326) + CorpsMemberDonateView. UI displays contribution;
 // native GBT_GUILD_COIN purchase count is contribution/10. Server remains authority.
 import {createNativePanel} from './m81_native_panel.js';
-import {element,assetImage,numberText,textInput} from './m8_ui_helpers.js';
+import {element,assetImage,numberText,textInput} from './src/core/dom_helpers.js';
 export function donationState(item,snapshot,coinType,value) {
  const coin=Number(coinType),amount=Number(value),char=snapshot?.meta?.character||{},account=snapshot?.account||{};
  // Native daily counters and the quantity box are contribution points. The

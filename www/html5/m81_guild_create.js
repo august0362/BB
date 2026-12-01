@@ -3,7 +3,7 @@
  * fits its native tip area. Host owns modal inertness/focus restoration and all
  * permission/card/funds/UTF-8 validation through creationState(names).
  * No optimistic success: perform owns the actual native reply and rejection. */
-import {element,assetImage,textInput,numberText} from './m8_ui_helpers.js';
+import {element,assetImage,textInput,numberText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 export const GUILD_CREATE_GEOMETRY=Object.freeze({guild:{width:398,height:326,nameY:93,teamY:170},team:{width:358,height:230,nameY:91}});
 function at(node,x,y,w,h){Object.assign(node.style,{position:'absolute',left:`${x}px`,top:`${y}px`,...(w!=null?{width:`${w}px`}:{}),...(h!=null?{height:`${h}px`}:{})});return node;}

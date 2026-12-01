@@ -2,7 +2,7 @@
  * guild_protocol.py ranked_list/detail/team_members. Rank page is zero-based
  * in the UI and one-based on these two HTTP routes; military rt11 stays zero.
  * Public rows are never sorted, scored or supplemented with private state. */
-import {element,note,numberText} from './m8_ui_helpers.js';
+import {element,note,numberText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 import {nativeButton,panelArt} from './m84_character.js';
 import {renderAccountPaging,ACCOUNT_PAGER_GEOMETRY} from './m81_account_paging.js';

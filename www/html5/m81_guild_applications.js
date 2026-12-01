@@ -5,7 +5,7 @@
  * Preserve packet order. The protocol does not expose a ladder label, so use —.
  * Receiving-team selector below the list is the existing HTML5 action adapter,
  * not a claimed native widget. All mutation/revision/permission guards stay host-owned. */
-import {element,assetImage,selectInput} from './m8_ui_helpers.js';
+import {element,assetImage,selectInput} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 export const GUILD_APPLICATION_GEOMETRY=Object.freeze({width:489,height:350,origin:[28,124],frame:[0,19,400,280,1.18],list:[5,26,463,270],row:[463,32],name:[71,7,90],ladder:[192,7,60],inviter:[260,7,60],approve:[327,3],reject:[390,3],view:[163,5]});
 function at(n,x,y,w,h){Object.assign(n.style,{position:'absolute',left:`${x}px`,top:`${y}px`,...(w==null?{}:{width:`${w}px`}),...(h==null?{}:{height:`${h}px`})});return n;}

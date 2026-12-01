@@ -1,6 +1,6 @@
 /* ClanMemberOptionFrame: native 180×320 VBox and LinkButton palette.
  * Host supplies freshly validated existing actions; no protocol ownership. */
-import {element} from './m8_ui_helpers.js';
+import {element} from './src/core/dom_helpers.js';
 export function renderGuildMemberOptions(ui,value,model){
  const overlay=element('div',null,'m8-account-modal'),card=element('div');
  const generation=ui.client?.generation,identity=ui.identity;

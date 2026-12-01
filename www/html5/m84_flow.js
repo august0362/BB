@@ -1,7 +1,7 @@
 import {buildRankedPanel} from './m813_ranked.js';
-import {element,assetImage,textInput,setText} from './m8_ui_helpers.js';
+import {element,assetImage,textInput,setText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
-import {isBattleMap as isPKMap,isBattleMode as isPKMode,battleMapName as pkMapName} from './m810_modes.js';
+import {isBattleMap as isPKMap,isBattleMode as isPKMode,battleMapName as pkMapName} from './src/gameplay/game_modes.js';
 import {ROOM_SIDEBAR_PLAYER_LAYOUT as SIDEBAR,roomOrnamentRect,roomNamePresentation,styleRoomPlayerName} from './m81330_room_layout.js';
 import {sharedWaitingRoom,roomPerson,roomCanStart,botAIName,roomAction,createRoomsOnlineList,createRoomPolicies} from './m81337_rooms_ui.js';
 

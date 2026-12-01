@@ -1,7 +1,7 @@
 /* Native SelectExtraFuncProxy / SelectTankWindow / CorpsSkillSelectProxy.
  * Only the selected owned tank's C427 and active slot1 C322 are exposed here.
  * Talent/PvE, learning, research and passive-slot editing stay in their owners. */
-import {element,actionButton,assetImage,selectInput,nativeText} from './m8_ui_helpers.js';
+import {element,actionButton,assetImage,selectInput,nativeText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 
 export const SELECTION_EXTRAS_GEOMETRY=Object.freeze({frame:[457,437,183,67],crystal:[493,447,108,20],guild:[404,435,50,50],switch:[405,485,49,21],popup:[157,448,350,132]});

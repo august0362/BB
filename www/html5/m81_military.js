@@ -2,7 +2,7 @@
 // Display only. Accepted militaryStar and catalog are authoritative; server/military_rank.py
 // owns star counting and cumulative combat bonuses. Outer viewport owns scaling.
 import {nativeMilitaryView} from './m8_account_state.js';
-import {element,assetImage,nativeText,numberText} from './m8_ui_helpers.js';
+import {element,assetImage,nativeText,numberText} from './src/core/dom_helpers.js';
 import {renderCommonBackground,nativeMilitaryClose} from './m82_account_shell.js';
 const ROOT='zh_CN/II/tank/militaryRank/';
 export const MILITARY_GEOMETRY=Object.freeze({width:1000,height:576,current:[73,43],next:[499,43],progress:[188,84,276,23],

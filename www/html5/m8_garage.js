@@ -1,15 +1,15 @@
 import {renderNativePaging} from './m81_num_paging.js';
 import {renderGarageWizard} from './m81_garage_wizard.js';
-import {nativeGarageSkinState} from './m83_tank_presentation.js';
+import {nativeGarageSkinState} from './src/resources/loaders/tank_presentation.js';
 import {bindNativeSkillTooltip,nativeSkinGallery,SKIN_QUALITIES,SKIN_COLORS,
   renderNativeMaterialCard,materialShortageText,nativeUpgradeProgressMiddle} from './m85_tank_ui.js';
 /* Native garage presentation. The controller requests existing server mutations
  * by instance UUID and renders only acknowledged meta state. Combat is untouched.
  */
-import { element, actionButton, assetImage, nativeText, numberText, note } from './m8_ui_helpers.js';
-import { inventoryCount } from './m8_meta_state.js';
-import {M88TankLevelEffect,acknowledgedTankAdvance,prepareTankLevelEffect} from './m88_tank_level_fx.js';
-import {renderHaloDialog} from './m812_halos.js';
+import { element, actionButton, assetImage, nativeText, numberText, note } from './src/core/dom_helpers.js';
+import { inventoryCount } from './src/core/meta_state.js';
+import {M88TankLevelEffect,acknowledgedTankAdvance,prepareTankLevelEffect} from './src/resources/loaders/tank_level_fx.js';
+import {renderHaloDialog} from './src/rendering/halos.js';
 import {TANK_SKIN_CLOSE_LAYOUT as SKIN_CLOSE} from './m81330_room_layout.js';
 
 const GROUP = { 1: 'attack', 2: 'panzer', 3: 'assist', 4: 'panzer', 5: 'attack', 6: 'attack' };

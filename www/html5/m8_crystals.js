@@ -7,12 +7,12 @@ import {M84CrystalReward,M84_CRYSTAL_REWARD_STYLE} from './m84_crystal_reward.js
 import {crystalRewardItems} from './m84_crystal_reward_data.js';
 import {syncCrystalRewardChrome,releaseCrystalRewardChrome} from './m81330_crystal_chrome.js';
 import {encodeCrystalList, encodeCrystalSave, encodeCrystalRename, encodeCrystalAssign,
-  encodeCrystalCraft, encodeCrystalSell, encodeCrystalExchange} from './m8_crystal_protocol.js';
+  encodeCrystalCraft, encodeCrystalSell, encodeCrystalExchange} from './src/network/codecs/crystal_protocol.js';
 import {createCrystalState, crystalOwnedCounts, crystalSellableCounts, validateCrystalBoard,
   createCrystalDraft, crystalDraftChanged, reconcileCrystalDraft, acknowledgeCrystalDraft,
   crystalGuaranteeRemaining} from './m8_crystal_state.js';
 import {element, actionButton, assetImage, field, nativeText, numberText,
-  selectInput, textInput, note} from './m8_ui_helpers.js';
+  selectInput, textInput, note} from './src/core/dom_helpers.js';
 
 const TYPE_NAMES = {0: 'Tất cả', 2: 'Đỏ', 3: 'Vàng', 4: 'Lam'};
 const STYLE = `

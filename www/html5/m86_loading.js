@@ -3,10 +3,10 @@
  * equipment, rank, reward, bot progress or additional loading delay is created.
  */
 import {LOADING_CAMP_POSITIONS} from './m81_flow_layout.js';
-import {element,assetImage,actionButton,setText,nativeText} from './m8_ui_helpers.js';
-import {isPveMap} from './m81314_protocol.js';
+import {element,assetImage,actionButton,setText,nativeText} from './src/core/dom_helpers.js';
+import {isPveMap} from './src/network/codecs/pve_companion_protocol.js';
 import {RESULT_ART} from './m81316_result_art.js';
-import {isWorldBossScene,WORLD_BOSS_MAP} from './m81330_protocol.js';
+import {isWorldBossScene,WORLD_BOSS_MAP} from './src/network/codecs/world_boss_protocol.js';
 
 const at=(node,x,y,w,h)=>{Object.assign(node.style,{position:'absolute',left:`${x}px`,top:`${y}px`});
   if(w!=null)node.style.width=`${w}px`;if(h!=null)node.style.height=`${h}px`;return node;};

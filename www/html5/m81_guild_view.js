@@ -3,7 +3,7 @@
  * member canvas (23,51), ClanMyInfo (514,51) 298×394; close right/top 15.
  * Mutation/permission/confirmation ownership stays in M8AccountUI and
  * m81_guild_management. No synthetic members, ranks, chat or currencies. */
-import {element,assetImage,numberText,nativeText} from './m8_ui_helpers.js';
+import {element,assetImage,numberText,nativeText} from './src/core/dom_helpers.js';
 import {renderGuildInvitations} from './m81_guild_management.js';
 import {ownGuildMember} from './m8_account_state.js';
 import {createNativePanel} from './m81_native_panel.js';

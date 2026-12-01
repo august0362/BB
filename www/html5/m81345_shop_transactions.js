@@ -1,4 +1,4 @@
-import {SHOP_REQUEST,encodeShopRequest,canonicalShopIntent,shopIntentHash,shopQuoteMatchesIntent,validShopProof} from './m81345_shop_protocol.js';
+import {SHOP_REQUEST,encodeShopRequest,canonicalShopIntent,shopIntentHash,shopQuoteMatchesIntent,validShopProof} from './src/network/codecs/shop_protocol.js';
 
 const pendingKey=id=>'bangbang.shop.pending.v1.'+id;
 const clone=value=>structuredClone(value);

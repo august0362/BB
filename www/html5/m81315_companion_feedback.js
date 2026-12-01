@@ -1,4 +1,4 @@
-import {menuAudioPreferences} from './m82_menu_audio.js';
+import {menuAudioPreferences} from './src/audio/menu_audio.js';
 
 // ItemManager.onNotifyBoosterResult -> PrositHelperUpView / UILayer. The
 // 200×200 native component is centred on the 1000×600 stage and lives 900ms,

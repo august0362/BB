@@ -1,6 +1,6 @@
 /* Readonly TankWizardPanel. Geometry/art from the native garage, data from the
  * current base-tank catalog. No skin bonuses, weekly counters or mutation API. */
-import {element, assetImage} from './m8_ui_helpers.js';
+import {element, assetImage} from './src/core/dom_helpers.js';
 export const GARAGE_WIZARD_GEOMETRY = Object.freeze({x:687,y:45,width:286,height:348});
 export const GARAGE_WIZARD_TABS = Object.freeze([
   ['summary','Mô tả','lbl_tank_dec_t','lbl_tank_dec_down_t'],

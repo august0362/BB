@@ -2,7 +2,7 @@
  * Parent owns the native 1000x600 stage and viewport scaling. No stat projection,
  * leveling, skin bonuses, packet sends, or inferred weekly-free counters here.
  */
-import {element, assetImage, nativeText} from './m8_ui_helpers.js';
+import {element, assetImage, nativeText} from './src/core/dom_helpers.js';
 
 export const SELECTION_INFO_GEOMETRY = Object.freeze({x:780,y:34,width:220,height:540});
 // GameText TIP_676/677; exact translations from rez/vi_VN/mo/game.mo.

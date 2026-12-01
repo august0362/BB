@@ -1,7 +1,7 @@
 /* Shell geometry from the served CharModuleFactory CharFrame/PackageComponent
  * and TankLib II.mxml.com.CommonBGCvs. Native embedded images come through
  * M8UIAssets.get; no bitmap is substituted when its source is unavailable. */
-import {element,assetImage,numberText} from './m8_ui_helpers.js';
+import {element,assetImage,numberText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 import {panelArt,panelAsset,nativeLabel,nativeButton,createCharacterAppearance,nativeServerSeconds} from './m84_character.js';
 import {characterProgress} from './m83_chrome.js';

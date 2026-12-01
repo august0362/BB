@@ -4,8 +4,8 @@
  * snapshots. Stamina purchases and Guild selection use explicit server ACKs;
  * VIP/payment, room passwords and multiplayer remain unavailable.
  */
-import {element, assetImage, nativeText, setText} from './m8_ui_helpers.js';
-import {selectedPrimaryTank} from './m8_meta_state.js';
+import {element, assetImage, nativeText, setText} from './src/core/dom_helpers.js';
+import {selectedPrimaryTank} from './src/core/meta_state.js';
 import {pveRoomDifficulty} from './m81314_state.js';
 import {companionConfig, companionAttributes} from './m81314_companion_math.js';
 import {createNativePanel} from './m81_native_panel.js';

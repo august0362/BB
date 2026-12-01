@@ -3,7 +3,7 @@
  * creationState({stage,teamId,otherUuid}) supplies live validated choices; task
  * rechecks the original member/team/context immediately before native mutation.
  */
-import {element,assetImage,numberText} from './m8_ui_helpers.js';
+import {element,assetImage,numberText} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 export const GUILD_MOVE_GEOMETRY=Object.freeze({choose:{width:468,height:368,list:[19,83,429,220],frame:[15.5,79,437,228]},exchange:{width:398,height:326,list:[21,78,356,180],frame:[17,74,364,188]}});
 const renders=new WeakMap();

@@ -1,4 +1,4 @@
-import {element,actionButton,numberText,assetImage} from './m8_ui_helpers.js';
+import {element,actionButton,numberText,assetImage} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
 const date=value=>new Date(Number(value)*1000).toLocaleString('vi-VN');
 export function mailLifetime(mail,now=Date.now()/1000){

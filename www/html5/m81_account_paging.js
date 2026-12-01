@@ -1,7 +1,7 @@
 // Separate native account pagers, NOT Garage NumPaging or crystal II controls.
 // Sources: ShopFrame/PageNumListFrame(IN_SHOP)/PageNumProxy; PackageComponent
 // cvsPage in its 540x400 parent; SummerRankFrame/RankProxyBase. API is zero-based.
-import {element,actionButton,assetImage} from './m8_ui_helpers.js';
+import {element,actionButton,assetImage} from './src/core/dom_helpers.js';
 export const ACCOUNT_PAGER_GEOMETRY=Object.freeze({
  shop:Object.freeze({x:301,y:539,width:616,height:28}),
  bag:Object.freeze({x:193.5,y:308.5,width:153,height:33}),

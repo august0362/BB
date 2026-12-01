@@ -1,8 +1,8 @@
-import {element, actionButton, field, selectInput, note} from './m8_ui_helpers.js';
+import {element, actionButton, field, selectInput, note} from './src/core/dom_helpers.js';
 import {createNativePanel} from './m81_native_panel.js';
-import {rendererPreference, saveRendererPreference} from './sprite_surface.js';
-import {nativeEventKey,quickcastSlots,DEFAULT_QUICKCAST_SLOTS} from './m81_input_options.js';
-import {M85_SETTINGS_ASSETS} from './m85_settings_assets.js';
+import {rendererPreference, saveRendererPreference} from './src/rendering/sprite_surface.js';
+import {nativeEventKey,quickcastSlots,DEFAULT_QUICKCAST_SLOTS} from './src/gameplay/input_options.js';
+import {M85_SETTINGS_ASSETS} from './src/resources/loaders/settings_assets.js';
 import {nativeMenuFilters} from './m83_chrome.js';
 
 let settingsFilterSequence=0;

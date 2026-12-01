@@ -1,7 +1,7 @@
-import {element,assetImage,nativeText,numberText,selectInput,note} from './m8_ui_helpers.js';
+import {element,assetImage,nativeText,numberText,selectInput,note} from './src/core/dom_helpers.js';
 import {at,panelArt,nativeButton,nativeLabel} from './m84_character.js';
 import {createNativePanel} from './m81_native_panel.js';
-import {canonicalShopIntent,shopItemReference} from './m81345_shop_protocol.js';
+import {canonicalShopIntent,shopItemReference} from './src/network/codecs/shop_protocol.js';
 
 const P='zh_CN/gui_summer/controls/';
 export const NORMAL_SHOP_TABS=Object.freeze([1,2,4,5,6,7]);
