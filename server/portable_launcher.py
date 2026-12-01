@@ -10,7 +10,9 @@ if _SERVER_DIR not in sys.path:
 _impl = import_module("bangbang.application.portable_launcher")
 
 if __name__ == "__main__":
-    if hasattr(_impl, "main"):
-        _impl.main()
+    if hasattr(_impl, "run_cli"):
+        _impl.run_cli()
+    elif hasattr(_impl, "main"):
+        raise SystemExit(_impl.main())
 else:
     sys.modules[__name__] = _impl

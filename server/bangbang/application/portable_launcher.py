@@ -40,8 +40,9 @@ def health(url, instance):
     except (OSError, ValueError):
         return False
 
-def open_pages(url):
-    for route in ('/html5/', '/admin/buff/'):
+def open_pages(url, game_only=False):
+    routes = ('/html5/',) if game_only else ('/html5/', '/admin/buff/')
+    for route in routes:
         try:
             webbrowser.open(url + route, new=2)
         except OSError:
@@ -69,6 +70,7 @@ def project_lock(directory):
 def main():
     parser = argparse.ArgumentParser(description='BangBang portable')
     parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--game-only', action='store_true')
     parser.add_argument('--check', action='store_true')
     # Development checks use a copied DB and separate state/key; never reset saves.
     parser.add_argument('--database', type=Path, default=ROOT / 'data/bangbang.sqlite3')
@@ -104,7 +106,7 @@ def main():
             if health(existing['url'], existing['instance']):
                 print('Server đã chạy:', existing['url'])
                 if not args.no_browser:
-                    open_pages(existing['url'])
+                    open_pages(existing['url'], game_only=args.game_only)
                 return 0
             raise RuntimeError('Bản game này đang chạy hoặc đang khởi động. Xem cửa sổ server đã mở.')
         http_port, native_port = available_port(19083), available_port(49119)
@@ -129,7 +131,7 @@ def main():
                 ready.set()
                 print('SẴN SÀNG — đóng cửa sổ này sẽ dừng server.', flush=True)
                 if not args.no_browser:
-                    open_pages(base)
+                    open_pages(base, game_only=args.game_only)
                 return
             print('Chưa sẵn sàng sau 90 giây. Xem lỗi ở cửa sổ này; chưa tự mở trình duyệt.', flush=True)
         worker = threading.Thread(target=when_ready, daemon=True)
@@ -145,7 +147,7 @@ def main():
             ready_file.unlink(missing_ok=True)
         return 0 if ready.is_set() else 1
 
-if __name__ == '__main__':
+def run_cli():
     try:
         raise SystemExit(main())
     except KeyboardInterrupt:
@@ -153,3 +155,7 @@ if __name__ == '__main__':
     except Exception as exc:
         print('\nKHÔNG KHỞI ĐỘNG ĐƯỢC:', exc, file=sys.stderr)
         raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    run_cli()
