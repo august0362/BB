@@ -22,7 +22,7 @@ import {validateNormalShopCatalog,normalShopType,normalShopOffer,normalShopIcon,
  * rendered ownership, money, rank and Guild state come from accepted packets.
  * Schemas: cosmetic_shop.py, guilds.py, guild_protocol.py, character_info.py.
  */
-import {element,actionButton,assetImage,field,selectInput,textInput,nativeText,numberText,note} from '../../core/dom_helpers.js';
+import {element,actionButton,assetImage,cssAssetUrl,field,selectInput,textInput,nativeText,numberText,note} from '../../core/dom_helpers.js';
 import {renderGuildManagement,renderGuildMembers,renderGuildInvitations,guildName,guildPermissions} from '../guild/guild_management.js';
 import {renderPublicProfile} from '../profile/profile_view.js';
 import {renderLeaderboard,loadLeaderboard,renderPublicRankDetail} from '../leaderboard/leaderboard_view.js';
@@ -147,7 +147,14 @@ export class M8AccountUI {
       onClose:()=>{this.economyDialog=null;}});
   }
   ui(key){return this.assets?.get?.(key)||this.assets?.ui?.assets?.[key]||null;}
-  image(asset,alt='',className=''){const value=typeof asset==='string'?this.ui(asset)||this.assets?.get?.(asset):asset;return this.assets?.menuArt?this.assets.menuArt(value,alt,className):assetImage(value,alt,className);}
+  image(asset,alt='',className='',options={}){const value=typeof asset==='string'?this.ui(asset)||this.assets?.get?.(asset):asset;return this.assets?.menuArt&&!options.fallbackOnError&&!options.lazy?this.assets.menuArt(value,alt,className,options):assetImage(value,alt,className,options);}
+  skinExternalForItem(item,definition={}){
+    const templateId=Number(item?.templateId);if(!templateId)return 0;
+    const matched=(this.assets?.garage?.skins||[]).find(row=>Number(row.itemId)===templateId);
+    if(matched?.externalId)return Number(matched.externalId);
+    if(this.bag===6&&Number(definition?.reuse?.iReuseB)>0)return Number(definition.reuse.iReuseB);
+    return 0;
+  }
   itemDefinition(item){return this.assets?.garage?.items?.[item.templateId]||normalShopOffer(this,item.templateId)||{};}
   cosmetic(itemId){return (this.catalog.cosmetics||[]).find(row=>row.itemId===Number(itemId));}
   cosmeticIcon(goods){return this.ui(`cosmetic.icon.${goods?.itemId}`)||goods?.icon;}
@@ -278,11 +285,15 @@ export class M8AccountUI {
     for(let i=0;i<45;i++){
       const item=page[i],button=this.button('',()=>{this.selectedUuid=item.uuid;this.inventoryDetails=true;this.render();},{disabled:!item,className:'m8-account-bag-slot'+(item?.uuid===selected?.uuid?' is-selected':''),testId:item?`bag-item-${item.templateId}`:''});
       button.dataset.slotNo=String(this.page*45+i);
-      const background=this.ui('account.itemGrid');if(background)button.style.backgroundImage=`url("${background.url}")`;
+      const background=this.ui('account.itemGrid');if(background)button.style.backgroundImage=cssAssetUrl(background);
       if(item){const definition=this.itemDefinition(item),cosmetic=this.cosmetic(item.templateId);const icon=cosmetic?this.cosmeticIcon(cosmetic):this.assets?.get?.(definition.icon);
         const title=nativeText(cosmetic?.name||definition.name||'Vật phẩm');button.title=`${title} ×${numberText(item.count)}`;button.setAttribute('aria-label',button.title);
-        if(icon)button.append(this.image(icon,title));
-        else {const shopIcon=normalShopIcon(normalShopOffer(this,item.templateId)?.icon,title,'',49,49);if(shopIcon){Object.assign(shopIcon.style,{position:'absolute',left:'3px',top:'3px'});button.append(shopIcon);}}
+        if(icon)button.append(this.image(icon,title,'',{lazy:true,fallbackOnError:true}));
+        else {const shopIcon=normalShopIcon(normalShopOffer(this,item.templateId)?.icon,title,'',49,49);
+          if(shopIcon){Object.assign(shopIcon.style,{position:'absolute',left:'3px',top:'3px'});button.append(shopIcon);}
+          else {const skinExternal=this.skinExternalForItem(item,definition);
+            if(skinExternal&&this.assets?.createPortrait){const portrait=this.assets.createPortrait(skinExternal,{size:49,animate:false,clearEffect:true,className:'m9-bag-skin-portrait'});
+              Object.assign(portrait.style,{position:'absolute',left:'3px',top:'3px',overflow:'hidden'});button.append(portrait);}}}
         button.append(element('span',numberText(item.count),'m8-account-stack'));
         if(item.extFlag&32)button.append(element('span','✓','m8-account-equipped'));
       }grid.append(button);
@@ -290,8 +301,12 @@ export class M8AccountUI {
     const detail=element('aside',null,'m8-account-detail');
     if(selected){const definition=this.itemDefinition(selected),cosmetic=this.cosmetic(selected.templateId);const title=nativeText(cosmetic?.name||definition.name||'Vật phẩm');
       detail.append(element('h3',title));const icon=cosmetic?this.cosmeticIcon(cosmetic):this.assets?.get?.(definition.icon);
-      if(icon)detail.append(this.image(icon,title,'m8-account-item-preview'));
-      else {const shopIcon=normalShopIcon(normalShopOffer(this,selected.templateId)?.icon,title,'m8-account-item-preview',125,130);if(shopIcon)detail.append(shopIcon);}
+      if(icon)detail.append(this.image(icon,title,'m8-account-item-preview',{lazy:true,fallbackOnError:true}));
+      else {const shopIcon=normalShopIcon(normalShopOffer(this,selected.templateId)?.icon,title,'m8-account-item-preview',125,130);
+        if(shopIcon)detail.append(shopIcon);
+        else {const skinExternal=this.skinExternalForItem(selected,definition);
+          if(skinExternal&&this.assets?.createPortrait){const portrait=this.assets.createPortrait(skinExternal,{size:125,animate:false,clearEffect:true,className:'m8-account-item-preview m9-bag-skin-preview'});
+            portrait.style.overflow='hidden';detail.append(portrait);}}}
       detail.append(note(nativeText(cosmetic?.description||definition.description||'')),note(`Số lượng: ${numberText(selected.count)}`));
       appendNormalShopBoxAction(this,detail,selected,this.bag);
       if(this.bag===2&&selected.templateId===2600002){

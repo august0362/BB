@@ -2,6 +2,8 @@ import {M7Assets} from './robo_ui_loader.js';
 import {fetchCatalogJson, fetchCatalogWithSha256} from './catalog_cache.ts';
 import {nativeHudFrames,nativeHudFrameGeometry} from '../rendering/robo_hud.js';
 import {element,assetImage} from '../core/dom_helpers.js';
+import {resolveAssetUrl} from '../core/runtime_paths.ts';
+import {applyMissingAssetFallback} from './thumbnail_cache.ts';
 import {M82MenuAnimations} from '../core/menu_animation.js';
 import {nativeTankHalo,nativePortraitViewport} from './loaders/tank_presentation.js';
 import {prepareM83BattleHalo} from '../rendering/battle_halo.js';
@@ -74,7 +76,7 @@ export class M8UIAssets {
     const names=['m8_ui_catalog','m8_garage_catalog','m8_crystal_catalog','m8_account_catalog',
       'm7_robo_ui_catalog','m3_asset_catalog','m81_panel_catalog','m82_shell_catalog','m82_animation_catalog',
       'm83_presentation_catalog','m83_chrome_catalog','m84_crystal_catalog','m84_panels_catalog','m84_flow_catalog','m85_tank_catalog',
-      'm86_loading_catalog','m86_postmatch_catalog','m89_pk_catalog','m810_modes_catalog'];
+      'm86_loading_catalog','m86_postmatch_catalog','m89_pk_catalog','m810_modes_catalog','m811_death_catalog'];
     const data=await Promise.all(names.map(async name=>{
       const url=`./${name}.json`,errorMessage=`Không tải được giao diện (${name}).`;
       if(name==='m8_garage_catalog'){
@@ -84,8 +86,7 @@ export class M8UIAssets {
       }
       return fetchCatalogJson(url,{errorMessage});
     }));
-    [this.ui,this.garage,this.crystals,this.account,this.hud,this.m3,this.panels,this.shells,this.movies,this.presentation,this.chrome,this.crystalPresentation,this.accountPresentation,this.flowPresentation,this.tankPresentation,this.loadingPresentation,this.postmatchPresentation,this.pk]=data;
-    this.modes=data.at(-1);
+    [this.ui,this.garage,this.crystals,this.account,this.hud,this.m3,this.panels,this.shells,this.movies,this.presentation,this.chrome,this.crystalPresentation,this.accountPresentation,this.flowPresentation,this.tankPresentation,this.loadingPresentation,this.postmatchPresentation,this.pk,this.modes,this.death]=data;
     const crystalArt=hydrateM81318CrystalArt(this.crystals,this.garage);
     this.crystals=data[2]=crystalArt.crystals;this.garage=data[1]=crystalArt.garage;
     const pve=await loadPveCatalog();this.pve=hydrateM6Catalog(pve.catalog);this.pveCatalogSha256=pve.sha256;
@@ -104,11 +105,11 @@ export class M8UIAssets {
     if(this.haloPresentation.schemaVersion!==1)throw new Error('Giao diện vòng sáng không hợp lệ.');
     data.push(this.haloPresentation);
     for(const [key,value] of Object.entries(this.haloPresentation.assets))this.resources.set(key,value);
-    for(const map of [...this.pk.mapChoices,...this.modes.mapChoices]){
-      const mini=(this.pk.hudMaps[String(map.mapId)]||this.modes.hudMaps[String(map.mapId)])?.minimap,key=`loading.map${map.mapId}Mini`;
+    for(const map of [...this.pk.mapChoices,...this.modes.mapChoices,...(this.death?.mapChoices||[])]){
+      const mini=(this.pk.hudMaps[String(map.mapId)]||this.modes.hudMaps[String(map.mapId)]||this.death?.hudMaps?.[String(map.mapId)])?.minimap,key=`loading.map${map.mapId}Mini`;
       if(!mini)throw new Error('Thiếu ảnh bản đồ PK ở màn tải trận.');
       this.loadingPresentation.assets[key]=mini;
-      const mode=map.mode.startsWith('base_')?'Phá trụ':map.mode.startsWith('occupy_')?'Chiếm cứ điểm':map.mode==='escort_bomb'?'Hộ tống':'Tính Điểm';
+      const mode=map.mode.startsWith('base_')?'Phá trụ':map.mode.startsWith('occupy_')?'Chiếm cứ điểm':map.mode==='escort_bomb'?'Hộ tống':map.mode.startsWith('death_')?'Sinh Tử':'Tính Điểm';
       this.loadingPresentation.maps[String(map.mapId)]={name:`${map.name} [${mode}]`,miniKey:key};
     }
     const visited=new WeakSet();
@@ -186,8 +187,9 @@ export class M8UIAssets {
   get(logical) {return this.resources.get(logical)||null;}
   preloadImages(keys) {
     return Promise.all(keys.filter(Boolean).map(key=>{
-      const asset=typeof key==='string'?this.get(key):key,url=asset?.stillUrl||asset?.url;
-      if(!url||!/\.(?:png|jpg|jpeg|webp)(?:$|[?#])/i.test(url))return null;
+      const asset=typeof key==='string'?this.get(key):key,rawUrl=asset?.stillUrl||asset?.url;
+      if(!rawUrl||!/\.(?:png|jpg|jpeg|webp)(?:$|[?#])/i.test(rawUrl))return null;
+      const url=resolveAssetUrl(rawUrl);
       if(!this.preloadedImages.has(url)){
         const image=new Image();image.decoding='async';image.src=url;
         this.preloadedImages.set(url,{image,ready:image.decode().catch(()=>null)});
@@ -260,7 +262,8 @@ export class M8UIAssets {
       }
     }
     const portrait=this.hud?.portraits?.[String(externalId)];
-    if(!portrait) {host.dataset.missingPortrait='true';host.title='Chưa có ảnh tank từ gói gốc';}
+    const fallbackHead=!portrait?this.panels?.selectionHeads?.[String(externalId)]:null;
+    const validHead=fallbackHead&&!selectionHeadIsSheet(fallbackHead)&&(fallbackHead.stillUrl||fallbackHead.url)?fallbackHead:null;
     const sequence=portrait&&(portrait.animation||this.hud.effects?.[portrait.effect]);
     if(sequence) {
       const native=this.presentation?.portraits?.[String(externalId)];
@@ -279,11 +282,27 @@ export class M8UIAssets {
         content.append(movie);movieHosts.push(movie);
       }else content.append(body.layer);
     } else if(portrait) {
-      const image=assetImage(portrait.asset||portrait.source,'','m8-portrait-bitmap');
+      const image=assetImage(portrait.asset||portrait.source,'','m8-portrait-bitmap',{lazy:size<160,fallbackOnError:true});
       image.style.left=`${portrait.bitmapOffset?.[0]||0}px`;image.style.top=`${portrait.bitmapOffset?.[1]||0}px`;
       image.style.width=`${(portrait.asset||portrait.source)?.width||200}px`;
       image.style.height=`${(portrait.asset||portrait.source)?.height||200}px`;
       content.append(image);
+    } else if(validHead) {
+      const headUrl=animate?(validHead.url||validHead.stillUrl):(validHead.stillUrl||validHead.url);
+      const image=assetImage({...validHead,url:headUrl},'','m8-portrait-bitmap m9-portrait-selection-head',{lazy:size<160,fallbackOnError:true});
+      const w=validHead.width||200,h=validHead.height||200,scale=Math.min(200/w,200/h,1);
+      const drawW=Math.round(w*scale),drawH=Math.round(h*scale);
+      Object.assign(image.style,{position:'absolute',left:`${Math.round((200-drawW)/2)}px`,top:`${Math.round((200-drawH)/2)}px`,
+        width:`${drawW}px`,height:`${drawH}px`,objectFit:'contain'});
+      host.dataset.portraitSource='selectionHead';
+      content.append(image);
+    } else {
+      host.dataset.missingPortrait='true';host.title='Chưa có ảnh tank từ gói gốc';
+      const fallback=element('img',null,'m8-portrait-bitmap m9-portrait-missing-fallback');
+      fallback.alt='Chưa có ảnh tank';fallback.draggable=false;
+      Object.assign(fallback.style,{position:'absolute',left:'20px',top:'20px',width:'160px',height:'160px',objectFit:'contain'});
+      applyMissingAssetFallback(fallback,'Chưa có ảnh tank');
+      content.append(fallback);
     }
     if(halo&&!haloBehindBody){const surface=makeSequence(halo.surface,'m83-halo-surface',halo.surfaceAnchor);content.append(surface.layer);}
     host.dispose=()=>{for(const entry of entries)this.animations.delete(entry);for(const movie of movieHosts)this.menuAnimations.release(movie);};
@@ -299,7 +318,7 @@ export class M8UIAssets {
       layer.dataset.nativeFrame=String(sample.frame.sourceFrame??'');
       Object.assign(layer.style,{width:`${geometry.width}px`,height:`${geometry.height}px`,
         transform:`translate(${geometry.left}px,${geometry.top}px)`,
-        backgroundImage:`url("${geometry.url}")`,backgroundPosition:`${geometry.backgroundX}px ${geometry.backgroundY}px`,
+        backgroundImage:`url("${resolveAssetUrl(geometry.url)}")`,backgroundPosition:`${geometry.backgroundX}px ${geometry.backgroundY}px`,
         backgroundSize:geometry.backgroundWidth?`${geometry.backgroundWidth}px ${geometry.backgroundHeight}px`:''});
     });
   }

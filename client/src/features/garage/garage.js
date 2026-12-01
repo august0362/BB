@@ -6,7 +6,7 @@ import {bindNativeSkillTooltip,nativeSkinGallery,SKIN_QUALITIES,SKIN_COLORS,
 /* Native garage presentation. The controller requests existing server mutations
  * by instance UUID and renders only acknowledged meta state. Combat is untouched.
  */
-import { element, actionButton, assetImage, nativeText, numberText, note } from '../../core/dom_helpers.js';
+import { element, actionButton, assetImage, cssAssetUrl, nativeText, numberText, note } from '../../core/dom_helpers.js';
 import { inventoryCount } from '../../core/meta_state.js';
 import {M88TankLevelEffect,acknowledgedTankAdvance,prepareTankLevelEffect} from '../../resources/loaders/tank_level_fx.js';
 import {renderHaloDialog} from '../../rendering/halos.js';
@@ -322,7 +322,7 @@ export class M8Garage {
       if (labelAsset && button.firstElementChild) positioned(button.firstElementChild,
         (72 - labelAsset.width) / 2, (35 - labelAsset.height) / 2, labelAsset.width, labelAsset.height);
       const background = this.ui(chosen ? 'garage.categoryActiveBackground' : 'garage.categoryBackground');
-      if (background) button.style.background = `url("${background.url}") center/72px 35px no-repeat`;
+      if (background) button.style.background = `${cssAssetUrl(background)} center/72px 35px no-repeat`;
       stage.append(positioned(button, 18 + index * 70, 42, 72, 35));
     });
     const tanks = this.snapshot.meta.tanks.filter((tank) => {
@@ -522,13 +522,13 @@ export class M8Garage {
     const frame = nativeProgress?.frames.find((candidate) => candidate.frame === frameNumber);
     if (progressAtlas && frame) {
       const fill = positioned(element('span', null, 'm8-upgrade-native-progress'), 60, 272, frame.width, frame.height);
-      Object.assign(fill.style, { backgroundImage: `url("${progressAtlas.url}")`, backgroundRepeat: 'no-repeat',
+      Object.assign(fill.style, { backgroundImage: cssAssetUrl(progressAtlas), backgroundRepeat: 'no-repeat',
         backgroundPosition: `${-frame.x}px ${-frame.y}px`, backgroundSize: `${progressAtlas.width}px ${progressAtlas.height}px` });
       const middle=nativeUpgradeProgressMiddle(this.assets.tankPresentation,frameNumber),bitmap=middle&&this.ui(middle.assetKey);
       if(bitmap){
         const nativeMiddle=positioned(element('span'),middle.x,middle.y,middle.width,middle.height);
         nativeMiddle.dataset.testid='garage-upgrade-progress-middle';nativeMiddle.setAttribute('aria-hidden','true');
-        Object.assign(nativeMiddle.style,{backgroundImage:`url("${bitmap.url}")`,backgroundRepeat:'repeat-x',
+        Object.assign(nativeMiddle.style,{backgroundImage:cssAssetUrl(bitmap),backgroundRepeat:'repeat-x',
           backgroundSize:`${bitmap.width}px ${bitmap.height}px`,pointerEvents:'none'});
         fill.append(nativeMiddle);
       }

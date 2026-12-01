@@ -179,10 +179,10 @@
       "name": "Iron Man",
       "description": "Trang bị phòng ngự, trọng hỏa lực",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/abb38b228abbd1213055168a48a0b889.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "b0e6c9513daac843f5f6e19f2d1f63ea1113dc775157bed84c2a9ab88fe967de"
+        "url": "/rez/zh_CN/avatar/53a1676202cb7a69b1cb99a8b863c7cc.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "d484a4497803950a110c29a7c231afc09710c99b8db4bb45a5145c2f928f99e8"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -212,10 +212,10 @@
       "name": "Panda",
       "description": "Dùng tái sinh năng lượng",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/a542620ecf860c851a2b2a98ec444955.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "ea0189e9f213001061737d2b8e51a47c22a74375bafe7d02537fe95f6e100b64"
+        "url": "/rez/zh_CN/avatar/38c58984d5a80d4d02cf37c3398cc814.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "e6bd814eb165f2b520b74c21391a1fcb2990c906368d31c33cab675896fbb01a"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -245,10 +245,10 @@
       "name": "Spider Man",
       "description": "Dùng khả năng tự thay thế của bản thân làm cách tấn công",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/e9c7388ba12e286a7d369d12ce211ed3.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "65658f59d9c8cf0b66798213e2d2398d01eac15f17f86d4684a288289f1304da"
+        "url": "/rez/zh_CN/avatar/adf10c001f855324dd35f33225ba9fec.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "2ee5ae8bc06391224ce20c5e508ec4a729bb3ee89ccbe1d06fc93cb6b8847d2a"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -272,10 +272,10 @@
       "name": "Ghost Rider",
       "description": "Sứ giả địa ngục, khắc tinh của Thiên Thần",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/ec6fec48a04d72e477e58a78243a654a.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "be572bdedc8663e63dcffedecc06770f3e1061eaf7fd37beca1a139e406e285d"
+        "url": "/rez/zh_CN/avatar/9cbe8c682fd3b86b03e38bd40089ec1e.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "d13d7c45bdeab55474f50cd43aade0df8cc719b93e93072ccdd3c530afdcba5f"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -299,10 +299,10 @@
       "name": "Hồ Lô",
       "description": "Quái Hồ Lô, aaaa",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/83cadfdf73f533e59dfc6d498acc76d8.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "acef0633b8783ffbe3a5e5d3848b5565e30bdb93199513baf1dc0b25446dd525"
+        "url": "/rez/zh_CN/avatar/57d25459adefea55e0e57624ea965a18.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "d2ada2c142244aecd4d8cbb274e70e939af8f3f0d103687a07e01b3436d1ec7f"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -326,10 +326,10 @@
       "name": "Ngộ Không",
       "description": "Nón và gậy, nhảy điệu nhảy đồng quê",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/28e31a6691b93dab1afad21387068ffd.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "ce9fb260517812d6a62025a6baaa4bb919c9087b387f1e00d084d55a4e77256b"
+        "url": "/rez/zh_CN/avatar/684ba7837020253800bf052b3df9061c.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "ddb37e6032e102326bf0c8682b165631acd76e5196155c9cdbed1c2b2f8d3c41"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -353,10 +353,10 @@
       "name": "Dark Knight",
       "description": "Ẩn thân trong bóng tối, tuân thủ quy tắc chính nghĩa",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/02ca8c64402053f1f7430f26be17aabd.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "df76544fa9da31166019aa3f33b5ebd28ae44725f414a98d371dcb59109a9bdc"
+        "url": "/rez/zh_CN/avatar/fcb4e4ceaf6ce1b095ff434b26bffd76.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "170a557703e61b3ec04e09bd2872ea96791ced93dd02e7f7c71aab8c8f13675f"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -380,10 +380,10 @@
       "name": "Pegasus",
       "description": "Chiến sĩ chứa thuộc tính kim loại hiếm",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/059fa45f9d327c37709332338fc1a907.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "29822c22185ed21578f9740adacc6f4a1adc34411e6ffd8c2d7563986ce9d194"
+        "url": "/rez/zh_CN/avatar/268fc743c90857758d1479d0829da06c.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "6c537e2cff25aaa5186b21c43a07b7d6e255230ced562200fce007a5c247f8cf"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -407,10 +407,10 @@
       "name": "Pea Shooter",
       "description": "Thực vật chứa sức phá hoại",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/af10a3ac1529fd5cf8751c4e9e029d25.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "27b4e8b786363aa0aa811627da3e9bf47110bdaf83fffc19718219cbad649bc1"
+        "url": "/rez/zh_CN/avatar/45fe4f5c7e8d7114dd4710f3b536dc16.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "5a8446100cf8d348ea93c3ebfc6690769b23401a3ce5f0574d811527eda07260"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -434,10 +434,10 @@
       "name": "Hulk",
       "description": "Quái vật tạo từ cơ bắp",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/e2a533b71da160239622186d9228fd45.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "fcce89043ae52eb01bf5cd199e7fe305b19fc9baaa49d8bc0248584c7e68ac20"
+        "url": "/rez/zh_CN/avatar/4419b6c61c1570c784e8f4cdbe240cf7.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "d52202925b706b6f1c68174bb5bff70854aea763674d3756f80847aa145ba38c"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -461,10 +461,10 @@
       "name": "Teddy Bear",
       "description": "最新仿生科技，完全隐藏机械的痕迹。",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/c700d069824dfe1910e931f1fa4ab257.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "8aa932aa1ee9467b3e5dfc9b866df09175b0b83e6350e80cd415aaec4c090eed"
+        "url": "/rez/zh_CN/avatar/762e07e1fb777c4d539b082c3a958379.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "14483f007f843f7dd500f9945f78ef969cd52f2ccad1d926e4494f89f368eaac"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -488,10 +488,10 @@
       "name": "Captain",
       "description": "Nhân vật linh hồn trên chiến trường",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/a1a350944a38fda3cb6ed9e9adcd33e9.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "26f53b97eb891727779d6a1c18e7795cf27becd841a5f6f5b7d0fc1b4d59fded"
+        "url": "/rez/zh_CN/avatar/7e600a50cd054b0156d1f002dc6a99da.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "71306eebadf1a9fda38d62ea867754f65b8357e79448420cb119d386955a1808"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -515,10 +515,10 @@
       "name": "Gundam",
       "description": "Tăng lực sát thương đến mức tối đa",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/3e490e27cde36ad677336ce024c0aa87.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "47c3e28a943fbb29652fcf4188e04da791bc7f2f4889a07bcff43cfd4eace6a6"
+        "url": "/rez/zh_CN/avatar/be16b8b4cc9476fa0365be9349eb12d0.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "30642448235dab56dad8bfa96e6007344ad89bb2bd0e8ca491e48ceb3a282763"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -542,10 +542,10 @@
       "name": "Chopper",
       "description": "Đối tượng trị liệu trên chiến trường",
       "icon": {
-        "url": "/rez/zh_CN/avatar/micro/99588001120c47c3dcc3f4daf8c3de48.png",
-        "width": 24,
-        "height": 24,
-        "sha256": "4de845f80dfc0583e064e008b85547d247ae940a02ab4525fbe35cbb4d0e39e1"
+        "url": "/rez/zh_CN/avatar/e156901dee6092b05eb2785f732896ae.png",
+        "width": 200,
+        "height": 200,
+        "sha256": "94b4703dbdddf2a038172d0d6413e3bc9a9ec93b5b0f5017971d49e671550a73"
       },
       "containerType": 0,
       "maxCount": 1,
@@ -9506,5 +9506,5 @@
       "nativeType": 27
     }
   },
-  "revision": "dc39dc77190e11116b44d482805fe5f9813478c6f0a6ea6210b8ab8127b2001e"
+  "revision": "a4dc5cffb8e1cf50d1a60e69cbacbf0a7a7116a936ce65cfa27bd458f4c818e7"
 }

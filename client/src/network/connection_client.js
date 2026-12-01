@@ -1,4 +1,5 @@
 import {SixcubeStream} from './sixcube_stream.js';
+import {resolveAppRoute} from '../core/runtime_paths.ts';
 import {encodeVersion, encodeLogin, encodeBind, encodeEnter, encodeReady,
   encodeSync, encodeTick, encodeChatHeartbeat} from './codecs/core_protocol.js';
 import {decodePacket} from './codecs/packet_router.js';
@@ -29,7 +30,7 @@ export class NativeChannel {
         reject(new Error(`${this.role}: quá thời gian chờ kết nối.`));
         this.close();
       }, PHASE_TIMEOUT);
-      const url = new URL('/html5/ws', location.href);
+      const url = new URL(resolveAppRoute('/html5/ws'), location.href);
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       url.searchParams.set('role', this.role);
       this.socket = new WebSocket(url);
@@ -124,7 +125,7 @@ export class NativeChannel {
 }
 
 export async function webRequest(path, payload = {}) {
-  const response = await fetch(path, {method: 'POST', credentials: 'same-origin', cache: 'no-store',
+  const response = await fetch(resolveAppRoute(path), {method: 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
   if (!response.ok) throw new Error(`HTTP ${response.status}: không gửi được yêu cầu.`);
   return response.json();

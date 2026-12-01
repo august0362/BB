@@ -1,4 +1,5 @@
 import {guildMutationConfirmed} from '../../features/guild/guild_ack.js';
+import {resolveAppRoute} from '../../core/runtime_paths.ts';
 import {M4Connection} from './combat_handler.js';
 import {createMetaState,applyMetaPacket,snapshotMetaState} from '../../core/meta_state.js';
 import {createCrystalState,applyCrystalPacket,snapshotCrystalState} from '../../features/crystals/crystal_state.js';
@@ -258,7 +259,7 @@ export class M8Connection extends M4Connection {
       'cGuildJoinList.php','cGuildInfo.php','cTeamInfo.php','cTeamMember.php','cGuildList.php','cTeamServerList.php'];
     if(!allowed.includes(route))throw new Error('Danh mục chưa được hỗ trợ.');
     const generation=this.generation;
-    const response=await fetch('/'+route+'?'+new URLSearchParams(params),{credentials:'same-origin',cache:'no-store'});
+    const response=await fetch(resolveAppRoute(route)+'?'+new URLSearchParams(params),{credentials:'same-origin',cache:'no-store'});
     if(!response.ok)throw new Error(`Không đọc được dữ liệu (${response.status}).`);
     const body=await response.text();
     if(generation!==this.generation)throw new Error('Phiên đã thay đổi. Vui lòng mở lại màn này.');

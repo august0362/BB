@@ -3,7 +3,7 @@
  * member canvas (23,51), ClanMyInfo (514,51) 298×394; close right/top 15.
  * Mutation/permission/confirmation ownership stays in M8AccountUI and
  * m81_guild_management. No synthetic members, ranks, chat or currencies. */
-import {element,assetImage,numberText,nativeText} from '../../core/dom_helpers.js';
+import {element,assetImage,cssAssetUrl,numberText,nativeText} from '../../core/dom_helpers.js';
 import {renderGuildInvitations} from './guild_management.js';
 import {ownGuildMember} from '../lobby/account_state.js';
 import {createNativePanel} from '../lobby/native_panel.js';
@@ -16,7 +16,7 @@ function blueFrame(ui,host,width,height,state='SHADOW') {
   const frame=createNativePanel({assets:ui.assets.panels.assets,kind:'box3',state,width,height});
   frame.root.classList.add('m43-guild-panel');rect(frame.root,[0,0,width,height]);host.append(frame.root);return frame.content;
 }
-function styleNavigation(button,active=false){button.style.backgroundImage=`url("${GUILD_ART[active?'navGreen':'navBlue'].url}")`;}
+function styleNavigation(button,active=false){button.style.backgroundImage=cssAssetUrl(GUILD_ART[active?'navGreen':'navBlue']);}
 function nativeJoinList(list) {
   const heading=list.querySelector('h3'),search=list.querySelector('input'),find=list.querySelector('[data-testid="guild-search"]'),filter=list.querySelector('label'),table=list.querySelector('.m8-account-table'),pager=list.querySelector('.m8-account-pager');
   const fixed=new Set([heading,search,find,filter,table,pager]),status=element('div',null,'m43-guild-join-status');

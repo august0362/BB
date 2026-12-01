@@ -1,7 +1,7 @@
 /* AvatarBuyAskFrame native geometry. Only the current permanent cosmetic offer
  * is exposed; no legacy rental/gift/skin-stat behavior is implemented here.
  * Host owns attachment, background inertness and restoring the triggering focus. */
-import {element, assetImage, nativeText, numberText} from '../../core/dom_helpers.js';
+import {element, assetImage, cssAssetUrl, nativeText, numberText} from '../../core/dom_helpers.js';
 import {createNativePanel} from '../lobby/native_panel.js';
 export const SHOP_CONFIRM_GEOMETRY=Object.freeze({width:518,height:498,titleY:19,preview:[34,66,190,260],name:[240,67,152],option:[240,106],pay:[244,225],currency:[244,252],confirmBottom:17});
 const currencyName=type=>['Xu','Bạc','Phiếu quà','Huy chương','Pha lê','Điểm quà'][Number(type)-1]||'Tiền';
@@ -37,7 +37,7 @@ export function renderNativeShopConfirmation(ui,value){
   const submit=()=>{if(!eligible())return;submitted=true;confirm.disabled=true;close.disabled=true;ui.perform(value.task,value.success);};
   const confirm=ui.button('',submit,{disabled:!eligible(),testId:'account-confirm',className:'m81-shop-confirm-submit'});
   confirm.setAttribute('aria-label',value.button||'Xác nhận mua');const skin=art('account.shopConfirmButton'),label=art('account.shopConfirmLabel');
-  if(skin){confirm.style.backgroundImage=`url("${skin.url}")`;confirm.style.width=`${skin.width}px`;confirm.style.height=`${skin.height}px`;}
+  if(skin){confirm.style.backgroundImage=cssAssetUrl(skin);confirm.style.width=`${skin.width}px`;confirm.style.height=`${skin.height}px`;}
   if(label)confirm.append(assetImage(label,''));else confirm.textContent=value.button||'Xác nhận mua';
   content.append(confirm);overlay.append(root);overlay.initialFocus=close;
   overlay.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();cancel();}

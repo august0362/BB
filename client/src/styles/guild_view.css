@@ -46,9 +46,10 @@
 .m81-guild-create input{width:100%}
 .m81-guild-invitations .m8-account-card{padding:6px;background:#e4f3fb;border-radius:5px;margin-bottom:6px}
 /* Original 124×46 button_skyblue/green pixels. M43 ships their verified bytes;
-   the former /rez aliases were absent from the supplied runtime. */
-.m81-guild-view .m81-guild-nav{border:0;border-radius:0;background:transparent url('/html5/assets/m81343/guild/navBlue.png') center/124px 46px no-repeat;text-shadow:0 1px 2px #215c77}
-.m81-guild-view .m81-guild-nav.is-active{background:transparent url('/html5/assets/m81343/guild/navGreen.png') center/124px 46px no-repeat}
+   the former /rez aliases were absent from the supplied runtime. Background URLs
+   are applied dynamically by guild_view.js so /bangbang/ subpath deployments work. */
+.m81-guild-view .m81-guild-nav{border:0;border-radius:0;background-color:transparent;background-position:center;background-size:124px 46px;background-repeat:no-repeat;text-shadow:0 1px 2px #215c77}
+.m81-guild-view .m81-guild-nav.is-active{background-color:transparent;background-position:center;background-size:124px 46px;background-repeat:no-repeat}
 /* M43: native ClanSkillFrame dimensions and original PNG controls. */
 .m81-guild-view{color:#fff;text-shadow:0 1px 1px #075b88}
 .m81-guild-view h3{color:#fff;text-shadow:0 1px 2px #075b88}

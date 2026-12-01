@@ -1,4 +1,4 @@
-import {ruffleRootUrl} from '../core/runtime_paths.ts';
+import {ruffleRootUrl, resolveAssetUrl, stripAppRootPrefix} from '../core/runtime_paths.ts';
 
 /** Pinned offline Ruffle is used for original menu artwork.
  * UI, networking, game state and combat remain in the HTML5 client.
@@ -37,8 +37,9 @@ function loadRuntime() {
 }
 
 async function originalBytes(movie,signal) {
-  const url=new URL(movie.url,document.baseURI);
-  const localMovie=/^\/html5\/(?:assets_m82\/movies|assets_m83\/portrait\/movies|assets_m84\/panels\/movies|assets\/m81314(?:_presentation)?\/native_movies)\/[a-f0-9]{64}\.swf$/.test(url.pathname);
+  const url=new URL(resolveAssetUrl(movie.url),document.baseURI);
+  const canonicalPath=stripAppRootPrefix(url.pathname);
+  const localMovie=/^\/html5\/(?:assets_m82\/movies|assets_m83\/portrait\/movies|assets_m84\/panels\/movies|assets\/m81314(?:_presentation)?\/native_movies)\/[a-f0-9]{64}\.swf$/.test(canonicalPath);
   if(url.origin!==location.origin||!localMovie)throw new Error('Non-local menu movie.');
   if(movie.scriptTagTypes?.length&&movie.sha256!==DISPLAY_MASK_MOVIE)throw new Error('Unaudited script in menu artwork.');
   const response=await fetch(url,{signal,cache:'force-cache',credentials:'same-origin'});

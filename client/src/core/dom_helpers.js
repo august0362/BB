@@ -1,4 +1,7 @@
 // Small DOM helpers. Native/user text is always textContent, never HTML.
+import { resolveAssetUrl } from './runtime_paths.ts';
+import { bindCachedImage } from '../resources/thumbnail_cache.ts';
+
 export const numberText = value => Number.isFinite(Number(value)) ? Number(value).toLocaleString('vi-VN') : '—';
 export function nativeText(value) {
   return String(value ?? '').replace(/#ENTER#/g, '\n').replace(/#COLOR_[0-9a-fA-F]+_/g, '')
@@ -18,11 +21,19 @@ export function actionButton(text, handler, {disabled = false, className = '', t
   if (handler) node.addEventListener('click', handler);
   return node;
 }
-export function assetImage(asset, alt = '', className = '') {
+export function cssAssetUrl(assetOrUrl) {
+  const raw = typeof assetOrUrl === 'string' ? assetOrUrl : assetOrUrl?.url;
+  const resolved = resolveAssetUrl(raw);
+  return resolved ? `url("${resolved}")` : 'none';
+}
+export function assetImage(asset, alt = '', className = '', options = {}) {
   const node = element('img', null, className); node.alt = alt; node.draggable = false;
-  node.decoding = 'async';
-  if (asset?.url && !/\.swf(?:$|[?#])/i.test(asset.url)) node.src = asset.url;
-  else { node.hidden = true; node.dataset.assetMissing = 'true'; }
+  bindCachedImage(node, asset?.url, {
+    lazy: !!options.lazy,
+    label: alt,
+    fallbackOnError: !!options.fallbackOnError,
+    onMissing: options.onMissing,
+  });
   return node;
 }
 export function field(label, input) {

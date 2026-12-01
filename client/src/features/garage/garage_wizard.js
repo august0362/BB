@@ -1,6 +1,6 @@
 /* Readonly TankWizardPanel. Geometry/art from the native garage, data from the
  * current base-tank catalog. No skin bonuses, weekly counters or mutation API. */
-import {element, assetImage} from '../../core/dom_helpers.js';
+import {element, assetImage, cssAssetUrl} from '../../core/dom_helpers.js';
 export const GARAGE_WIZARD_GEOMETRY = Object.freeze({x:687,y:45,width:286,height:348});
 export const GARAGE_WIZARD_TABS = Object.freeze([
   ['summary','Mô tả','lbl_tank_dec_t','lbl_tank_dec_down_t'],
@@ -76,7 +76,7 @@ export function renderGarageWizard({host,catalog,assets,tank,stats,tab,onTab,sta
     button.tabIndex=selected===key?0:-1;button.dataset.wizardFocus=key;
     position(button,index*71,0,72,35);
     const skin=get(selected===key?'btn_title_down':'btn_title');
-    if(skin?.url) button.style.backgroundImage=`url("${skin.url}")`;
+    if(skin?.url) button.style.backgroundImage=cssAssetUrl(skin);
     const icon=get(selected===key?chosen:normal);
     if(icon?.url) button.append(assetImage(icon,''));else button.textContent=label;
     const choose=()=>{state.tab=key;onTab?.(key);}; button.addEventListener('click',choose);

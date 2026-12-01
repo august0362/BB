@@ -1,4 +1,6 @@
 import {element,assetImage,nativeText,numberText,selectInput,note} from '../../core/dom_helpers.js';
+import {stripAppRootPrefix} from '../../core/runtime_paths.ts';
+import {invalidateThumbnail} from '../../resources/thumbnail_cache.ts';
 import {at,panelArt,nativeButton,nativeLabel} from '../lobby/character.js';
 import {createNativePanel} from '../lobby/native_panel.js';
 import {canonicalShopIntent,shopItemReference} from '../../network/codecs/shop_protocol.js';
@@ -12,8 +14,10 @@ const whole=(value,min=0,max=0x7fffffff)=>Number.isSafeInteger(value)&&value>=mi
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const label=value=>typeof value==='string'&&value.length<=10000;
 export function validShopIcon(value){
-  if(!object(value)||typeof value.url!=='string'||!/^\/(?:html5|rez)\/[A-Za-z0-9_./-]+\.(?:png|webp|jpg|jpeg|gif)$/.test(value.url)
-    ||value.url.includes('..')||!whole(value.width,1,16384)||!whole(value.height,1,16384)
+  if(!object(value)||typeof value.url!=='string')return false;
+  const canonicalUrl=stripAppRootPrefix(value.url);
+  if(!/^\/(?:html5|rez)\/[A-Za-z0-9_./-]+\.(?:png|webp|jpg|jpeg|gif)$/.test(canonicalUrl)
+    ||canonicalUrl.includes('..')||!whole(value.width,1,16384)||!whole(value.height,1,16384)
     ||typeof value.sha256!=='string'||!(/^[a-f0-9]{64}$/).test(value.sha256))return false;
   const f=value.frame;
   return f===undefined||object(f)&&whole(f.x)&&whole(f.y)&&whole(f.w,1)&&whole(f.h,1)&&f.x+f.w<=value.width&&f.y+f.h<=value.height;
@@ -54,7 +58,14 @@ function blocker(ui){
 }
 export function normalShopIcon(icon,name='',className='',width=160,height=140){
   if(!validShopIcon(icon))return null;
-  const box=element('span',null,'m81345-shop-icon '+className),image=assetImage(icon,name);
+  const box=element('span',null,'m81345-shop-icon '+className);
+  const image=assetImage(icon,name,'',{
+    lazy:true,
+    fallbackOnError:true,
+    onMissing:node=>{
+      Object.assign(node.style,{position:'absolute',left:'0',top:'0',width:'100%',height:'100%',maxWidth:'100%',maxHeight:'100%',objectFit:'contain'});
+    },
+  });
   Object.assign(box.style,{display:'inline-block',position:'relative',overflow:'hidden',width:`${width}px`,height:`${height}px`,flexShrink:'0'});
   if(icon.frame){
     const f=icon.frame,scale=Math.min(width/f.w,height/f.h);
@@ -108,7 +119,9 @@ export function renderNormalShopGoods(ui,body){
     card.dataset.goodsId=String(offer.goodsId);card.dataset.itemId=String(offer.itemId);
     card.append(panelArt(ui,P+'shop/bigGoodsCard.png',-2,-2));
     const title=nativeLabel(name,10,13,230,27,{align:'center',className:'m84-shop-card-name'});title.title=name;card.append(title);
-    const icon=normalShopIcon(offer.icon,name);if(icon)card.append(at(icon,45,52,160,140));
+    const icon=normalShopIcon(offer.icon,name);
+    if(icon)card.append(at(icon,45,52,160,140));
+    else if(offer.grantKind==='tank'&&ui.assets?.portraitForTank)card.append(at(ui.assets.portraitForTank({tankId:offer.itemId,level:1},{size:140,animate:false,clearEffect:true}),55,52,140,140));
     const description=at(element('p',nativeText(offer.description||''),'m81345-shop-description'),17,199,216,57);description.title=description.textContent;card.append(description);
     const detail=box?rulesText(box):`Nhận ${numberText(payment.quantity)} ${offer.grantKind==='tank'?'tank':'vật phẩm'} / lượt mua`;
     const hint=at(element('p',detail,'m81345-shop-card-rule'),12,262,226,36);card.append(hint);
@@ -125,7 +138,7 @@ export function renderNormalShopGoods(ui,body){
     body.append(at(note(status,catalog?.queryError?'error':''),255,174,700,70));
   }
   body.append(nativeButton(ui,{skin:P+'public/button_window_blue.png',text:'Làm mới',label:'Làm mới cửa hàng',x:878,y:101,width:100,height:28,
-    testId:'normal-shop-refresh',disabled:ui.loading.has('normalShop'),onClick:()=>ui.queryServer('normalShop','capi/normalshopquery.php',{},true)}));
+    testId:'normal-shop-refresh',disabled:ui.loading.has('normalShop'),onClick:()=>{invalidateThumbnail();ui.queryServer('normalShop','capi/normalshopquery.php',{},true);}}));
   if(ui.snapshot.play?.phase!=='lobby'&&!ui.snapshot.normalShop?.pending)body.append(at(note('Về sảnh để mua hoặc mở vật phẩm.'),240,575,740,26));
   renderNormalShopRecovery(ui,body,{shop:true});
 }

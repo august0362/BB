@@ -161,7 +161,7 @@ export function renderNativeMaterialCard({assets,definition,cost,x,y=353,onInspe
   if(frame)card.append(position(assetImage(frame,''),Math.round((91-frame.width)/2),8,frame.width,frame.height));
   const quality=assets.get(nativeMaterialQualityKey(definition?.quality||0));
   if(quality)card.append(position(assetImage(quality,''),9,11,quality.width,quality.height));
-  card.append(position(assetImage(assets.get(definition?.icon),''),7.5,10,76,76));
+  card.append(position(assetImage(assets.get(definition?.icon),name,'',{lazy:true,fallbackOnError:true}),7.5,10,76,76));
   const label=position(element('span',name,'m85-material-name'),7.5,0,76);
   // RewardItemFrame uses auto-height Text anchored24px above the bottom.
   // Multi-line names therefore expand upward over the icon, never into lblNum.
