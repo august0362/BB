@@ -184,6 +184,26 @@ def stop_running_server(state_dir: Path) -> int:
     return 1
 
 
+def _quick_check_uri(uri: str) -> str:
+    db = sqlite3.connect(uri, uri=True)
+    try:
+        return db.execute('PRAGMA quick_check').fetchone()[0]
+    finally:
+        db.close()
+
+
+def check_database_readonly(database: Path) -> str:
+    """Run read-only PRAGMA quick_check, falling back to immutable=1 for WAL sidecars."""
+    base_uri = database.as_uri()
+    try:
+        result = _quick_check_uri(base_uri + '?mode=ro')
+    except sqlite3.OperationalError:
+        result = _quick_check_uri(base_uri + '?mode=ro&immutable=1')
+    if result != 'ok':
+        raise RuntimeError('Database không vượt qua kiểm tra toàn vẹn.')
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description='BangBang portable')
     parser.add_argument('--no-browser', action='store_true')
@@ -214,9 +234,7 @@ def main():
     from bangbang.native.accel import initialize, status
     initialize()
     if args.check:
-        with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as db:
-            if db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
-                raise RuntimeError('Database không vượt qua kiểm tra toàn vẹn.')
+        check_database_readonly(database)
         print(json.dumps({'python': platform.python_version(), 'database': 'ok', 'combat': status()}, ensure_ascii=False))
         return 0
     args.state_dir = args.state_dir.resolve()

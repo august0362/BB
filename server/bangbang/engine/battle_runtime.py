@@ -17,6 +17,7 @@ from bangbang.engine.geometry import BattleMap
 from bangbang.persistence.template_repo import table_row, buff_row_ro, tank_stats, active_buff_effect_types
 from bangbang.engine.collision import actor_contact, circle_contact, point_at, rect_contact
 from bangbang.engine.combat_math import D, Shield, apply_damage, damage_amount, heal, quantize
+_ZERO = D(0)
 from bangbang.network.combat_codecs import move_event, skill_event, scene, stop_move
 from bangbang.engine.viewers import human, private, other_viewers
 
@@ -181,6 +182,7 @@ class BattleArena:
         self.pending = []
         self.active_buffs = {}
         self._buff_rev = 0
+        self._actor_buff_revs = {}
         self.objects = {}  # Live ObjInfo payloads for reconnect snapshots.
         self.pk = None
         self.bot_brains = {}
@@ -321,21 +323,57 @@ class BattleArena:
         self.event_serial += 1
         heapq.heappush(self.pending, (due, self.event_serial, callback, args))
 
-    def _non_map_actors(self):
+    def _actor_partitions(self):
         actors = self.actors
         count = len(actors)
-        cached = getattr(self, '_non_map_cache', None)
-        if cached is not None and cached[0] == count:
-            return cached[1], cached[2]
-        non_map = tuple(a for a in actors.values() if not a.info.get('map_object'))
-        borrowers = tuple(a for a in non_map if hasattr(a, 'borrowed_views'))
-        self._non_map_cache = (count, non_map, borrowers)
+        last_key = next(reversed(actors)) if count else None
+        cached = getattr(self, '_actor_part_cache', None)
+        if cached is not None and cached[0] == count and cached[1] == last_key:
+            return cached[2], cached[3], cached[4], cached[5], cached[6]
+        non_map = []
+        borrowers = []
+        aquamen = []
+        water_casters = []
+        map_objectives = []
+        map_rect_bins = {}
+        for a in actors.values():
+            rect = getattr(a, 'map_rect', None)
+            if rect is not None and a.info.get('map_object'):
+                l, t, r, b = rect
+                entry = (a, l, t, r, b)
+                for bx in range(math.floor(l / 192), math.floor(r / 192) + 1):
+                    for by in range(math.floor(t / 192), math.floor(b / 192) + 1):
+                        map_rect_bins.setdefault((bx, by), []).append(entry)
+                if a.info.get('base') or a.info.get('map_turret'):
+                    map_objectives.append(a)
+            else:
+                non_map.append(a)
+                if hasattr(a, 'borrowed_views'):
+                    borrowers.append(a)
+                tid = a.info.get('tank_id')
+                if tid == 10000110:
+                    aquamen.append(a)
+                if tid == 10000079 or hasattr(a, 'water_wall'):
+                    water_casters.append(a)
+        non_map_t = tuple(non_map)
+        borrowers_t = tuple(borrowers)
+        aquamen_t = tuple(aquamen)
+        water_t = tuple(water_casters)
+        bins_t = {k: tuple(v) for k, v in map_rect_bins.items()}
+        map_obj_t = tuple(map_objectives)
+        self._actor_part_cache = (count, last_key, non_map_t, borrowers_t, aquamen_t, water_t, bins_t, map_obj_t)
+        return non_map_t, borrowers_t, aquamen_t, water_t, bins_t
+
+    def _non_map_actors(self):
+        non_map, borrowers, _, _, _ = self._actor_partitions()
         return non_map, borrowers
 
     def water_rects(self,now):
-        non_map, borrowers = self._non_map_actors()
+        _, borrowers, _, water_casters, _ = self._actor_partitions()
+        if not water_casters and not borrowers:
+            return ()
         has_wall = False
-        for actor in non_map:
+        for actor in water_casters:
             wall = getattr(actor, 'water_wall', None)
             if wall and wall['end'] > now:
                 has_wall = True
@@ -352,7 +390,7 @@ class BattleArena:
         if not has_wall:
             return ()
         out = []
-        for actor in non_map:
+        for actor in water_casters:
             wall = getattr(actor, 'water_wall', None)
             if wall and wall['end'] > now:
                 out.extend((x-36,y-36,x+36,y+36) for _,(x,y) in wall['blocks'])
@@ -410,10 +448,13 @@ class BattleArena:
 
     def _aquaman_absorbs(self,owner,flight,now):
         if not flight or flight.get('kind')!='bullet':return False
+        _, borrowers, aquamen, _, _ = self._actor_partitions()
+        if not aquamen and not borrowers:return False
         previous=flight['previous'];source=self.actors[owner]
-        absorbers=[a for a in self.actors.values() if a.info['tank_id']==10000110 and a.alive and a.camp!=source.camp and a.dash]
-        absorbers.extend(v for a in self.actors.values() if a.alive and a.camp!=source.camp and hasattr(a,'borrowed_views')
-                         for v in a.borrowed_views() if v._session['tank']==10000110 and v.dash)
+        absorbers=[a for a in aquamen if a.alive and a.camp!=source.camp and a.dash]
+        if borrowers:
+            absorbers.extend(v for a in borrowers if a.alive and a.camp!=source.camp
+                             for v in a.borrowed_views() if v._session['tank']==10000110 and v.dash)
         if not absorbers:return False
         target=self.actors.get(flight.get('target'))
         if target:
@@ -481,7 +522,8 @@ class BattleArena:
                 result=check_round(self,due)
                 if result:return packets+result
         if self.pk and self.pk['finished']:return packets+sync_hint(self,now)
-        for actor in list(self.actors.values()):
+        non_map, _ = self._non_map_actors()
+        for actor in non_map:
             box=self.actors.get(getattr(actor,'noel_box',None))
             if box:box.hold(actor,now)
             packets.extend(actor.update(now))
@@ -645,7 +687,7 @@ class TankActions:
 
     @property
     def alive(self):
-        return self.hp > 0 and self.info.get('in_room',True)
+        return self.hp > _ZERO and self.info.get('in_room',True)
 
     @property
     def active_buffs(self):
@@ -672,10 +714,15 @@ class TankActions:
         return self.arena.tick(now)
 
     def position_at(self, now):
-        if self.motion is None:
+        motion = self.motion
+        if motion is None:
             return self.position
-        start, dest, begin, end = self.motion
-        f = min(1, max(0, (now-begin)/max(1,end-begin)))
+        start, dest, begin, end = motion
+        if now >= end:
+            return dest
+        if now <= begin:
+            return start
+        f = (now - begin) / (end - begin)
         sx, sy = start
         return (round(sx + (dest[0] - sx) * f), round(sy + (dest[1] - sy) * f))
 
@@ -717,7 +764,12 @@ class TankActions:
 
     def in_stasis(self):
         # A passive state check must not consume active counters such as fog.
-        return bool(getattr(self,'noel_box',None) or getattr(self,'dora_travel',None)) or self.has_buff(357402, getattr(self.arena,'event_now',None) or self.clock())
+        if getattr(self,'noel_box',None) or getattr(self,'dora_travel',None):
+            return True
+        buff = self.arena.active_buffs.get((self.id, 357402))
+        if buff is None:
+            return False
+        return buff[1] > (getattr(self.arena,'event_now',None) or self.clock())
 
     def is_untargetable(self):
         # Allied fog is independent of an actor's own form/stealth state.
@@ -733,8 +785,14 @@ class TankActions:
         # into area hits while hidden (Stone God's approved burrow rule).
         return not self.is_untargetable()
 
+    def _own_buff_rev(self):
+        revs = getattr(self.arena, '_actor_buff_revs', None)
+        if revs is None:
+            return getattr(self.arena, '_buff_rev', 0)
+        return revs.get(self.id, 0)
+
     def _own_active_buffs(self):
-        rev = getattr(self.arena, '_buff_rev', 0)
+        rev = self._own_buff_rev()
         cached = getattr(self, '_actor_buffs_cache', None)
         if cached is not None and cached[0] == rev:
             return cached[1]
@@ -780,7 +838,7 @@ class TankActions:
         return max(D(0),value) if key not in ('iArmor','iEgArmor') else value
 
     def fire_interval(self, now):
-        rev = getattr(self.arena, '_buff_rev', 0)
+        rev = self._own_buff_rev()
         i_fire = self.stats['iFireInterv']
         cached = getattr(self, '_interval_cache', None)
         if cached is not None and cached[0] == rev and cached[1] == i_fire and now < cached[2]:
@@ -805,11 +863,13 @@ class TankActions:
         return val
 
     def projectile_blocked(self, target, now):
-        if target.info['tank_id']==10000115 and target.dodge_projectile(now):return True
+        tid = target.info['tank_id']
+        if tid == 10000115 and target.dodge_projectile(now):return True
+        if not target.buff_started:return False
         if target.has_buff(332206,now):
             flight=getattr(self.arena,'current_flight',None)
             if flight and flight.get('basic'):return True
-        if target.info['tank_id'] in (10000111,10000055) and target.has_buff(386111,now):
+        if tid in (10000111,10000055) and target.has_buff(386111,now):
             flight=getattr(self.arena,'current_flight',None)
             if flight and target.reflect_projectile(flight,now):return True
         if target.has_buff(351401,now):
@@ -874,7 +934,7 @@ class TankActions:
         return packets
 
     def buff_types(self, now):
-        rev = getattr(self.arena, '_buff_rev', 0)
+        rev = self._own_buff_rev()
         cached = getattr(self, '_buff_cache', None)
         if cached is not None and cached[0] == rev and now < cached[1]:
             return cached[2]
@@ -893,7 +953,7 @@ class TankActions:
         if self.in_stasis() or (getattr(self,'dracula_ritual',None) or getattr(self,'caocao_hostage',None)) or 36 in self.buff_types(now):
             # SelfTank movement uses S1560/selfSpeed, not the root buff alone.
             return 0
-        rev = getattr(self.arena, '_buff_rev', 0)
+        rev = self._own_buff_rev()
         i_speed = self.stats['iSpeed']
         cached = getattr(self, '_speed_cache', None)
         if cached is not None and cached[0] == rev and cached[1] == i_speed and now < cached[2]:
@@ -1052,6 +1112,9 @@ class TankActions:
         target.buff_sources[template] = self.id
         self.active_buffs[key] = ident, end
         self.arena._buff_rev = getattr(self.arena, '_buff_rev', 0) + 1
+        revs = getattr(self.arena, '_actor_buff_revs', None)
+        if revs is not None:
+            revs[target.id] = revs.get(target.id, 0) + 1
         if duration>=0:
             self._queue(end,'unbuff',key,ident)
         if not reuse:
@@ -1073,6 +1136,20 @@ class TankActions:
         return packets
 
     def sync_speed(self, now):
+        if type(self)._speed is TankActions._speed and type(self).fire_interval is TankActions.fire_interval:
+            rev = self._own_buff_rev()
+            sc = getattr(self, '_speed_cache', None)
+            ic = getattr(self, '_interval_cache', None)
+            if (sc is not None and ic is not None
+                    and sc[0] == rev and ic[0] == rev
+                    and sc[1] == self.stats['iSpeed'] and ic[1] == self.stats['iFireInterv']
+                    and now < sc[2] and now < ic[2]
+                    and sc[3] == self.last_speed and ic[3] == self.last_interval
+                    and self.speed_lock is None
+                    and not self.in_stasis()
+                    and not getattr(self, 'dracula_ritual', None)
+                    and not getattr(self, 'caocao_hostage', None)):
+                return []
         speed = 0 if self.in_stasis() or (getattr(self,'dracula_ritual',None) or getattr(self,'caocao_hostage',None)) else self._speed(now)
         packets = []
         if speed != self.last_speed:
@@ -1119,6 +1196,9 @@ class TankActions:
         old = self.active_buffs.pop((self.id,template),None)
         if old is not None:
             self.arena._buff_rev = getattr(self.arena, '_buff_rev', 0) + 1
+            revs = getattr(self.arena, '_actor_buff_revs', None)
+            if revs is not None:
+                revs[self.id] = revs.get(self.id, 0) + 1
         if not expired:
             self.buff_versions[template] = self.buff_versions.get(template,0)+1
         self.buff_started.pop(template,None)
@@ -1212,6 +1292,9 @@ class TankActions:
                     removed_any = True
             if removed_any:
                 self.arena._buff_rev = getattr(self.arena, '_buff_rev', 0) + 1
+                revs = getattr(self.arena, '_actor_buff_revs', None)
+                if revs is not None:
+                    revs[self.id] = revs.get(self.id, 0) + 1
             self.on_death()
             # A death listener can deal secondary damage and create a rescue
             # actor. Notify only the recipients present when this dispatch
@@ -1691,10 +1774,58 @@ class TankActions:
         else:
             start = point_at(flight['start'],flight['end'],(previous-begin)/(finish-begin))
             end = point_at(flight['start'],flight['end'],min(1,(now-begin)/(finish-begin)))
-        candidates = [homing] if homing else [a for a in self.arena.actors.values() if a.camp!=self.camp]
-        contacts = [(h,a.id,a) for a in candidates if a.alive
-                    if (h:=actor_contact(start,end,a,previous,now)) is not None
-                    and self.projectile_targetable(flight,a,now)]
+        if homing:
+            contacts = [(h,homing.id,homing) for a in (homing,) if a.alive
+                        if (h:=actor_contact(start,end,a,previous,now)) is not None
+                        and self.projectile_targetable(flight,a,now)]
+        else:
+            non_map, _, _, _, map_rect_bins = self.arena._actor_partitions()
+            my_camp = self.camp
+            sx, sy = start
+            ex, ey = end
+            min_x = sx if sx < ex else ex
+            max_x = ex if sx < ex else sx
+            min_y = sy if sy < ey else ey
+            max_y = ey if sy < ey else sy
+            contacts = []
+            for a in non_map:
+                if a.camp != my_camp and a.alive:
+                    if a.motion is None and not hasattr(a, 'map_rect'):
+                        ax, ay = a.position
+                        if ax + 36 < min_x or ax - 36 > max_x or ay + 36 < min_y or ay - 36 > max_y:
+                            continue
+                    h = actor_contact(start,end,a,previous,now)
+                    if h is not None and self.projectile_targetable(flight,a,now):
+                        contacts.append((h,a.id,a))
+            if map_rect_bins:
+                bx0 = math.floor(min_x / 192)
+                bx1 = math.floor(max_x / 192)
+                by0 = math.floor(min_y / 192)
+                by1 = math.floor(max_y / 192)
+                if bx0 == bx1 and by0 == by1:
+                    bucket = map_rect_bins.get((bx0, by0))
+                    if bucket:
+                        for a, l, t, r, b in bucket:
+                            if a.camp != my_camp and a.alive and r >= min_x and l <= max_x and b >= min_y and t <= max_y:
+                                h = actor_contact(start,end,a,previous,now)
+                                if h is not None and self.projectile_targetable(flight,a,now):
+                                    contacts.append((h,a.id,a))
+                else:
+                    seen_objs = set()
+                    for bx in range(bx0, bx1 + 1):
+                        for by in range(by0, by1 + 1):
+                            bucket = map_rect_bins.get((bx, by))
+                            if not bucket:
+                                continue
+                            for a, l, t, r, b in bucket:
+                                if a.camp != my_camp and a.alive and r >= min_x and l <= max_x and b >= min_y and t <= max_y:
+                                    aid = a.id
+                                    if aid in seen_objs:
+                                        continue
+                                    seen_objs.add(aid)
+                                    h = actor_contact(start,end,a,previous,now)
+                                    if h is not None and self.projectile_targetable(flight,a,now):
+                                        contacts.append((h,aid,a))
         # A miss has no target callback; don't search/rank every enemy for it.
         hit,_,target = min(contacts,key=lambda item:item[:2]) if contacts else (None,0,None)
         # User-approved temporary rule: Gundam R also stops at walls. Its client
@@ -1761,10 +1892,16 @@ class TankActions:
         return []
 
     def update(self, now):
-        self.stat_loans = {key:link for key,link in self.stat_loans.items() if link['end']>now}
-        from bangbang.gameplay.modifiers.crystal_combat import regenerate
-        from bangbang.gameplay.modifiers.guild_combat import spawn_passives
-        return self.sync_speed(now) + regenerate(self,now) + spawn_passives(self,now)
+        if self.stat_loans:
+            self.stat_loans = {key:link for key,link in self.stat_loans.items() if link['end']>now}
+        packets = self.sync_speed(now)
+        if self.info.get('crystals'):
+            from bangbang.gameplay.modifiers.crystal_combat import regenerate
+            packets.extend(regenerate(self,now))
+        if self.info.get('guild'):
+            from bangbang.gameplay.modifiers.guild_combat import spawn_passives
+            packets.extend(spawn_passives(self,now))
+        return packets
 
     def interrupt(self, now):
         return []
@@ -1786,7 +1923,8 @@ class TankActions:
                 return packets
             dx,dy = DIRECTIONS[direction]
             dest = x+24*dx,y+24*dy
-            if self._speed(now)>0:
+            spd = self._speed(now)
+            if spd > 0:
                 start=(x,y)
                 water=self.arena.water_rects(now)
                 if (not self.arena.geometry.can_walk_to(start)
@@ -1812,12 +1950,12 @@ class TankActions:
                     return packets
                 end=self.arena.geometry.walk_end(start,dest,water)
                 if end==dest:
-                    duration=max(1,round(math.dist(start,end)*1000/self._speed(now)))
+                    duration=max(1,round(math.dist(start,end)*1000/spd))
                     self.position,self.motion=end,(start,end,now,now+duration)
                     self.motion_kind=0
                     if self.arena.state.get('multiplayer_players') and human(self):
                         packet=stop_move(self.scene_id,self.id,end) if direction==8 else scene(moves=(
-                            struct.pack('<IhhhBB',self.id,*start,self._speed(now),direction,0),))
+                            struct.pack('<IhhhBB',self.id,*start,spd,direction,0),))
                         packets.append(other_viewers(self,packet))
                 else:
                     # Correct genuinely blocked steps only. Walking uses the
