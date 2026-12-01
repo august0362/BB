@@ -151,7 +151,7 @@ export class M81314Pve {
     this.chapter = 1; this.chapterChosen = false; this.selectedMapId = null; this.dialogOpen = false; this.difficulty = 0;
     this.roomView = null; this.roomMapPickerOpen = false; this.pickerDifficulty = 0; this.roomDialog = null;
     this.style = element('link'); this.style.rel = 'stylesheet';
-    const styleUrl = new URL('./m81314_pve.css', import.meta.url);
+    const styleUrl = new URL('./src/styles/pve.css', import.meta.url);
     styleUrl.search = new URL(import.meta.url).search;
     this.style.href = styleUrl.href;
     this.content = element('section', null, 'm81314-pve'); this.content.setAttribute('aria-label', 'PvE đơn');

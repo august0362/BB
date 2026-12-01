@@ -160,7 +160,7 @@ export class M81317TooltipLayer {
     this.pointerBinding = null; this.focusBinding = null; this.inputMode = 'keyboard';
     this.positionFrame = null; this.measuredHeight = 0;
     this.style = element('link'); this.style.rel = 'stylesheet';
-    const styleUrl = new URL('./m81317_companion_tooltip.css', import.meta.url);
+    const styleUrl = new URL('./src/styles/companion_tooltip.css', import.meta.url);
     styleUrl.search = new URL(import.meta.url).search; this.style.href = styleUrl.href;
     this.portal = element('div', null, 'm81317-tooltip-layer'); this.portal.hidden = true;
     this.portal.id = 'm81317-tooltip-' + this.serial; this.portal.setAttribute('role', 'tooltip');

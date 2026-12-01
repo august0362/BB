@@ -80,7 +80,7 @@ export class PveRoomView {
   constructor(owner) {
     this.owner = owner; this.assets = owner.assets; this.disposed = false;
     this.animated = new Set(); this.playerKey = ''; this.guildKey = ''; this.dialogKey = '';
-    const href = new URL('./m81327_pve_room.css', import.meta.url);
+    const href = new URL('./src/styles/pve_room.css', import.meta.url);
     href.search = new URL(import.meta.url).search;
     this.style = element('link'); this.style.rel = 'stylesheet'; this.style.href = href.href;
     this.root = element('section', null, 'pve-room-native');

@@ -87,7 +87,7 @@ export class M81314Companions {
     this.petTarget = 'primary'; this.doseTarget = -1; this.helpOpen = ''; this.helpReturnFocus = '';
     this.drag = null; this.dragSerial = 0;
     this.style = element('link'); this.style.rel = 'stylesheet';
-    const styleUrl = new URL('./m81314_companions.css', import.meta.url);
+    const styleUrl = new URL('./src/styles/companions.css', import.meta.url);
     styleUrl.search = new URL(import.meta.url).search;
     this.style.href = styleUrl.href;
     this.content = element('section', null, 'm81314-companions'); this.content.setAttribute('aria-label', 'Trợ thủ');

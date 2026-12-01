@@ -13,7 +13,7 @@ export class M81329Mailbox{
   constructor({host,client,assets,onClose=()=>{}}){
     Object.assign(this,{host,client,assets,onClose});this.generation=client.generation;this.accountId=client.state.accountId;
     this.snapshot=null;this.pending='';this.selected='';this.filter='all';this.notice='';this.noticeError=false;this.disposed=false;this.started=false;this.lastKey='';
-    const style=element('link');style.rel='stylesheet';const url=new URL('./m81329_mail.css',import.meta.url);url.search=new URL(import.meta.url).search;style.href=url.href;
+    const style=element('link');style.rel='stylesheet';const url=new URL('./src/styles/mail.css',import.meta.url);url.search=new URL(import.meta.url).search;style.href=url.href;
     const panelAssets={...assets?.panels?.assets,...assets?.ui?.assets};
     this.panel=createNativePanel({assets:panelAssets,width:860,height:552,kind:'box1',state:'BOTTOM_BAR'});
     this.panel.root.classList.add('m81329-mail-frame');this.panel.root.setAttribute('role','dialog');this.panel.root.setAttribute('aria-modal','true');this.panel.root.setAttribute('aria-label','Hòm thư');

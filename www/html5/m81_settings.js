@@ -150,7 +150,7 @@ export class M81Settings {
     const filters=nativeMenuFilters(),prefix=`m85-settings-${++settingsFilterSequence}-`;
     for(const filter of filters.querySelectorAll('filter'))filter.id=filter.id.replace('m83-native-',prefix);
     this.host.style.setProperty('--m85-settings-highlight',`url("#${prefix}highlight")`);
-    const css=element('link'),cssUrl=new URL('./m81_settings.css',import.meta.url);
+    const css=element('link'),cssUrl=new URL('./src/styles/settings.css',import.meta.url);
     cssUrl.search=new URL(import.meta.url).search;
     css.rel='stylesheet';css.href=cssUrl.href;
     if(this.assets){

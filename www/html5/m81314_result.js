@@ -95,7 +95,7 @@ export function originalPveResultArt(view,source,x,y,{center=false}={}){
 function prepare(view,kind){
   const stage=view.stage,catalog=view.ui?.assets?.pve,art=catalog?.ui?.pveResults||{},assets=art.assets||{};
   const style=element('link');style.rel='stylesheet';
-  const url=new URL('./m81314_result.css',import.meta.url);url.search=new URL(import.meta.url).search;style.href=url.href;
+  const url=new URL('./src/styles/pve_result.css',import.meta.url);url.search=new URL(import.meta.url).search;style.href=url.href;
   stage.append(style);stage.dataset.layout='pve';stage.dataset.pvePage=kind;
   stage.classList.add('m81314-pve-result',`m81316-pve-${kind}`);
   const addArt=(value,x,y,options)=>{const node=originalPveResultArt(view,resolve(catalog,value),x,y,options);if(node)stage.append(node);return node;};

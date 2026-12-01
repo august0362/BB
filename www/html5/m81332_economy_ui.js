@@ -20,7 +20,7 @@ export class M81332EconomyDialog{
     this.quantity=1;this.busy=false;this.stage='choose';this.notice='';this.preview=null;this.disposed=false;
     this.returnFocus=document.activeElement;this.root=element('div',null,'m81332-economy-shade');
     this.root.dataset.testid='economy-dialog';
-    this.style=element('link');this.style.rel='stylesheet';const url=new URL('./m81332_economy.css',import.meta.url);url.search=new URL(import.meta.url).search;this.style.href=url.href;
+    this.style=element('link');this.style.rel='stylesheet';const url=new URL('./src/styles/economy.css',import.meta.url);url.search=new URL(import.meta.url).search;this.style.href=url.href;
     this.onKeyDown=event=>{
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(!this.busy)this.dispose();}
       if(event.key==='Tab'){
