@@ -6,7 +6,7 @@ import struct
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.engine.collision import actor_contact, circle_contact
 from bangbang.engine.combat_math import D
-from combat_protocol import props, scene
+from bangbang.network.combat_codecs import props, scene
 
 SLOTS = {0:307100, 1:307201, 2:307301, 10:307401}
 GATLING_BUFFS = (307301,307302,307303,307304,307305,307306)

@@ -6,7 +6,7 @@ from dataclasses import replace
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.persistence.template_repo import table_row
 from bangbang.engine.combat_math import D, quantize
-from combat_protocol import props, scene
+from bangbang.network.combat_codecs import props, scene
 from bangbang.gameplay.tanks._melee_common import aimed, enemies, in_cone, piercing_step, prepare_displacement
 
 SLOTS = {0:385100, 1:385201, 2:385301, 10:385401}

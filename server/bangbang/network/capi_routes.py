@@ -25,12 +25,12 @@ def handle(path_qs: str) -> tuple[bytes, str] | None:
     name = path.rsplit("/", 1)[-1].lower()
     qs = parse_qs(parsed.query)
 
-    from character_info import http as character_http
+    from bangbang.network.character_capi import http as character_http
     character_response = character_http(name, qs)
     if character_response is not None:
         return character_response
 
-    from guild_protocol import http as guild_http
+    from bangbang.network.guild_codecs import http as guild_http
     guild_response = guild_http(name, qs)
     if guild_response is not None:
         return guild_response

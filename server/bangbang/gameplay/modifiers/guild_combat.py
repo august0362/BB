@@ -6,7 +6,7 @@ from bangbang.persistence.template_repo import table_row
 from bangbang.engine.combat_math import D
 from bangbang.ai.loadouts import eligible
 from bangbang.engine.collision import rect_contact
-from combat_protocol import props, scene, stop_move
+from bangbang.network.combat_codecs import props, scene, stop_move
 from bangbang.gameplay.tanks._melee_common import prepare_displacement
 
 PASSIVE_ATTRIBUTES = {4:'iAttack',5:'iEgAtk',6:'iArmor',7:'iEgArmor',

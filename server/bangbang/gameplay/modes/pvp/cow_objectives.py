@@ -6,7 +6,7 @@ import struct
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.engine.combat_math import D
 from bangbang.engine.collision import point_at
-from combat_protocol import scene,move_event,stop_move
+from bangbang.network.combat_codecs import scene,move_event,stop_move
 
 
 class CowObject(TankActions):

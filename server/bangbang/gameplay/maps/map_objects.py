@@ -7,7 +7,7 @@ from bangbang.engine.battle_runtime import TankActions
 from bangbang.persistence.template_repo import table_row
 from bangbang.engine.combat_math import D,quantize
 from bangbang.engine.collision import rect_contact
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 
 
 # Ordinary destructible scenery only. Script gates/decorations and special

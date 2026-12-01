@@ -4,7 +4,7 @@ import struct
 
 from bangbang.engine.collision import point_at, rect_contact
 from bangbang.engine.combat_math import D
-from combat_protocol import scene, props, stop_move
+from bangbang.network.combat_codecs import scene, props, stop_move
 from bangbang.gameplay.tanks._melee_common import in_strip
 from bangbang.gameplay.modes.pve.pve_npc import PveNpc
 from bangbang.gameplay.modes.pve.pve_shots import targets

@@ -4,7 +4,7 @@ import struct
 
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.engine.combat_math import D
-from combat_protocol import props, scene
+from bangbang.network.combat_codecs import props, scene
 
 SLOTS = {0:359100,1:359201,2:359301,10:359401}
 

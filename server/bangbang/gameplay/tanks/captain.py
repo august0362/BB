@@ -6,7 +6,7 @@ from dataclasses import replace
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.engine.collision import actor_contact, circle_contact, point_at
 from bangbang.engine.combat_math import D, quantize
-from combat_protocol import props, scene
+from bangbang.network.combat_codecs import props, scene
 
 SLOTS = {0:323100, 1:323201, 2:323301, 10:323401}
 

@@ -6,7 +6,7 @@ import struct
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.engine.collision import actor_contact, circle_contact, point_at
 from bangbang.engine.combat_math import D
-from combat_protocol import props, scene
+from bangbang.network.combat_codecs import props, scene
 from bangbang.gameplay.tanks._melee_common import prepare_displacement
 
 SLOTS = {0:378100, 1:378201, 2:378301, 10:378401}

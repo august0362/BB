@@ -3,7 +3,7 @@ import math
 import struct
 
 from bangbang.engine.combat_math import D
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 from bangbang.gameplay.modes.pve.pve_balance import hp_for
 
 STAGES={204:(1,2,3,5,6,7,8),205:(1,3,4,5),203:(1,2,3),206:(1,2,3,4,5)}

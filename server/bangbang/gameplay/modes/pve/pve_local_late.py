@@ -13,7 +13,7 @@ import struct
 
 from bangbang.engine.collision import rect_contact
 from bangbang.engine.combat_math import D
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 
 FORKLIFT_MAP = 31202
 FORKLIFT_TEMPLATE = 3120209

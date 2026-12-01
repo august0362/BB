@@ -4,7 +4,7 @@ import struct
 
 from bangbang.engine.battle_runtime import TankActions, tank_action_classes
 from bangbang.gameplay.tanks.borrowing.borrowed_e import executor
-from combat_protocol import props, scene
+from bangbang.network.combat_codecs import props, scene
 from bangbang.engine.combat_math import D
 
 

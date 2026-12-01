@@ -5,7 +5,7 @@ from bangbang.engine.battle_runtime import TankActions
 from bangbang.persistence.template_repo import table_row as _table_row
 from bangbang.engine.combat_math import D, heal
 from bangbang.engine.collision import TANK_CONTACT_RADIUS, point_at
-from combat_protocol import props, scene, stop_move
+from bangbang.network.combat_codecs import props, scene, stop_move
 
 QUAN_VU = 10000056
 R_USE_INTERVAL_MS = 1500  # User choice over raw2000ms.

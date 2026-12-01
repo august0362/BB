@@ -5,7 +5,7 @@ import struct
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.engine.collision import actor_contact, circle_contact, point_at
 from bangbang.engine.combat_math import D
-from combat_protocol import props, scene, stop_move
+from bangbang.network.combat_codecs import props, scene, stop_move
 
 SLOTS = {0:347100,1:347201,2:347301,10:347401}
 

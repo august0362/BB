@@ -3,7 +3,7 @@ import math
 import struct
 
 from bangbang.engine.collision import actor_contact, circle_contact, point_at
-from combat_protocol import scene, stop_move
+from bangbang.network.combat_codecs import scene, stop_move
 
 
 def prepare_displacement(target,now,*,interrupt=True,cancel_motion=False):

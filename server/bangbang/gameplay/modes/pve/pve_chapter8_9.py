@@ -173,7 +173,7 @@ def ai(arena,now):
                 arena.pk['pve']['escort_done'].append(point)
                 if tpl==3140212:
                     import struct
-                    from combat_protocol import scene
+                    from bangbang.network.combat_codecs import scene
                     actor.hp=D(0);actor.info['in_room']=False;actor.motion=None
                     packets.append(scene(removed=(struct.pack('<I',actor.id),)))
                     continue

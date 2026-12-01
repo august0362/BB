@@ -4,7 +4,7 @@ import struct
 
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.engine.combat_math import D
-from combat_protocol import scene,move_event
+from bangbang.network.combat_codecs import scene,move_event
 
 BONUSES=(10400231,10400232,10400233)
 NOTICE_ID=3996

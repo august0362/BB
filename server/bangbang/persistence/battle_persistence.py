@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from bangbang.engine.combat_math import Shield, quantize
 from bangbang.gameplay.modes.pve.pve_catalog import MAPS as PVE_MAPS
-from combat_protocol import scene, move_event
+from bangbang.network.combat_codecs import scene, move_event
 from bangbang.engine.viewers import human, private
 from bangbang.native.accel import encode_checkpoint_graph
 

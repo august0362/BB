@@ -7,7 +7,7 @@ from bangbang.engine.battle_runtime import TankActions
 from bangbang.gameplay.tanks.hulu import HuluTurret
 from bangbang.engine.collision import rect_contact
 from bangbang.engine.combat_math import D,quantize
-from combat_protocol import props,scene
+from bangbang.network.combat_codecs import props,scene
 from bangbang.gameplay.tanks._melee_common import enemies,in_strip,prepare_displacement
 
 SLOTS={0:335100,1:335201,2:335301,10:335401}

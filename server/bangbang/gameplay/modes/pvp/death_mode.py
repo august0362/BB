@@ -5,7 +5,7 @@ import struct
 from fractions import Fraction
 
 from bangbang.engine.combat_math import D, apply_damage
-from combat_protocol import scene, stop_move
+from bangbang.network.combat_codecs import scene, stop_move
 from bangbang.gameplay.maps.quicksand_map import notice
 
 CENTER = (1092, 852)

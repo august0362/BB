@@ -5,7 +5,7 @@ import struct
 from bangbang.gameplay.modes.pvp.totem_objectives import TotemObject
 from bangbang.engine.combat_math import D
 from bangbang.engine.collision import rect_contact
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 
 
 def tank_present(actor):

@@ -135,7 +135,7 @@ def spawn(arena, event, now):
 
 def cleanse_allies(actor,now):
     from bangbang.engine.collision import rect_contact
-    from combat_protocol import scene,skill_event
+    from bangbang.network.combat_codecs import scene,skill_event
     pos=actor.position_at(now)
     packets=[scene(skills=(skill_event(50332,pos,pos,owner=actor.id),))]
     for target in list(actor.arena.actors.values()):

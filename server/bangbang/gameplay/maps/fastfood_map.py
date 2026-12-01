@@ -5,7 +5,7 @@ from bangbang.engine.battle_runtime import TankActions
 from bangbang.gameplay.tanks.robo import RoboActions
 from bangbang.engine.combat_math import D
 from bangbang.engine.collision import rect_contact
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 
 
 class Mascot(RoboActions):

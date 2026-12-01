@@ -6,7 +6,7 @@ from bangbang.engine.battle_runtime import TankActions
 from bangbang.persistence.template_repo import table_row
 from bangbang.engine.collision import actor_contact, circle_contact, point_at
 from bangbang.engine.combat_math import D
-from combat_protocol import props,scene,move_event
+from bangbang.network.combat_codecs import props,scene,move_event
 from bangbang.gameplay.tanks.hulu import HuluTurret
 from bangbang.gameplay.tanks._melee_common import aimed,enemies,prepare_displacement,accept_water_reclip
 

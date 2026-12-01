@@ -6,7 +6,7 @@ damage, buff ownership, pending events and checkpoints never use cosmetic IDs.
 """
 import struct
 from bangbang.gameplay.modifiers import skin_catalog_overrides
-from combat_protocol import immediate_positions, team_space_cooldowns
+from bangbang.network.combat_codecs import immediate_positions, team_space_cooldowns
 
 SETTING = 'skin_effect_maps'
 _maps = {}

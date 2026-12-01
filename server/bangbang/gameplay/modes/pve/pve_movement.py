@@ -69,7 +69,7 @@ def flight_move(arena, actor, brain, goal, now):
     if len(goal) != 2 or not all(math.isfinite(v) for v in goal):
         return []
     from bangbang.engine.battle_runtime import DIRECTIONS
-    from combat_protocol import scene
+    from bangbang.network.combat_codecs import scene
     pos = actor.position_at(now)
     goal = arena.geometry.clamp_tank_position(goal)
     distance = math.dist(pos, goal)

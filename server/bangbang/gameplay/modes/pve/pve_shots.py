@@ -4,7 +4,7 @@ import struct
 from bangbang.persistence.template_repo import table_row
 from bangbang.engine.collision import point_at,rect_contact
 from bangbang.engine.combat_math import D
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 from bangbang.gameplay.tanks._melee_common import in_strip
 
 
@@ -66,7 +66,7 @@ def shot(actor,dest,now,target=None):
         from bangbang.gameplay.modes.pve.pve_chapter6 import cleanse_allies
         return cleanse_allies(actor,now)
     if skill==1000040:
-        from combat_protocol import skill_event
+        from bangbang.network.combat_codecs import skill_event
         packets=[scene(skills=(skill_event(skill,start,start,owner=actor.id),))]
         for victim in targets(actor,start,96,now):
             packets+=actor.damage(actor.combat_stat('iAttack',now)*D('.5'),now,target=victim,

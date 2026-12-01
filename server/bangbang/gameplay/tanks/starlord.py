@@ -5,7 +5,7 @@ import struct
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.engine.collision import actor_contact, circle_contact, point_at
 from bangbang.engine.combat_math import D
-from combat_protocol import props, scene, stop_move
+from bangbang.network.combat_codecs import props, scene, stop_move
 
 SLOTS = {0:364100, 1:364201, 2:364301, 10:364401}
 BURNS = (364102,364105,364106,364107)  # User retained Q42: four stages.

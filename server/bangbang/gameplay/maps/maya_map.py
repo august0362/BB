@@ -5,7 +5,7 @@ import struct
 from bangbang.gameplay.tanks.robo import RoboActions
 from bangbang.engine.combat_math import D
 from bangbang.engine.collision import rect_contact
-from combat_protocol import scene,stop_move
+from bangbang.network.combat_codecs import scene,stop_move
 from bangbang.gameplay.maps.quicksand_map import apply_bonuses,notice
 
 

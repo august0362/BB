@@ -171,7 +171,7 @@ def mechanisms(arena,now):
 def crossing(arena,now,*,ends=None):
     """Approved temporary passage; authored terrain and trap shots stay intact."""
     from bangbang.engine.collision import rect_contact
-    from combat_protocol import stop_move
+    from bangbang.network.combat_codecs import stop_move
     from bangbang.gameplay.maps.map_portals import eligible
     if ends is None:ends=CROSSINGS.get(arena.geometry.id)
     if not ends:return []

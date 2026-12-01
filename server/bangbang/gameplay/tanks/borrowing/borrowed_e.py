@@ -9,7 +9,7 @@ from functools import lru_cache
 
 from bangbang.engine.battle_runtime import TankActions, tank_action_classes
 from bangbang.engine.combat_math import D
-from combat_protocol import props
+from bangbang.network.combat_codecs import props
 
 
 SHARED = frozenset(('arena','state','clock','id','camp','scene_id','stats',

@@ -134,7 +134,7 @@ def main():
             print('Chưa sẵn sàng sau 90 giây. Xem lỗi ở cửa sổ này; chưa tự mở trình duyệt.', flush=True)
         worker = threading.Thread(target=when_ready, daemon=True)
         worker.start()
-        import app
+        from bangbang.network import http_server as app
         sys.argv = [str(ROOT / 'server/app.py'), '--bind', '127.0.0.1', '--port', str(http_port),
                     '--html5-local', '--native-port', str(native_port), '--enable-admin-buff',
                     '--admin-key-file', str(args.admin_key.resolve()), '--log-level', 'WARNING']

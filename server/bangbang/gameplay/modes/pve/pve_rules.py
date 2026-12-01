@@ -3,7 +3,7 @@ import math
 import struct
 
 from bangbang.engine.combat_math import D
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 from bangbang.gameplay.modes.pve.pve_catalog import CHAPTER2, CHAPTER3, CHAPTER4, CHAPTER5, CHAPTER6, CHAPTER7, CHAPTER8, CHAPTER9
 
 

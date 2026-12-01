@@ -17,7 +17,7 @@ from bangbang.engine.geometry import BattleMap
 from bangbang.persistence.template_repo import table_row, tank_stats, active_buff_effect_types
 from bangbang.engine.collision import actor_contact, circle_contact, point_at, rect_contact
 from bangbang.engine.combat_math import D, Shield, apply_damage, damage_amount, heal, quantize
-from combat_protocol import move_event, skill_event, scene, stop_move
+from bangbang.network.combat_codecs import move_event, skill_event, scene, stop_move
 from bangbang.engine.viewers import human, private, other_viewers
 
 SUPPORTED_TANKS = {10000094, 10000097, 10000113, 10000056, 10000019, 10000001, 10000003, 10000029, 10000032, 10000033,

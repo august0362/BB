@@ -5,7 +5,7 @@ import struct
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.persistence.template_repo import table_row
 from bangbang.engine.combat_math import D
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 
 
 class TotemObject(TankActions):

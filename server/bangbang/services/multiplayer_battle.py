@@ -805,7 +805,7 @@ class BattleService:
             return
         self._advance_clock(match,time.monotonic())
         actor=match.arena.actors[match.objects[profile]]
-        from combat_protocol import stop_move
+        from bangbang.network.combat_codecs import stop_move
         actor.position=actor.position_at(match.clock());actor.motion=None
         match.connected.discard(profile);match.entered.discard(profile);match.initialized.discard(profile)
         match.inputs=deque(item for item in match.inputs if item[0]!=profile)
@@ -830,7 +830,7 @@ class BattleService:
             match.states[profile]['battle']['forfeit']=True
             self._commit_and_publish(match,[settlement(match.arena)])
         elif not match.arena.pk['finished']:
-            from combat_protocol import scene
+            from bangbang.network.combat_codecs import scene
             actor.position=actor.position_at(match.clock());actor.motion=None
             actor.generation+=1;actor.info['in_room']=False
             match.states[profile]['multiplayer_left']=True

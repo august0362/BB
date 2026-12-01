@@ -15,7 +15,7 @@ import struct
 
 from bangbang.engine.collision import rect_contact
 from bangbang.engine.combat_math import D
-from combat_protocol import scene, skill_event
+from bangbang.network.combat_codecs import scene, skill_event
 from bangbang.gameplay.modes.pve.pve_balance import frozen_profile
 
 MAZE, EYE = 3160111, 3160211

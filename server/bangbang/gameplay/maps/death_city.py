@@ -3,7 +3,7 @@ import math
 import struct
 
 from bangbang.engine.combat_math import D
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 from bangbang.gameplay.modes.pvp.death_mode import center,RADIUS,ZONE_TEMPLATE,tanks,environment_hit
 from bangbang.gameplay.maps.quicksand_map import notice
 

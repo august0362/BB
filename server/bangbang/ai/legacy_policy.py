@@ -8,7 +8,7 @@ from functools import lru_cache
 
 from bangbang.engine.battle_runtime import DIRECTIONS
 from bangbang.engine.collision import point_at,rect_contact
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 from bangbang.ai.legacy.tanks import bot_ai01
 from bangbang.ai.legacy.tanks import bot_ai02
 from bangbang.ai.legacy.tanks import bot_ai03

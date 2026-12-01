@@ -3,7 +3,7 @@ import math
 import struct
 
 from bangbang.engine.combat_math import D
-from combat_protocol import scene
+from bangbang.network.combat_codecs import scene
 from bangbang.gameplay.modes.pve.pve_balance import hp_for
 from bangbang.gameplay.modes.pve.pve_chapter1 import remove_objects, _inside
 from bangbang.gameplay.modes.pve.pve_movement import patrol_goal as _patrol, move

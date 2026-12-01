@@ -17,7 +17,7 @@ import struct
 from bangbang.persistence.template_repo import table_row
 from bangbang.engine.collision import point_at, rect_contact
 from bangbang.engine.combat_math import D
-from combat_protocol import scene, skill_event
+from bangbang.network.combat_codecs import scene, skill_event
 from bangbang.gameplay.modes.pve.pve_local_mechanics import enabled as local_enabled
 
 MAP = 30103

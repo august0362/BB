@@ -1,7 +1,7 @@
 """Reviewed chapter-eight/nine attacks; unknown boss-script skills stay deferred."""
 import math
 from bangbang.engine.combat_math import D
-from combat_protocol import scene,skill_event
+from bangbang.network.combat_codecs import scene,skill_event
 from bangbang.gameplay.modes.pve.pve_shots import targets
 
 

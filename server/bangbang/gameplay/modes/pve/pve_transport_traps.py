@@ -12,7 +12,7 @@ import struct
 
 from bangbang.persistence.template_repo import table_row
 from bangbang.engine.collision import actor_contact, point_at, rect_contact
-from combat_protocol import scene, stop_move
+from bangbang.network.combat_codecs import scene, stop_move
 
 
 RANGE = 600

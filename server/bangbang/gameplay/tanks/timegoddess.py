@@ -5,7 +5,7 @@ import struct
 from bangbang.engine.battle_runtime import TankActions
 from bangbang.engine.collision import rect_contact, actor_contact, point_at
 from bangbang.engine.combat_math import D
-from combat_protocol import props, scene
+from bangbang.network.combat_codecs import props, scene
 from bangbang.gameplay.tanks.hulu import HuluTurret
 from bangbang.gameplay.tanks._melee_common import enemies, piercing_step
 

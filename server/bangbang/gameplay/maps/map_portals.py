@@ -4,7 +4,7 @@ import struct
 from functools import lru_cache
 
 from bangbang.engine.collision import rect_contact
-from combat_protocol import stop_move
+from bangbang.network.combat_codecs import stop_move
 
 
 def install(arena):
