@@ -180,6 +180,7 @@ class BattleArena:
         self.serial, self.event_serial = serial_start, 0
         self.pending = []
         self.active_buffs = {}
+        self._buff_rev = 0
         self.objects = {}  # Live ObjInfo payloads for reconnect snapshots.
         self.pk = None
         self.bot_brains = {}
@@ -321,7 +322,7 @@ class BattleArena:
         heapq.heappush(self.pending, (due, self.event_serial, callback, args))
 
     def water_rects(self,now):
-        actors=list(self.actors.values())
+        actors=[actor for actor in self.actors.values() if not actor.info.get('map_object')]
         for actor in list(actors):
             if hasattr(actor,'borrowed_views'):actors.extend(actor.borrowed_views(current=False))
         return tuple((x-36,y-36,x+36,y+36) for actor in actors
@@ -640,7 +641,8 @@ class TankActions:
             return self.position
         start, dest, begin, end = self.motion
         f = min(1, max(0, (now-begin)/max(1,end-begin)))
-        return tuple(round(x) for x in point_at(start,dest,f))
+        sx, sy = start
+        return (round(sx + (dest[0] - sx) * f), round(sy + (dest[1] - sy) * f))
 
     def _inside(self,pos):
         return self.arena.geometry.inside(pos)
@@ -805,9 +807,21 @@ class TankActions:
         return packets
 
     def buff_types(self, now):
-        active = [t for (owner,t),(_,end) in self.active_buffs.items()
-                  if owner==self.id and end>now]
-        return active_buff_effect_types(active)
+        rev = getattr(self.arena, '_buff_rev', 0)
+        cached = getattr(self, '_buff_cache', None)
+        if cached is not None and cached[0] == rev and now < cached[1]:
+            return cached[2]
+        active = []
+        min_end = 2**63 - 1
+        sid = self.id
+        for (owner, t), (_, end) in self.active_buffs.items():
+            if owner == sid and end > now:
+                active.append(t)
+                if end < min_end:
+                    min_end = end
+        res = active_buff_effect_types(active)
+        self._buff_cache = (rev, min_end, res)
+        return res
 
     def _speed(self, now):
         if self.in_stasis() or (getattr(self,'dracula_ritual',None) or getattr(self,'caocao_hostage',None)) or 36 in self.buff_types(now):
@@ -953,6 +967,7 @@ class TankActions:
         target.buff_started[template] = now
         target.buff_sources[template] = self.id
         self.active_buffs[key] = ident, end
+        self.arena._buff_rev = getattr(self.arena, '_buff_rev', 0) + 1
         if duration>=0:
             self._queue(end,'unbuff',key,ident)
         if not reuse:
@@ -1018,6 +1033,8 @@ class TankActions:
 
     def remove_buff(self, template, now, *, expired=False):
         old = self.active_buffs.pop((self.id,template),None)
+        if old is not None:
+            self.arena._buff_rev = getattr(self.arena, '_buff_rev', 0) + 1
         if not expired:
             self.buff_versions[template] = self.buff_versions.get(template,0)+1
         self.buff_started.pop(template,None)

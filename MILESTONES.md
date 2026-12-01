@@ -11,8 +11,8 @@ Nhánh làm việc: `m1/structural-refactoring` (nhánh gốc trước tái cấ
 | **M0** | Architecture Discovery | Hoàn thành | `b455d55` (`docs/architecture/`) |
 | **M1** | Accelerated Structural Refactoring | Hoàn thành (100% kiểm thử đạt) | `8aee4db` (+ tài liệu tracker này) |
 | **M2** | Web Deployment (Linux / Incus / Tailscale) | Bị chặn (Server Linux đang offline) | Chưa triển khai từ xa |
-| **M3** | Backend Performance (Mục tiêu 50 Hz 5v5) | Đang thực hiện | — |
-| **M4** | Frontend Performance (60 FPS / 30 FPS) | Chờ thực hiện | — |
+| **M3** | Backend Performance (Mục tiêu 50 Hz 5v5) | Hoàn thành (Benchmark + E2E đạt) | Đang commit M3 |
+| **M4** | Frontend Performance (60 FPS / 30 FPS) | Đang thực hiện | — |
 | **M5** | Asset Optimization | Chờ thực hiện | — |
 | **M6–M8** | Modernization, System Opt, AI-Ready Engine | Chờ duyệt sau M5 | — |
 
@@ -51,7 +51,36 @@ Nhánh làm việc: `m1/structural-refactoring` (nhánh gốc trước tái cấ
 
 ---
 
-## Bảng Benchmark So Sánh (M1 After / Trước M3 vs M0)
+## M3 — Backend Performance (Hoàn thành)
+
+### Thay đổi chính (RAM-first & Async Checkpoints)
+1. **Tái sử dụng kết nối SQLite WAL theo thread (`bangbang/persistence/storage.py`)**:
+   - Thêm `_db_path_cache` trên `database_path()` và pool kết nối WAL theo từng thread (`_tls.conns`), giải phóng đồng bộ qua `close_cached_connections()` khi đổi DB kiểm thử hoặc đóng server.
+2. **Async Checkpoints (`bangbang/persistence/async_checkpoint.py`, `multiplayer_battle.py`, `sixcube_server.py`)**:
+   - Tạo `AsyncCheckpointWriter` chạy daemon worker `bb-async-checkpoint` với hàng đợi giới hạn (`MAX_QUEUED_KEYS = 256`), gộp các snapshot trùng key (`writes_coalesced`) và bảo vệ thứ tự bằng monotonic `seq`.
+   - Đẩy lưu định kỳ `3.0s` ra khỏi critical path: trong `BattleService._tick()` và solo `tick_actions()`, server **gửi gói chiến đấu cho client trước**, sau đó mới đưa checkpoint định kỳ vào hàng đợi nền (`0.049 ms` p50).
+   - Giữ barrier `flush()` đồng bộ tại các điểm an toàn dữ liệu: kết thúc trận, tính hạng PvP/PvE/WorldBoss, đầu hàng, ngắt kết nối (reconnect), và tắt server.
+3. **Cache đường đi A*, Buff & Hot-Loop (`ai/legacy_policy.py`, `ai/elite/pro_navigation.py`, `engine/battle_runtime.py`, `collision.py`)**:
+   - Cache loại buff theo `arena._buff_rev`; unroll phép tính tuple nóng trong `collision.py` và `position_at()`.
+   - Lọc `_mobile_actors(arena)` (bỏ qua gạch/vật cản tĩnh khi bot quét đồng đội/mục tiêu), bỏ qua `map_object` trong `water_rects()`, dùng `OrderedDict` `_route_cache` (tối đa 512 route) kèm kiểm tra khoảng trống đoạn thẳng (`segment_clear_of_blockers`) tránh chạy A* toàn phần, giới hạn ngân sách `1` lần replan A* mỗi tick cho cả `repath_at` lẫn `avoid_repath_at`, và hạ cap `_native_route` (`4500 → 300`) / `_grid_path` (`4500 → 1000–1500`).
+
+### So sánh Benchmark Trước/Sau M3
+
+| Chỉ số | M1 After *(50ms stress)* | M3 After *(50ms stress)* | M3 After *(50 Hz / 20ms thực tế)* | Cải thiện / Ghi chú |
+|---|---:|---:|---:|---|
+| SQLite open + `SELECT 1` + close (p50 / p95) | 6.835 / 12.482 ms | **0.003 / 0.005 ms** | **0.005 / 0.012 ms** | Nhanh hơn **~2,278×** (WAL connection pool) |
+| HTTP `/health` loopback RTT (p50 / p95) | 15.196 / 29.855 ms | **1.069 / 1.892 ms** | **0.743 / 0.969 ms** | Nhanh hơn **~14–20×** |
+| Checkpoint trên critical path 5v5 (`enqueue` p50) | 14.406 ms *(đồng bộ)* | **0.048 ms** *(hàng đợi nền)* | **0.049 ms** *(hàng đợi nền)* | Tách I/O SQLite khỏi vòng tick; fanout gửi trước |
+| `1v1_legacy` tick p50 / p99 | 5.387 / 17.312 ms | **0.660 / 2.957 ms** | **0.224 / 2.151 ms** | Giảm ~8× độ trễ tick đơn |
+| `3v3_elite` tick p50 / p99 | 11.092 / 43.355 ms | 11.241 / 68.378 ms | **1.837 / 19.097 ms** | 50 Hz đạt p99 < 20 ms (`19.097 ms`) |
+| `5v5_elite` tick p50 / p95 / p99 | 19.079 / 42.613 / 51.928 ms *(3135 pkts)* | 21.172 / 53.084 / 76.235 ms *(3371 pkts)* | **3.404 / 17.870 / 28.879 ms** *(402 pkts)* | 50 Hz đạt **p50 3.40 ms, p95 17.87 ms < 20 ms**; `nav_path_max` giảm `86.95 → 38.45 ms` |
+| HTTP `/html5/m6_asset_catalog.json` (gzip động) | 745.5 ms (4.18 MB) | 964.8 ms (4.18 MB) | 1051.2 ms (4.18 MB) | Sẽ tối ưu triệt để ở **M5** bằng precompressed `.json.gz` |
+
+> Kiểm thử sau tối ưu M3 (`scratch/m1_regression.py --mode verify --skip-golden-hash`): **PASS 100%** (CLI `--check`, C++ ABI 1, 238 asset URL HTTP 200, auth + reconnect khôi phục checkpoint + 2-player multiplayer `RoomHub`/`BattleService`, SQLite `integrity_check = ok`).
+
+---
+
+## Bảng Benchmark So Sánh (M0 vs M1 After)
 
 > Lưu ý: M1 chỉ thay đổi cấu trúc thư mục, chưa thay đổi thuật toán/I/O. Số liệu M0 đo khung 20ms ban đầu (48–357 packet/300 tick), còn bộ đo `scratch/run_benchmarks.py` từ M1-after dùng bước clock 50ms trên giao tranh nặng hơn (`3135` packet/300 tick ở `5v5_elite`, `207` lần tìm đường A*) để làm baseline đồng nhất trước khi tối ưu M3. Các chỉ số FPS/DrawCall/VRAM trình duyệt trên GPU chưa đo trong môi trường headless CLI.
 

@@ -25,7 +25,7 @@ from bangbang.services.bot_setup_service import room_bots, configure_room, load_
 from bangbang.engine.battle_runtime import BattleArena, SUPPORTED_TANKS
 from bangbang.persistence.template_repo import preload as preload_combat_data
 from bangbang.engine.collision import map101_tank_bounds
-from bangbang.persistence import storage
+from bangbang.persistence import async_checkpoint, storage
 from bangbang.services import inventory_service as inventory
 from bangbang.services import tank_upgrade
 from bangbang.services import tank_skins
@@ -592,7 +592,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
     boss_notice_state = None
     last_tick_checkpoint = 0.0
 
-    def checkpoint():
+    def checkpoint(sync=True):
         nonlocal saved_arena, last_tick_checkpoint
         if not owns_world:
             return
@@ -600,12 +600,32 @@ def _client_handler(conn: socket.socket, addr) -> None:
             return  # The shared worker alone owns this profile's live world checkpoint.
         battle = session_state['battle']
         arena = battle.get('actions') if battle else None
+        is_routine_battle = bool(
+            arena
+            and not (arena.pk and arena.pk.get('finished'))
+            and arena.geometry.id != world_boss_store.MAP
+            and arena.geometry.id not in PVE_MAPS
+        )
+        now_mono = time.monotonic()
+        if not sync and is_routine_battle:
+            if (now_mono - last_tick_checkpoint) < async_checkpoint.PERIODIC_CHECKPOINT_S:
+                return
+            saved_arena = dump_arena(arena)
+            async_checkpoint.writer.submit_solo_world(
+                storage.database_path(),
+                storage.profile_id(),
+                session_state,
+                saved_arena,
+            )
+            last_tick_checkpoint = now_mono
+            return
+        async_checkpoint.writer.flush(('solo_world', storage.profile_id()))
         if arena:
             saved_arena = dump_arena(arena)
         if battle is None:
             saved_arena = None
         if session_state.get('tank_selection') and selection_deadline is not None:
-            session_state['tank_selection']['remaining'] = max(0, selection_deadline - time.monotonic())
+            session_state['tank_selection']['remaining'] = max(0, selection_deadline - now_mono)
         if arena and arena.geometry.id == world_boss_store.MAP:
             storage.save_world(session_state,saved_arena,db=world_db,
                 before_write=lambda db:world_boss_store.checkpoint(db,session_state,arena))
@@ -670,9 +690,8 @@ def _client_handler(conn: socket.socket, addr) -> None:
             packets = actions.tick()
             if packets:
                 finished = bool(actions.pk and actions.pk.get('finished'))
-                if finished or (time.monotonic() - last_tick_checkpoint) >= 0.5:
-                    checkpoint()
                 send_actions(packets)
+                checkpoint(sync=finished)
 
     def deliver_boss_rewards():
         # Reuse the GATE owner connection, commit bag + receipt together, and
@@ -1746,9 +1765,9 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         battle = session_state["battle"]
                         if battle and battle.get("entered") and battle.get("actions"):
                             packets = battle["actions"].handle(mid,payload)
-                            checkpoint()
                             send_actions(packets)
-                            continue  # Already committed before the combat reply.
+                            checkpoint(sync=False)
+                            continue
 
                     elif mid in (509, 512, 613):
                         # Original RequestExitBattle / RequestSurrenderVotation.

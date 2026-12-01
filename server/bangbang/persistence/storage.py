@@ -8,7 +8,10 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
+import os
 from pathlib import Path
+import sqlite3
+import threading
 
 from bangbang.application.paths import ROOT, DATA_DIR
 DEFAULT_DATABASE = DATA_DIR / 'bangbang.sqlite3'
@@ -44,40 +47,117 @@ SCHEMA_VERSION = 1
 DEFERRED_TANKS = frozenset()
 
 
+_tls = threading.local()
+_open_conns_lock = threading.Lock()
+_open_conns = []
+_db_path_cache = [None, None, None]  # (env_val, cwd, Path)
+
+
 @lru_cache(maxsize=16)
-def _resolved_database(path, base):
+def _resolved_database_raw(path, base):
     return (Path(base) / path).resolve()
 
 
+class _ResolvedDatabaseProxy:
+    def __call__(self, path, base):
+        return _resolved_database_raw(path, base)
+
+    def cache_clear(self):
+        _resolved_database_raw.cache_clear()
+        _db_path_cache[0] = None
+        close_cached_connections()
+
+
+_resolved_database = _ResolvedDatabaseProxy()
+
+
+def close_cached_connections():
+    """Close all thread-local pooled SQLite connections (used when resetting DB paths in tests)."""
+    try:
+        from bangbang.persistence import async_checkpoint
+        async_checkpoint.writer.flush()
+    except Exception:
+        pass
+    with _open_conns_lock:
+        conns = list(_open_conns)
+        _open_conns.clear()
+    for c in conns:
+        try:
+            c.close()
+        except Exception:
+            pass
+
+
+def _open_configured_conn(target: Path):
+    db = sqlite3.connect(target.as_uri() + '?mode=rw', uri=True, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute('PRAGMA foreign_keys=ON')
+    db.execute('PRAGMA synchronous=NORMAL')
+    db.execute('PRAGMA busy_timeout=10000')
+    db.execute('PRAGMA cache_size=-16000')
+    if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
+        db.close()
+        raise RuntimeError('Unsupported SQLite schema; run tools/migrate_sqlite.py first')
+    return db
+
+
 def database_path():
-    path = os.environ.get('BB_DATABASE', str(DEFAULT_DATABASE))
-    # Buff/stat cache hits must not perform Windows filesystem IO. Keep env/CWD
-    # in the key so private test databases and relative paths remain isolated.
-    return _resolved_database(path, '' if os.path.isabs(path) else os.getcwd())
+    env_val = os.environ.get('BB_DATABASE')
+    cwd = os.getcwd()
+    if _db_path_cache[0] == env_val and _db_path_cache[1] == cwd and _db_path_cache[2] is not None:
+        return _db_path_cache[2]
+    path = env_val if env_val is not None else str(DEFAULT_DATABASE)
+    resolved = _resolved_database_raw(path, '' if os.path.isabs(path) else cwd)
+    _db_path_cache[:] = [env_val, cwd, resolved]
+    return resolved
 
 
 @contextmanager
 def connection(path=None, *, write=False):
     target = Path(path).resolve() if path is not None else database_path()
-    db = sqlite3.connect(target.as_uri() + '?mode=rw', uri=True, timeout=10)
-    db.row_factory = sqlite3.Row
+    pool = getattr(_tls, 'conns', None)
+    if pool is None:
+        pool = {}
+        _tls.conns = pool
+    key = str(target)
+    db = pool.get(key)
+    reused = db is not None
+    if db is None:
+        db = _open_configured_conn(target)
+        pool[key] = db
+        with _open_conns_lock:
+            _open_conns.append(db)
+    # Prevent stale connection handle if DB file was replaced under this path (e.g. test reset)
+    if reused:
+        try:
+            if db.in_transaction:
+                db.rollback()
+        except sqlite3.Error:
+            pool.pop(key, None)
+            try:
+                db.close()
+            except Exception:
+                pass
+            db = _open_configured_conn(target)
+            pool[key] = db
+            with _open_conns_lock:
+                _open_conns.append(db)
     try:
-        db.execute('PRAGMA foreign_keys=ON')
-        db.execute('PRAGMA synchronous=NORMAL')
-        db.execute('PRAGMA busy_timeout=10000')
-        db.execute('PRAGMA cache_size=-16000')
-        if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
-            raise RuntimeError('Unsupported SQLite schema; run tools/migrate_sqlite.py first')
         if write:
             db.execute('BEGIN IMMEDIATE')
         yield db
         if write:
             db.commit()
     except BaseException:
-        db.rollback()
+        try:
+            db.rollback()
+        except sqlite3.Error:
+            pool.pop(key, None)
+            try:
+                db.close()
+            except Exception:
+                pass
         raise
-    finally:
-        db.close()
 
 
 def quote(name):

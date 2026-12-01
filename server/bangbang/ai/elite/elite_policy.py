@@ -1050,7 +1050,8 @@ def evade(arena, actor, brain, now):
     if stay_risk < 18:
         return
     goal = brain.get('goal', pos)
-    friends = [a.position_at(now) for a in arena.actors.values()
+    tanks, _ = legacy._mobile_actors(arena)
+    friends = [a.position_at(now) for a in tanks
                if a is not actor and a.camp == actor.camp and a.alive
                and not a.info.get('npc_template')]
     candidates = []

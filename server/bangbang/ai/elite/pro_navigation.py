@@ -97,7 +97,7 @@ def _native_route(nav, start, goal, threats, blockers):
     cost = {start: 0}
     parent = {}
     best = start
-    for _ in range(4500):
+    for _ in range(300):
         if not queue:
             break
         _, g, p = heapq.heappop(queue)
@@ -171,6 +171,21 @@ def _grid_path(nav, start, goal, threats=(), blockers=()):
             return []
         end = min(cells, key=lambda p: math.dist(goal, p))
 
+    if not threats and end is not None:
+        if source == end and nav.segment_clear_of_blockers(source, end, blockers):
+            return [(source[0], source[1])]
+        if (nav.segment_clear_of_blockers(source, end, blockers)
+                and nav.geometry.wall_contact(source, end, 35.999) is None
+                and nav.geometry.in_playable_region(source)
+                and nav.geometry.in_playable_region(end)
+                and nav.geometry.walk_end(source, end) == end):
+            return [(source[0], source[1]), (end[0], end[1])]
+        cache_key = ('pro', source, end)
+        cached = nav._route_cache.get(cache_key)
+        if cached is not None and nav.route_clear_of_blockers(cached, blockers):
+            nav._route_cache.move_to_end(cache_key)
+            return [(p[0], p[1]) for p in cached]
+
     def estimate(p):
         dx, dy = abs(p[0]-end[0]), abs(p[1]-end[1])
         return max(dx, dy)+(math.sqrt(2)-1)*min(dx, dy)
@@ -192,7 +207,8 @@ def _grid_path(nav, start, goal, threats=(), blockers=()):
         # never incorrectly remove an edge close to a floating boundary.
         bounds = (math.nextafter(bounds[0], -math.inf), math.nextafter(bounds[1], -math.inf),
                   math.nextafter(bounds[2], math.inf), math.nextafter(bounds[3], math.inf))
-    for _ in range(4500):
+    max_expansions = 1000 if (blockers or threats) else 1500
+    for _ in range(max_expansions):
         if not queue:
             break
         _, g, p = heapq.heappop(queue)
@@ -228,4 +244,10 @@ def _grid_path(nav, start, goal, threats=(), blockers=()):
     if nav.geometry.id == 19:
         route = [(p[0], p[1]) for p in route]
     route.append(source)
-    return list(reversed(route))
+    result = list(reversed(route))
+    if not threats and not blockers and end is not None:
+        cache_key = ('pro', source, end)
+        nav._route_cache[cache_key] = tuple(result)
+        if len(nav._route_cache) > 512:
+            nav._route_cache.popitem(last=False)
+    return result

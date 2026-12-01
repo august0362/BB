@@ -17,7 +17,7 @@ from bangbang.engine.viewers import human, private
 from bangbang.native.accel import encode_checkpoint_graph
 
 VERSION = 1
-STATIC = {'arena','state','clock','stats','skills','buffs','effects','dash_effect','_borrow_views','_checkpoint_defaults'}
+STATIC = {'arena','state','clock','stats','skills','buffs','effects','dash_effect','_borrow_views','_checkpoint_defaults','_buff_cache'}
 TIMES = {'forced_until','e_second_until','r_next_charge','e_next_charge','combo_until',
          'begin','finish','previous','began','end','passive_ready_at','counter_ready_at','next_tick_at','rage_until','space_next_charge','next_stack_at','phase_end','phase_gap',
          'portal_safe_until','dora_next_tick','used_at','copied_at'}

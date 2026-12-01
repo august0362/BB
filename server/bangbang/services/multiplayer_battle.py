@@ -18,7 +18,7 @@ import threading
 import time
 import uuid
 
-from bangbang.persistence import storage
+from bangbang.persistence import async_checkpoint, storage
 
 log = logging.getLogger(__name__)
 TICK_SECONDS = .02
@@ -133,6 +133,7 @@ class Match:
     ticks: int = 0
     error: str = ''
     dirty: bool = False
+    last_checkpoint_at: float = 0.0
     inputs: deque = field(default_factory=deque)
     world_json: dict = field(default_factory=dict)
     clock_remainder: float = 0.0
@@ -227,14 +228,41 @@ class BattleService:
                                 match.error = str(exc)
                                 self._publish_status(match)
                         if dirty:
-                            try:
-                                self._persist_many(dirty)
-                                for match in dirty:self._publish_committed(match)
-                            except Exception as exc:
-                                for match in dirty:
-                                    if not match.error:log.exception('Shared room batch checkpoint failed')
-                                    match.error=str(exc)
+                            barrier = []
+                            routine = []
+                            for match in dirty:
+                                is_barrier = (
+                                    match.phase != 'battle'
+                                    or bool(match.arena and match.arena.pk and match.arena.pk.get('finished')
+                                            and not match.state['battle'].get('completed_recorded'))
+                                )
+                                if is_barrier:
+                                    barrier.append(match)
+                                else:
+                                    routine.append(match)
+                            for match in routine:
+                                try:
+                                    # Publish live 50Hz combat packets before periodic async persistence
+                                    self._publish_committed(match)
+                                    match.dirty = False
+                                    if (now - match.last_checkpoint_at) >= async_checkpoint.PERIODIC_CHECKPOINT_S:
+                                        self._enqueue_async_persist(match, now)
+                                except Exception as exc:
+                                    if not match.error:
+                                        log.exception('Shared room %s fanout/async checkpoint failed', match.room_id)
+                                    match.error = str(exc)
                                     self._publish_status(match)
+                            if barrier:
+                                try:
+                                    self._persist_many(barrier)
+                                    for match in barrier:
+                                        self._publish_committed(match)
+                                except Exception as exc:
+                                    for match in barrier:
+                                        if not match.error:
+                                            log.exception('Shared room batch checkpoint failed')
+                                        match.error = str(exc)
+                                        self._publish_status(match)
                         for match in tuple(self.matches.values()):
                             if not match.error and not match.dirty:
                                 try:self._flush_resyncs(match)
@@ -663,12 +691,41 @@ class BattleService:
             self.matches.pop(match.room_id,None)
         return match.dirty
 
+    def _enqueue_async_persist(self, match, now_mono: float):
+        from bangbang.persistence.battle_persistence import dump_arena
+        snapshot = dump_arena(match.arena)
+        canonical = _serialization_view(match.state)
+        canonical['multiplayer_players'] = [
+            dict(object_id=match.objects[ident], camp=state['room']['camp'], state=state)
+            for ident, state in match.states.items()
+        ]
+        world_updates = []
+        for ident, state in match.states.items():
+            if ident in match.left:
+                continue
+            encoded = _json(_serialization_view(state))
+            if match.world_json.get(ident) != encoded:
+                world_updates.append((ident, encoded))
+                match.world_json[ident] = encoded
+        async_checkpoint.writer.submit_multiplayer(
+            storage.database_path(),
+            match.room_id,
+            canonical['battle']['match_uuid'],
+            match.phase,
+            _json(canonical),
+            snapshot,
+            world_updates,
+        )
+        match.last_checkpoint_at = now_mono
+
     def _persist(self,match):
         self._persist_many([match])
 
     def _persist_many(self,matches):
         from bangbang.persistence.battle_persistence import dump_arena
         from bangbang.services import ranked_service as ranked_matches
+        for m in matches:
+            async_checkpoint.writer.flush(('mp_match', m.room_id))
         # The graph snapshot is computed once per room, not once per viewer.
         snapshots={m.room_id:dump_arena(m.arena) for m in matches}
         db=self._db;results=[]
@@ -838,6 +895,7 @@ class BattleService:
             self._commit_and_publish(match,[scene(removed=(struct.pack('<I',actor.id),))])
         projected=self._snapshot_state(profile)
         lobby=self._lobby_state(match.states[profile])
+        async_checkpoint.writer.flush(('mp_match', match.room_id))
         try:
             self._db.execute('BEGIN IMMEDIATE')
             self._db.execute('UPDATE worlds SET state=?,arena=NULL,updated_ms=? WHERE profile_id=?',
@@ -884,6 +942,7 @@ class BattleService:
     def _abandon(self,match,*,phase='abandoned',notice=None):
         # Every human exceeded reconnect grace. There is no arbitrary winning
         # side and no new ranked penalty merely because detach order differs.
+        async_checkpoint.writer.flush(('mp_match', match.room_id))
         try:
             self._db.execute('BEGIN IMMEDIATE')
             for ident,state in match.states.items():
@@ -909,6 +968,7 @@ class BattleService:
         thread=self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=15)
+        async_checkpoint.writer.flush()
 
 
 service = BattleService()

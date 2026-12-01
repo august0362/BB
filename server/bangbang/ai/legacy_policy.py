@@ -3,7 +3,7 @@ from bangbang.engine.viewers import human, private
 import heapq
 import math
 import struct
-from collections import Counter,deque
+from collections import Counter,OrderedDict,deque
 from functools import lru_cache
 
 from bangbang.engine.battle_runtime import DIRECTIONS
@@ -42,6 +42,7 @@ class Navigation:
         self.walk_cells={}
         self.neighbor_edges={}
         self.removed_objects=Counter()
+        self._route_cache=OrderedDict()
 
     def neighbors(self,p):
         if p not in self.neighbor_edges:self.neighbor_edges[p]=self._neighbors(p)
@@ -61,6 +62,7 @@ class Navigation:
         for p in list(self.neighbor_edges):
             if near(p,60):del self.neighbor_edges[p]
         self.clear.cache_clear();self.components.clear();self._nearest_cached.cache_clear()
+        if changed:self._route_cache.clear()
 
     def _neighbors(self,p):
         return tuple((q,math.hypot(dx,dy)*24) for dx,dy in DIRECTIONS[:8]
@@ -107,6 +109,46 @@ class Navigation:
         choices.sort(key=lambda p:math.dist(pos,p))
         return next((p for p in choices if self.clear(p,p) and self.clear(pos,p)),None)
 
+    @staticmethod
+    def segment_clear_of_blockers(a, b, blockers, clearance=66.0):
+        """Return True when no blocker lies within `clearance` of segment ab."""
+        if not blockers:
+            return True
+        ax, ay = a
+        bx, by = b
+        dx = bx - ax
+        dy = by - ay
+        len_sq = dx * dx + dy * dy
+        limit_sq = clearance * clearance
+        for px, py in blockers:
+            if len_sq <= 1e-9:
+                cx, cy = ax, ay
+            else:
+                t = ((px - ax) * dx + (py - ay) * dy) / len_sq
+                if t < 0.0:
+                    t = 0.0
+                elif t > 1.0:
+                    t = 1.0
+                cx = ax + t * dx
+                cy = ay + t * dy
+            rx = px - cx
+            ry = py - cy
+            if rx * rx + ry * ry < limit_sq:
+                return False
+        return True
+
+    @classmethod
+    def route_clear_of_blockers(cls, route, blockers, clearance=66.0):
+        """Return True when every segment of `route` stays clear of `blockers`."""
+        if not blockers:
+            return True
+        if len(route) == 1:
+            return cls.segment_clear_of_blockers(route[0], route[0], blockers, clearance)
+        return all(
+            cls.segment_clear_of_blockers(route[i], route[i + 1], blockers, clearance)
+            for i in range(len(route) - 1)
+        )
+
     def path(self,start,goal,threats=(),blockers=()):
         source=self.nearest(start);end=self.nearest(goal)
         if source is None:return []
@@ -132,6 +174,20 @@ class Navigation:
             cells=[p for p in cells if p in reachable and all(math.dist(p,b)>=64 for b in blockers)]
             if not cells:return []
             end=min(cells,key=lambda p:math.dist(goal,p))
+        if not threats and end is not None:
+            if source == end and self.segment_clear_of_blockers(source, end, blockers):
+                return [(source[0], source[1])]
+            if (self.segment_clear_of_blockers(source, end, blockers)
+                    and self.geometry.wall_contact(source, end, 35.999) is None
+                    and self.geometry.in_playable_region(source)
+                    and self.geometry.in_playable_region(end)
+                    and self.geometry.walk_end(source, end) == end):
+                return [(source[0], source[1]), (end[0], end[1])]
+            cache_key = ('legacy', source, end)
+            cached = self._route_cache.get(cache_key)
+            if cached is not None and self.route_clear_of_blockers(cached, blockers):
+                self._route_cache.move_to_end(cache_key)
+                return [(p[0], p[1]) for p in cached]
         def estimate(p):
             dx,dy=abs(p[0]-end[0]),abs(p[1]-end[1])
             return max(dx,dy)+(math.sqrt(2)-1)*min(dx,dy)
@@ -144,7 +200,8 @@ class Navigation:
         bounds=((min(p[0] for p in blockers)-64,min(p[1] for p in blockers)-64,
                  max(p[0] for p in blockers)+64,max(p[1] for p in blockers)+64)
                 if blockers and self.geometry.id in (14,19,70) else None)
-        for _ in range(4500):
+        max_expansions = 1000 if (blockers or threats) else 1500
+        for _ in range(max_expansions):
             if not queue:break
             _,g,p=heapq.heappop(queue)
             if g!=cost[p]:continue
@@ -170,7 +227,13 @@ class Navigation:
             # checkpoint. Keep the existing nearest/source identity below.
             route=[(p[0],p[1]) for p in route]
         route.append(source)
-        return list(reversed(route))
+        result = list(reversed(route))
+        if not threats and not blockers and end is not None:
+            cache_key = ('legacy', source, end)
+            self._route_cache[cache_key] = tuple(result)
+            if len(self._route_cache) > 512:
+                self._route_cache.popitem(last=False)
+        return result
 
 
 def _visible_kind(arena,observer,target,now,*,navigation=False):
@@ -217,15 +280,33 @@ def team_visible(arena,actor,target,now):
                if scout.alive and scout.camp==actor.camp and not scout.info.get('npc_template'))
 
 
+def _mobile_actors(arena):
+    """Non-inert combat actors (excludes ~100 static map bricks from inner AI scans)."""
+    cached = getattr(arena, '_mobile_cache', None)
+    actors = arena.actors
+    count = len(actors)
+    if cached is not None and cached[0] == count:
+        return cached[1], cached[2]
+    tanks = tuple(a for a in actors.values() if not a.info.get('map_object'))
+    obs_targets = tuple(
+        a for a in actors.values()
+        if not a.info.get('map_object') or getattr(a, 'ordinary_obstacle', False)
+        or a.info.get('map_turret') or a.info.get('base') or a.info.get('energy_barrier')
+    )
+    arena._mobile_cache = (count, tanks, obs_targets)
+    return tanks, obs_targets
+
+
 def observe(arena,actor,brain,now):
     previous={o['id']:o for o in brain.get('observations',[])}
-    scouts=[actor] if (actor.info.get('robo') or actor.info.get('base_robot') or actor.info.get('mascot') or actor.info.get('map_spider')) else [a for a in arena.actors.values() if a.alive and a.camp==actor.camp and not a.info.get('npc_template')]
+    tanks, obs_targets = _mobile_actors(arena)
+    scouts=[actor] if (actor.info.get('robo') or actor.info.get('base_robot') or actor.info.get('mascot') or actor.info.get('map_spider')) else [a for a in tanks if a.alive and a.camp==actor.camp and not a.info.get('npc_template')]
     # Only this observation: no cast/tick intervenes, and no position cache is
     # shared with the next bot or retained across damage, movement or stealth.
     scouts=[(a,a.position_at(now)) for a in scouts]
     radius=650 if actor.info.get('base_robot') else 600 if actor.info.get('robo') or actor.info.get('mascot') or actor.info.get('map_spider') else 960
     seen=[]
-    for target in arena.actors.values():
+    for target in obs_targets:
         # Scouts are either this NPC alone, or only allied tanks. Eligibility
         # is identical across that group; no cache survives this observation
         # (damage, stealth, death and broken walls remain visible immediately).
@@ -332,35 +413,45 @@ def walk(arena,actor,brain,goal,now):
         goal=brain['goal']=trap_patrol_goal(arena,actor,now)
     if math.dist(pos,goal)<20:return stop(actor,now)
     if not hasattr(arena,'navigation'):arena.navigation=Navigation(arena.geometry)
-    friends=[a.position_at(now) for a in arena.actors.values()
+    tanks, _ = _mobile_actors(arena)
+    friends=[a.position_at(now) for a in tanks
              if a.id!=actor.id and a.camp==actor.camp and a.alive
-             and not a.info.get('map_object') and not a.info.get('cow_object') and not a.info.get('bomb_cart') and not a.info.get('totem')]
+             and not a.info.get('cow_object') and not a.info.get('bomb_cart') and not a.info.get('totem')]
     nearby=[p for p in friends if math.dist(pos,p)<240]
     if (arena.geometry.id==70 and brain.get('path') and 0<brain.get('repath_at',0)<=now
             and now>=brain.get('avoid_allies_until',0) and not brain.get('repair_box')
             and math.dist(pos,brain['path'][0])<=48
             and math.dist(goal,brain['path'][-1])<=72):
-        # A slowly moving cart usually leaves the existing path inside its
-        # escort radius. Keep that valid suffix instead of searching the whole
-        # winding map every second. Destruction/ally blockage still invalidates
-        # paths below; a different combat/repair destination replans normally.
         brain['repath_at']=now+500
-    # Authored trap waypoints may change before the ordinary path-cache expiry.
     trap_goal_changed=actor.info.get('pve_trap') and brain.get('path_goal')!=tuple(goal)
+    repath_goal=brain.get('repath_goal')
+    if (now>=brain.get('repath_at',0) and not trap_goal_changed and brain.get('path')
+            and now>=brain.get('avoid_allies_until',0) and repath_goal is not None
+            and math.dist(pos,brain['path'][0])<=48 and math.dist(goal,repath_goal)<=48):
+        brain['repath_at']=now+500
     if now>=brain.get('repath_at',0) or trap_goal_changed:
-        from bangbang.ai.policy import ELITE,policy_for
-        if policy_for(arena,actor)==ELITE:
-            from bangbang.ai.elite.pro_navigation import path as pro_path
-            brain['path']=pro_path(arena.navigation,pos,goal,brain.get('repair_threats',()),
-                nearby if now<brain.get('avoid_allies_until',0) else ())
+        budget=getattr(arena,'_repath_budget',None)
+        if budget is None or budget[0]!=now:
+            budget=[now,0]
+            arena._repath_budget=budget
+        if budget[1]>=1 and brain.get('path') and not trap_goal_changed:
+            brain['repath_at']=now+60
         else:
-            brain['path']=arena.navigation.path(pos,goal,brain.get('repair_threats',()),
-                nearby if now<brain.get('avoid_allies_until',0) else ())
-        if actor.info.get('pve_trap'):brain['path_goal']=tuple(goal)
-        if arena.geometry.id in (35,40) and not actor.info.get('npc_template'):
-            from bangbang.gameplay.maps.map_portals import route as portal_route
-            brain['path']=portal_route(arena,actor,brain,goal,brain['path'],now)
-        brain['repath_at']=now+1000
+            budget[1]+=1
+            from bangbang.ai.policy import ELITE,policy_for
+            if policy_for(arena,actor)==ELITE:
+                from bangbang.ai.elite.pro_navigation import path as pro_path
+                brain['path']=pro_path(arena.navigation,pos,goal,brain.get('repair_threats',()),
+                    nearby if now<brain.get('avoid_allies_until',0) else ())
+            else:
+                brain['path']=arena.navigation.path(pos,goal,brain.get('repair_threats',()),
+                    nearby if now<brain.get('avoid_allies_until',0) else ())
+            brain['repath_goal']=(round(goal[0]),round(goal[1]))
+            if actor.info.get('pve_trap'):brain['path_goal']=tuple(goal)
+            if arena.geometry.id in (35,40) and not actor.info.get('npc_template'):
+                from bangbang.gameplay.maps.map_portals import route as portal_route
+                brain['path']=portal_route(arena,actor,brain,goal,brain['path'],now)
+            brain['repath_at']=now+1000
     path=brain['path']
     while path and math.dist(pos,path[0])<18:path.pop(0)
     if not path:
@@ -392,8 +483,16 @@ def walk(arena,actor,brain,goal,now):
         # at a crowded spawn. Keep an actual detour for the following steps.
         brain['avoid_allies_until']=now+2000
         if now>=brain.get('avoid_repath_at',0):
-            brain['path']=arena.navigation.path(pos,goal,brain.get('repair_threats',()),nearby)
-            brain['repath_at']=brain['avoid_repath_at']=now+1000
+            budget=getattr(arena,'_repath_budget',None)
+            if budget is None or budget[0]!=now:
+                budget=[now,0]
+                arena._repath_budget=budget
+            if budget[1]>=1 and brain.get('path'):
+                brain['avoid_repath_at']=now+60
+            else:
+                budget[1]+=1
+                brain['path']=arena.navigation.path(pos,goal,brain.get('repair_threats',()),nearby)
+                brain['repath_at']=brain['avoid_repath_at']=now+1000
         return stop(actor,now)
     speed=actor._speed(now)
     actor.position=pos;actor.motion=(pos,dest,now,now+max(1,round(math.dist(pos,dest)*1000/speed)))

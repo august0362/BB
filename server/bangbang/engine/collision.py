@@ -24,14 +24,18 @@ def actor_contact(start,end,actor,previous,now,radius=TANK_CONTACT_RADIUS):
 
 
 def point_at(start, end, fraction):
-    return tuple(a + (b - a) * fraction for a, b in zip(start, end))
+    sx, sy = start
+    return (sx + (end[0] - sx) * fraction, sy + (end[1] - sy) * fraction)
 
 
 def circle_contact(start, end, center_start, center_end, radius=TANK_CONTACT_RADIUS):
     """First contact fraction of two linearly moving centers, or None."""
-    x, y = (a - b for a, b in zip(start, center_start))
-    dx, dy = ((b - a) - (d - c) for a, b, c, d in
-              zip(start, end, center_start, center_end))
+    sx, sy = start
+    cx, cy = center_start
+    x = sx - cx
+    y = sy - cy
+    dx = (end[0] - sx) - (center_end[0] - cx)
+    dy = (end[1] - sy) - (center_end[1] - cy)
     c = x*x + y*y - radius*radius
     if c <= 0:
         return 0.0
