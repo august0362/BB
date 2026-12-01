@@ -146,9 +146,10 @@ class MultiplayerGate:
         member = next(m for m in room['members'] if m['profile_id'] == self.profile)
         seat = next(s for s in room['seats'] if s['account_id'] == self.profile)
         config = deepcopy(room['config'])
+        team_size = room.get('team_size', config.get('team_size', 5))
         config.update(room_id=room['room_id'], camp=member['camp'], ready=int(seat['ready']),
                       owner_id=room['owner_id'], multiplayer=True, state=int(room['phase'] != 'waiting'),
-                      max_num=10, min_num=2, ob_num=0)
+                      team_size=team_size, max_num=team_size * 2, min_num=2, ob_num=0)
         self.state.update(room=config, bots=deepcopy(room['bots']),
                           multiplayer_room_id=room['room_id'], multiplayer_object_id=member['object_id'])
         self.room_id = room['room_id']
@@ -184,7 +185,7 @@ class MultiplayerGate:
         _, rcbs = self._briefs(room)
         r = self.state['room']
         self.conn.sendall(self.wire.make_enter_room_ok(room_id=room['room_id'], create_id=room['owner_id'],
-            max_num=10, min_num=2, ob_num=0, name=r['name'], room_type=r['room_type'], mode=r['mode'],
+            max_num=r.get('max_num', r.get('team_size', 5) * 2), min_num=2, ob_num=0, name=r['name'], room_type=r['room_type'], mode=r['mode'],
             char_vec=rcbs, room_config=self.wire.serialize_room_config(r['map_id'])))
         self.room_revision = room['revision']
 
@@ -281,7 +282,7 @@ class MultiplayerGate:
     def _create(self, payload=None):
         self._refresh_profile()
         setup = bot_setup.load_setup(self.db)
-        if setup['mode'].startswith('test'):
+        if not bot_setup.is_multiplayer_mode(setup['mode']):
             return False
         s = clean_state(self.state)
         s['battle'] = None
@@ -566,7 +567,7 @@ class MultiplayerGate:
         try:
             if mid == 607:
                 rooms = [self.wire.serialize_room_info(room_id=r['room_id'], num=r['human_count'],
-                    max_num=10, map_id=r['map_id'], mode=r['mode'], state=0, is_validate=1,
+                    max_num=r.get('team_size', 5) * 2, map_id=r['map_id'], mode=r['mode'], state=0, is_validate=1,
                     room_type=r['room_type'], name=r['name']) for r in self.hub.list_rooms()]
                 self.conn.sendall(self.wire.make_hall_display_list(rooms=rooms))
                 return True
@@ -597,7 +598,7 @@ class MultiplayerGate:
                 if code:
                     self.hub.join(self.profile, self.generation, str(code))
                 else:
-                    eligible = [r for r in self.hub.list_rooms() if r['human_count'] < 10]
+                    eligible = [r for r in self.hub.list_rooms() if r['human_count'] < r.get('team_size', 5) * 2]
                     joined = False
                     for candidate in eligible:
                         try:

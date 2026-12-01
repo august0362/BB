@@ -17,6 +17,8 @@ import struct
 import threading
 import time
 
+from bangbang.services import bot_setup_service as bot_setup
+
 REQUEST = 60006
 REPLY = 60007
 VERSION = 1
@@ -37,6 +39,7 @@ _FIELDS = {
     'remove_bot': {'slot', 'expected_account_id', 'revision'},
     'add_bot': {'camp', 'level', 'revision'},
     'bot_policy': {'camp', 'bot_ai', 'revision'},
+    'set_map': {'mode', 'revision', 'team_size'},
     'invite': {'account_id', 'camp', 'revision'},
     'accept': {'invite_id'}, 'decline': {'invite_id'},
     'rank_queue': set(), 'rank_cancel': set(),
@@ -84,14 +87,18 @@ def validate_request(value):
         raise ValueError('Invalid account ID')
     if 'revision' in value and not _integer(value['revision'], 1):
         raise ValueError('Invalid room revision')
+    if 'team_size' in value and (type(value['team_size']) is not int or value['team_size'] not in bot_setup.TEAM_SIZES):
+        raise ValueError('Team size must be 1, 3, or 5')
     if action == 'join' and (not isinstance(value.get('code'), str) or not _CODE.fullmatch(value['code'])):
         raise ValueError('Room code must contain six digits')
     if action == 'ready' and type(value.get('ready')) is not bool:
         raise ValueError('Readiness must be boolean')
     if action in ('team', 'add_bot', 'bot_policy') and 'camp' not in value:
         raise ValueError('Camp is required')
-    if action in ('team', 'kick', 'remove_bot', 'add_bot', 'bot_policy') and 'revision' not in value:
+    if action in ('team', 'kick', 'remove_bot', 'add_bot', 'bot_policy', 'set_map') and 'revision' not in value:
         raise ValueError('Room revision is required')
+    if action == 'set_map' and (not isinstance(value.get('mode'), str) or not _IDENTIFIER.fullmatch(value['mode'])):
+        raise ValueError('Map mode is required')
     if action in ('kick', 'remove_bot') and (not _integer(value.get('slot'), 0, 9)
                                            or not _integer(value.get('expected_account_id'), 1)):
         raise ValueError('Slot and expected occupant are required')
@@ -245,8 +252,17 @@ class RoomHub:
         _need(type(revision) is int and revision == room['revision'], 'room_changed',
               'Phòng vừa thay đổi. Hãy kiểm tra lại đội hình.')
 
+    def _team_size(self, room):
+        size = room['config'].get('team_size', 5)
+        return size if type(size) is int and size in bot_setup.TEAM_SIZES else 5
+
+    def _camp_slots(self, room, camp):
+        limit = self._team_size(room)
+        base = 0 if camp == 1 else 5
+        return list(range(base, base + limit))
+
     def _empty_slot(self, room, camp, *, replace_bot=False):
-        choices = list(range(0 if camp == 1 else 5, 5 if camp == 1 else 10))
+        choices = self._camp_slots(room, camp)
         for slot in choices:
             if room['seats'][slot] is None:
                 return slot
@@ -259,7 +275,7 @@ class RoomHub:
     def _join_slot(self, room, camp=None):
         if camp is None:
             def weight(side):
-                seats = room['seats'][:5] if side == 1 else room['seats'][5:]
+                seats = [room['seats'][s] for s in self._camp_slots(room, side)]
                 return (sum(bool(s and s['kind'] == 'human') for s in seats),
                         sum(s is not None for s in seats), side)
             camps = sorted((1, 2), key=weight)
@@ -270,7 +286,8 @@ class RoomHub:
             slot = self._empty_slot(room, side, replace_bot=True)
             if slot is not None:
                 return slot
-        raise RoomError('room_full', 'Phe này đã đủ 5 người hoặc phòng đã đầy.')
+        limit = self._team_size(room)
+        raise RoomError('room_full', f'Phe này đã đủ {limit} người hoặc phòng đã đầy.')
 
     def _human(self, peer, slot, ready=False):
         return dict(kind='human', slot=slot, camp=1 if slot < 5 else 2,
@@ -298,6 +315,13 @@ class RoomHub:
     def _new_room(self, config, ranked=False):
         _need(isinstance(config, dict) and _integer(config.get('map_id'), 1)
               and _integer(config.get('mode'), 1, 255), 'invalid_room', 'Cấu hình phòng chưa hợp lệ.')
+        _need(config['map_id'] in bot_setup.BOT_MAPS and not config.get('tank_test'),
+              'invalid_map', 'Bản đồ này không khả dụng trong phòng nhiều người chơi.')
+        team_size = config.get('team_size', 5)
+        _need(type(team_size) is int and team_size in bot_setup.TEAM_SIZES,
+              'invalid_team_size', 'Quy mô đội hình phải là 1v1, 3v3 hoặc 5v5.')
+        mode_key = config.get('mode_key') or bot_setup.mode_for_map_id(config['map_id'])
+        _need(mode_key is not None, 'invalid_map', 'Bản đồ này chưa được hỗ trợ.')
         code = None
         for _ in range(100):
             candidate = self._code_factory()
@@ -312,22 +336,35 @@ class RoomHub:
               'invalid_policy', 'Cần chọn AI bot cho cả hai phe.')
         policies = {str(k): v for k, v in policies.items()}
         _need(all(value in POLICIES for value in policies.values()), 'invalid_policy', 'AI bot không hợp lệ.')
+        try:
+            bot_setup.validate_map_compatibility(
+                mode_key,
+                bot_ai_allies=policies['1'],
+                bot_ai_enemies=policies['2'],
+                team_size=team_size,
+                multiplayer=True,
+                map_id=config['map_id'],
+            )
+        except ValueError as exc:
+            raise RoomError('invalid_map', str(exc))
         copied = deepcopy(config)
         copied.update(room_id=code, code=str(code), name=str(config.get('name', 'Phòng chơi cùng'))[:80],
                       room_type=9 if ranked else int(config.get('room_type', 2)), ranked=bool(ranked),
-                      bot_ai_camps=policies, max_num=10, min_num=2, ob_num=0)
+                      mode_key=mode_key, team_size=team_size,
+                      bot_ai_camps=policies, max_num=team_size * 2, min_num=2, ob_num=0)
         return dict(room_id=code, code=str(code), owner_id=0, revision=1, phase='waiting',
                     ranked=bool(ranked), config=copied, seats=[None] * 10, locked=set(),
                     selection_deadline=None, selection_id=None, start_claim=None, runtime_ids=None)
 
     def _fill_bots(self, room, bots):
+        limit = self._team_size(room)
         for record in bots:
             camp = record.get('camp')
             if camp is None:
                 camp = 1 if record.get('side') == 'allies' else 2
             _need(_integer(camp, 1, 2), 'invalid_camp', 'Phe bot không hợp lệ.')
             slot = self._empty_slot(room, camp)
-            _need(slot is not None, 'room_full', 'Mỗi phe chỉ có tối đa 5 vị trí.')
+            _need(slot is not None, 'room_full', f'Mỗi phe chỉ có tối đa {limit} vị trí.')
             room['seats'][slot] = self._bot(room, record, slot)
 
     def register(self, profile_id, public, private=None, status='lobby'):
@@ -571,7 +608,7 @@ class RoomHub:
                 self._leave(seat['account_id'], room, 'kicked', profile)
         elif action == 'add_bot':
             slot = self._empty_slot(room, request['camp'])
-            _need(slot is not None, 'room_full', 'Phe này đã đủ 5 vị trí.')
+            _need(slot is not None, 'room_full', f'Phe này đã đủ {self._team_size(room)} vị trí.')
             _need(isinstance(bot, dict) and bot.get('tank_level') == request['level'],
                   'bot_not_prepared', 'Server chưa chuẩn bị cấu hình bot.')
             room['seats'][slot] = self._bot(room, bot, slot)
@@ -579,6 +616,54 @@ class RoomHub:
         elif action == 'bot_policy':
             room['config']['bot_ai_camps'][str(request['camp'])] = request['bot_ai']
             self._changed(room, 'bot_policy', profile, reset_ready=True)
+        elif action == 'set_map':
+            target_size = request.get('team_size', self._team_size(room))
+            try:
+                mapped = bot_setup.room_map_config(
+                    request['mode'],
+                    multiplayer=True,
+                    exclude_map_id=room['config']['map_id'],
+                    team_size=target_size,
+                )
+                bot_setup.validate_map_compatibility(
+                    mapped['mode_key'],
+                    bot_ai_allies=room['config']['bot_ai_camps'].get('1'),
+                    bot_ai_enemies=room['config']['bot_ai_camps'].get('2'),
+                    team_size=target_size,
+                    multiplayer=True,
+                    map_id=mapped['map_id'],
+                )
+            except ValueError as exc:
+                raise RoomError('invalid_map', str(exc))
+            camp1_humans = [s for s in room['seats'][:5] if s and s['kind'] == 'human']
+            camp2_humans = [s for s in room['seats'][5:] if s and s['kind'] == 'human']
+            _need(len(camp1_humans) <= target_size and len(camp2_humans) <= target_size,
+                  'team_size_conflict',
+                  f'Không thể chuyển sang {target_size}v{target_size} vì có phe đang có nhiều hơn {target_size} người chơi.')
+            for camp, base in ((1, 0), (2, 5)):
+                camp_seats = [s for s in room['seats'][base:base + 5] if s is not None]
+                humans = [s for s in camp_seats if s['kind'] == 'human']
+                bots = [s for s in camp_seats if s['kind'] == 'bot']
+                kept = (humans + bots)[:target_size]
+                for idx in range(5):
+                    slot = base + idx
+                    if idx < len(kept):
+                        seat = kept[idx]
+                        seat['slot'] = slot
+                        seat['camp'] = camp
+                        room['seats'][slot] = seat
+                    else:
+                        room['seats'][slot] = None
+            room['config'].update(
+                map_id=mapped['map_id'],
+                mode=mapped['mode'],
+                mode_key=mapped['mode_key'],
+                name=mapped['name'],
+                team_size=target_size,
+                max_num=target_size * 2,
+                tank_test=False,
+            )
+            self._changed(room, 'map_changed', profile, reset_ready=True)
 
     def _invite(self, profile, request):
         room = self._room_for(profile)
@@ -748,8 +833,27 @@ class RoomHub:
             self._owner(profile_id, room)
             self._waiting(room)
             humans = self._human_seats(room)
-            _need(any(room['seats'][:5]) and any(room['seats'][5:]), 'empty_team',
+            limit = self._team_size(room)
+            camp1 = [s for s in room['seats'][:5] if s]
+            camp2 = [s for s in room['seats'][5:] if s]
+            _need(camp1 and camp2, 'empty_team',
                   'Mỗi phe cần ít nhất một người hoặc bot để bắt đầu.')
+            _need(len(camp1) <= limit and len(camp2) <= limit, 'team_size_conflict',
+                  f'Mỗi phe chỉ được tối đa {limit} xe cho chế độ {limit}v{limit}.')
+            mode_key = room['config'].get('mode_key') or bot_setup.mode_for_map_id(room['config']['map_id'])
+            _need(mode_key is not None and room['config']['map_id'] in bot_setup.BOT_MAPS,
+                  'invalid_map', 'Bản đồ hiện tại không hợp lệ để bắt đầu trận.')
+            try:
+                bot_setup.validate_map_compatibility(
+                    mode_key,
+                    bot_ai_allies=room['config']['bot_ai_camps'].get('1'),
+                    bot_ai_enemies=room['config']['bot_ai_camps'].get('2'),
+                    team_size=limit,
+                    multiplayer=True,
+                    map_id=room['config']['map_id'],
+                )
+            except ValueError as exc:
+                raise RoomError('invalid_map', str(exc))
             _need(all(s['connected'] and s['ready'] for s in humans), 'players_not_ready',
                   'Hãy chờ tất cả người chơi sẵn sàng.')
             _need(type(seconds) in (int, float) and 1 <= seconds <= 60, 'invalid_deadline', 'Thời gian chọn xe không hợp lệ.')
@@ -873,9 +977,11 @@ class RoomHub:
                 common.update(seat['public'], kind=seat['kind'], ready=seat['ready'], connected=seat['connected'])
             seats.append(common)
         config = room['config']
+        mode_key = config.get('mode_key') or bot_setup.mode_for_map_id(config['map_id']) or ''
         return dict(room_id=room['room_id'], code=room['code'], owner_id=room['owner_id'],
                     revision=room['revision'], phase=room['phase'], ranked=room['ranked'],
-                    map_id=config['map_id'], mode=config['mode'], name=config['name'],
+                    map_id=config['map_id'], mode=config['mode'], mode_key=mode_key,
+                    team_size=self._team_size(room), name=config['name'],
                     room_type=config['room_type'], bot_ai_camps=deepcopy(config['bot_ai_camps']),
                     seats=seats, human_count=sum(s['kind'] == 'human' for s in seats),
                     bot_count=sum(s['kind'] == 'bot' for s in seats))
@@ -1010,7 +1116,7 @@ class RoomHub:
                     self.create(profile_id, generation, config, bots or ())
                 elif action == 'join':
                     self.join(profile_id, generation, request['code'], request.get('camp'))
-                elif action in ('leave', 'ready', 'team', 'kick', 'remove_bot', 'add_bot', 'bot_policy'):
+                elif action in ('leave', 'ready', 'team', 'kick', 'remove_bot', 'add_bot', 'bot_policy', 'set_map'):
                     self._room_action(profile_id, request, bot=bot)
                 elif action == 'invite':
                     self._invite(profile_id, request)

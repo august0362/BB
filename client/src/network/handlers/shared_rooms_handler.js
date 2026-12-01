@@ -1,5 +1,6 @@
 import {M81332Connection} from './economy_handler.js';
 import {ROOMS_REQUEST,encodeRoomsRequest,createRoomsState,applyRoomsReply,roomSeat,isManagedWaitingRoom} from '../codecs/rooms_protocol.js';
+import {validateMapSelection} from '../../gameplay/game_modes.js';
 
 const allPhases=['lobby','room','selecting','loading','scene'];
 const actionsPhases=action=>['status','subscribe','list'].includes(action)?allPhases
@@ -98,6 +99,25 @@ export class M81337Connection extends M81332Connection{
     return this.roomCommand('add_bot',{camp,level:Number(setup?.enemies?.[0]||setup?.allies?.[0]||5),revision:room.revision});
   }
   setRoomBotAI(camp,bot_ai){const room=this.currentManagedRoom();return this.roomCommand('bot_policy',{camp,bot_ai,revision:room.revision});}
+  setRoomMap(mode,team_size){
+    const room=this.currentManagedRoom();
+    if(room.owner_id!==this.state.accountId)throw new Error('Chỉ chủ phòng được đổi bản đồ.');
+    if(room.ranked)throw new Error('Không thể đổi bản đồ trong phòng đấu rank.');
+    const targetSize=team_size==null?(room.team_size??5):Number(team_size);
+    const check=validateMapSelection({
+      mode,
+      teamSize:targetSize,
+      botAIAllies:room.bot_ai_camps?.['1']||'legacy',
+      botAIEnemies:room.bot_ai_camps?.['2']||'legacy',
+      multiplayer:true,
+    });
+    if(!check.ok)throw new Error(check.reason);
+    const camp1Humans=room.seats.filter(row=>row.camp===1&&row.kind==='human').length;
+    const camp2Humans=room.seats.filter(row=>row.camp===2&&row.kind==='human').length;
+    if(camp1Humans>targetSize||camp2Humans>targetSize)
+      throw new Error(`Không thể chuyển sang ${targetSize}v${targetSize} vì có phe đang có nhiều hơn ${targetSize} người chơi.`);
+    return this.roomCommand('set_map',{mode,team_size:targetSize,revision:room.revision});
+  }
   inviteRoomPlayer(account_id,camp){this.currentManagedRoom();return this.roomCommand('invite',{account_id,camp});}
   acceptRoomInvitation(invite_id){this.requireNoRankQueue();return this.roomCommand('accept',{invite_id});}
   declineRoomInvitation(invite_id){return this.roomCommand('decline',{invite_id});}

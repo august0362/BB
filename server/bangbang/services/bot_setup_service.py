@@ -38,12 +38,262 @@ AI_TANKS = {10000019:'Gundam',10000001:'Iron Man',10000056:'Quan Vũ',
 AI_EXTERNALS = {10000063:453,10000002:833,10000103:825,10000096:782,10000107:866,10000105:872,10000098:869,10000111:887,10000082:642,10000090:723,10000060:10507,10000109:882,10000084:662}
 PK_MAPS=(1,4,17,18,19,20,21,34,35,36)
 BOT_MAPS=(70,30,40,7,9,10,12,14,37,50,169,170,*PK_MAPS)
-MODE_MAPS={'escort_bomb':70,'death_city':40,'death_mine':30,'base_polar':169,'base_ruins':14,'base_mineral':12,'base_town':50,'pk_mine':36,'pk_fortress':35,'pk_polar':34,'pk_lightning':21,'pk_fastfood':17,'pk_snow':4,'pk_maya':1,'occupy_quicksand':170,'occupy_military':37,'occupy_freight':10,'occupy_tomb':9,'occupy_desert':7,'pk_robo':19,'pk_cow':20,'pk_totem':18,'test':101}
-MODE_MAPS['test_desert']=7
+TEAM_SIZES=(1,3,5)
+MAP_CATEGORIES=('pk','occupy','base','escort','death')
+
+MAP_REGISTRY={
+    'pk_robo':dict(mode='pk_robo',map_id=19,category='pk',group='PK',name='Robo – Star Wars',wire_mode=3,
+        room_name='PK Robo - 25 điểm / 4 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=240,
+        objective='Tiêu diệt đối thủ, kiếm điểm',playable=True),
+    'pk_maya':dict(mode='pk_maya',map_id=1,category='pk',group='PK',name='Lời Tiên Tri Maya',wire_mode=3,
+        room_name='PK Lời Tiên Tri Maya - 25 điểm / 4 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=240,
+        objective='Diệt đối thủ, hoàn thành nhiệm vụ Tù Trưởng',playable=True),
+    'pk_snow':dict(mode='pk_snow',map_id=4,category='pk',group='PK',name='Băng Thiên Tuyết Địa',wire_mode=3,
+        room_name='PK Băng Thiên Tuyết Địa - 25 điểm / 4 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=240,
+        objective='Tiêu diệt đối thủ, kiếm điểm',playable=True),
+    'pk_fastfood':dict(mode='pk_fastfood',map_id=17,category='pk',group='PK',name='Quán Ăn Vui Vẻ',wire_mode=3,
+        room_name='PK Quán Ăn Vui Vẻ - 25 điểm / 4 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=240,
+        objective='Diệt đối thủ, tận dụng trụ hồi phục',playable=True),
+    'pk_totem':dict(mode='pk_totem',map_id=18,category='pk',group='PK',name='Vật Tổ',wire_mode=3,
+        room_name='PK Vật Tổ - 25 điểm / 3 phút 30 giây',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=210,
+        objective='Diệt đối thủ, tranh đoạt Vật Tổ',playable=True),
+    'pk_cow':dict(mode='pk_cow',map_id=20,category='pk',group='PK',name='Dắt Bò',wire_mode=3,
+        room_name='PK Dắt bò - 25 điểm / 4 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=240,
+        objective='Dẫn bò đối phương về chuồng đội mình',playable=True),
+    'pk_lightning':dict(mode='pk_lightning',map_id=21,category='pk',group='PK',name='Điện Chớp Sấm Rền',wire_mode=3,
+        room_name='PK Điện Chớp Sấm Rền - 25 điểm / 4 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=240,
+        objective='Diệt đối thủ, kiểm soát trụ năng lượng',playable=True),
+    'pk_polar':dict(mode='pk_polar',map_id=34,category='pk',group='PK',name='Tiền Đồn Cực Địa',wire_mode=3,
+        room_name='PK Tiền Đồn Cực Địa - 25 điểm / 3 phút 30 giây',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=210,
+        objective='Tiêu diệt đối thủ, kiếm điểm',playable=True),
+    'pk_fortress':dict(mode='pk_fortress',map_id=35,category='pk',group='PK',name='Pháo Đài Không Gian',wire_mode=3,
+        room_name='PK Pháo Đài Không Gian - 25 điểm / 4 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=240,
+        objective='Diệt đối thủ, tận dụng cổng dịch chuyển',playable=True),
+    'pk_mine':dict(mode='pk_mine',map_id=36,category='pk',group='PK',name='Khu Mỏ Phóng Xạ',wire_mode=3,
+        room_name='PK Khu Mỏ Phóng Xạ - 25 điểm / 4 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=240,
+        objective='Hộ tống xe mỏ về căn cứ',playable=True),
+    'occupy_desert':dict(mode='occupy_desert',map_id=7,category='occupy',group='Chiếm cứ điểm',name='Việt Dã',wire_mode=2,
+        room_name='Chiếm cờ Việt Dã - 1.000 điểm / 10 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=600,
+        objective='Giữ cứ điểm · 1.000 điểm · 10 phút',playable=True),
+    'occupy_tomb':dict(mode='occupy_tomb',map_id=9,category='occupy',group='Chiếm cứ điểm',name='Cổ Mộ',wire_mode=2,
+        room_name='Chiếm cờ Cổ Mộ - 1.000 điểm / 10 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=600,
+        objective='Giữ cứ điểm · 1.000 điểm · 10 phút',playable=True),
+    'occupy_freight':dict(mode='occupy_freight',map_id=10,category='occupy',group='Chiếm cứ điểm',name='Trung Tâm Vận Chuyển',wire_mode=2,
+        room_name='Chiếm cờ Trung Tâm Vận Chuyển - 1.000 điểm / 10 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=600,
+        objective='Giữ cứ điểm · 1.000 điểm · 10 phút',playable=True),
+    'occupy_military':dict(mode='occupy_military',map_id=37,category='occupy',group='Chiếm cứ điểm',name='Quân Khu Tử Thần',wire_mode=2,
+        room_name='Chiếm cờ Quân Khu Tử Thần - 1.000 điểm / 10 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=600,
+        objective='Giữ cứ điểm · 1.000 điểm · 10 phút',playable=True),
+    'occupy_quicksand':dict(mode='occupy_quicksand',map_id=170,category='occupy',group='Chiếm cứ điểm',name='Vùng Cát Lún',wire_mode=2,
+        room_name='Chiếm cờ Vùng Cát Lún - 1.000 điểm / 10 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=600,
+        objective='Giữ cứ điểm · 1.000 điểm · 10 phút',playable=True),
+    'base_mineral':dict(mode='base_mineral',map_id=12,category='base',group='Phá trụ',name='Tranh Đoạt Tinh Khoáng',wire_mode=1,
+        room_name='Phá nhà Tranh Đoạt Tinh Khoáng - 15 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=900,
+        objective='Phá hủy căn cứ đối phương · 15 phút',playable=True),
+    'base_ruins':dict(mode='base_ruins',map_id=14,category='base',group='Phá trụ',name='Di Tích Maya',wire_mode=1,
+        room_name='Phá nhà Di Tích Maya - 15 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=900,
+        objective='Phá hủy căn cứ đối phương · 15 phút',playable=True),
+    'base_town':dict(mode='base_town',map_id=50,category='base',group='Phá trụ',name='Thị Trấn Ánh Dương',wire_mode=1,
+        room_name='Phá nhà Thị Trấn Ánh Dương - 15 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=900,
+        objective='Phá hủy căn cứ đối phương · 15 phút',playable=True),
+    'base_polar':dict(mode='base_polar',map_id=169,category='base',group='Phá trụ',name='Địa Cực Dota',wire_mode=1,
+        room_name='Phá nhà Địa Cực Dota - 15 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=900,
+        objective='Phá hủy căn cứ đối phương · 15 phút',playable=True),
+    'escort_bomb':dict(mode='escort_bomb',map_id=70,category='escort',group='Hộ tống',name='Hộ Tống Xe Bom',wire_mode=1,
+        room_name='Hộ tống xe bom - về đích / 15 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=900,
+        objective='Hộ tống xe bom về đích · 15 phút',playable=True),
+    'death_mine':dict(mode='death_mine',map_id=30,category='death',group='Sinh Tử',name='Mỏ Khoáng Sụp Đổ',wire_mode=4,
+        room_name='Sinh Tử Mỏ Khoáng Sụp Đổ - thắng 2 vòng',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=150,
+        objective='Một mạng mỗi vòng · Thắng 2 vòng',playable=True),
+    'death_city':dict(mode='death_city',map_id=40,category='death',group='Sinh Tử',name='Thành Tận Thế',wire_mode=4,
+        room_name='Sinh Tử Thành Tận Thế - thắng 2 vòng',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=150,
+        objective='Một mạng mỗi vòng · Thắng 2 vòng',playable=True),
+    'test_desert':dict(mode='test_desert',map_id=7,category='practice',group='Luyện tập',name='Việt Dã luyện tập',wire_mode=2,
+        room_name='Phòng test tank - Việt Dã',team_sizes=(1,),min_per_side=1,max_per_side=5,
+        supports_multiplayer=False,supports_bot_ai=('legacy',),duration_sec=0,
+        objective='Luyện chiêu · 5 tank Lv6 · Hồi sinh sau 5 giây · Không giới hạn giờ',playable=True),
+}
+MULTIPLAYER_MODES=tuple(k for k,v in MAP_REGISTRY.items() if v['supports_multiplayer'])
+RANDOM_POOLS={
+    'random':MULTIPLAYER_MODES,
+    'random_pk':tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='pk'),
+    'random_occupy':tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='occupy'),
+    'random_base':tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='base'),
+    'random_escort':tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='escort'),
+    'random_death':tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='death'),
+}
+MODE_MAPS={'escort_bomb':70,'death_city':40,'death_mine':30,'base_polar':169,'base_ruins':14,'base_mineral':12,'base_town':50,'pk_mine':36,'pk_fortress':35,'pk_polar':34,'pk_lightning':21,'pk_fastfood':17,'pk_snow':4,'pk_maya':1,'occupy_quicksand':170,'occupy_military':37,'occupy_freight':10,'occupy_tomb':9,'occupy_desert':7,'pk_robo':19,'pk_cow':20,'pk_totem':18,'test':101,'test_desert':7}
+for _rand_key in RANDOM_POOLS:
+    MODE_MAPS[_rand_key]=0
 # Clear ground on the east side of map 7, 180px minimum spacing. These are
 # room-specific positions; the original map spawns/terrain stay unchanged.
 TEST_DESERT_TANKS=(10000019,10000003,10000034,10000042,10000044)
 TEST_DESERT_POSITIONS=((1380,636),(1560,636),(1380,816),(1560,816),(1470,996))
+
+
+def is_random_mode(mode):
+    return isinstance(mode,str) and mode in RANDOM_POOLS
+
+
+def is_multiplayer_mode(mode):
+    return isinstance(mode,str) and (mode in RANDOM_POOLS or (mode in MAP_REGISTRY and MAP_REGISTRY[mode]['supports_multiplayer']))
+
+
+def mode_for_map_id(map_id, *, tank_test=False):
+    if tank_test and int(map_id)==7:
+        return 'test_desert'
+    for key in MULTIPLAYER_MODES:
+        if MAP_REGISTRY[key]['map_id']==int(map_id):
+            return key
+    return None
+
+
+def resolve_mode(mode, *, rng=None, multiplayer=False, exclude_map_id=None, team_size=None):
+    """Resolve a concrete or random mode to (mode_key, entry), rejecting invalid/unplayable maps."""
+    if not isinstance(mode,str):
+        raise ValueError('Chế độ hoặc bản đồ không hợp lệ.')
+    if mode in RANDOM_POOLS:
+        pool=[k for k in RANDOM_POOLS[mode]
+              if MAP_REGISTRY[k]['playable']
+              and (not multiplayer or MAP_REGISTRY[k]['supports_multiplayer'])
+              and (team_size is None or team_size in MAP_REGISTRY[k]['team_sizes'])]
+        if not pool:
+            raise ValueError('Không có bản đồ hợp lệ nào khớp với chế độ ngẫu nhiên đã chọn.')
+        if exclude_map_id is not None and len(pool)>1:
+            filtered=[k for k in pool if MAP_REGISTRY[k]['map_id']!=exclude_map_id]
+            if filtered:
+                pool=filtered
+        chosen=(rng or random.SystemRandom()).choice(pool)
+        return chosen,MAP_REGISTRY[chosen]
+    entry=MAP_REGISTRY.get(mode)
+    if not entry or not entry['playable']:
+        raise ValueError('Bản đồ chưa được hỗ trợ hoặc thiếu tài nguyên.')
+    if multiplayer and not entry['supports_multiplayer']:
+        raise ValueError('Bản đồ này không hỗ trợ phòng nhiều người chơi.')
+    if team_size is not None and team_size not in entry['team_sizes']:
+        raise ValueError(f'Bản đồ {entry["name"]} không hỗ trợ đội hình {team_size}v{team_size}.')
+    return mode,entry
+
+
+def validate_map_compatibility(mode, *, allies=None, enemies=None, bot_ai='legacy',
+                               bot_ai_allies=None, bot_ai_enemies=None,
+                               team_size=None, multiplayer=False, map_id=None):
+    """Authoritative compatibility validation across map, mode, team size, tank counts, and bot AI."""
+    if team_size is not None:
+        if type(team_size) is not int or team_size not in TEAM_SIZES:
+            raise ValueError('Quy mô đội hình phải là 1v1, 3v3 hoặc 5v5.')
+    if mode=='test' and not multiplayer:
+        return dict(mode='test',map_id=101,team_size=team_size)
+    if mode in RANDOM_POOLS:
+        pool=[MAP_REGISTRY[k] for k in RANDOM_POOLS[mode]
+              if MAP_REGISTRY[k]['playable']
+              and (not multiplayer or MAP_REGISTRY[k]['supports_multiplayer'])
+              and (team_size is None or team_size in MAP_REGISTRY[k]['team_sizes'])]
+        if not pool:
+            raise ValueError('Không có bản đồ khả dụng cho lựa chọn ngẫu nhiên này.')
+        allowed_ai=set(pool[0]['supports_bot_ai'])
+        for item in pool[1:]:
+            allowed_ai&=set(item['supports_bot_ai'])
+        if map_id is not None and map_id!=0 and map_id not in {item['map_id'] for item in pool}:
+            raise ValueError('Mã bản đồ không khớp nhóm bản đồ ngẫu nhiên đã chọn.')
+        max_side=min(item['max_per_side'] for item in pool)
+    else:
+        _,entry=resolve_mode(mode,multiplayer=multiplayer,team_size=team_size)
+        if map_id is not None and map_id!=entry['map_id']:
+            raise ValueError('Mã bản đồ không khớp chế độ đã chọn.')
+        allowed_ai=set(entry['supports_bot_ai'])
+        max_side=entry['max_per_side']
+    for policy in (bot_ai,bot_ai_allies,bot_ai_enemies):
+        if policy is not None and policy not in allowed_ai:
+            raise ValueError('Loại bot AI không tương thích với bản đồ đã chọn.')
+    cap=team_size if team_size is not None else max_side
+    if allies is not None:
+        if len(allies)>max(0,cap-1):
+            raise ValueError(f'Số bot cùng đội vượt quá giới hạn đội hình {cap}v{cap}.')
+    if enemies is not None:
+        if len(enemies)>cap:
+            raise ValueError(f'Số bot đối thủ vượt quá giới hạn đội hình {cap}v{cap}.')
+    return dict(mode=mode,team_size=team_size,max_per_side=cap)
+
+
+def room_map_config(mode, *, rng=None, multiplayer=False, exclude_map_id=None, team_size=None):
+    """Build authoritative room map fields for a concrete or random mode."""
+    if team_size is not None and (type(team_size) is not int or team_size not in TEAM_SIZES):
+        raise ValueError('Quy mô đội hình phải là 1v1, 3v3 hoặc 5v5.')
+    resolved_mode,entry=resolve_mode(mode,rng=rng,multiplayer=multiplayer,
+                                     exclude_map_id=exclude_map_id,team_size=team_size)
+    size=team_size if team_size is not None else 5
+    return dict(map_id=entry['map_id'],mode=entry['wire_mode'],mode_key=resolved_mode,
+                room_type=2,name=entry['room_name'],tank_test=(resolved_mode=='test_desert'),
+                team_size=size,max_num=size*2,min_num=2)
+
+
+def classify_all_maps(db=None):
+    """Read-only audit classifying every client_MapTemplate_table entry."""
+    if db is None:
+        with connection() as opened:
+            return classify_all_maps(opened)
+    from bangbang.gameplay.modes.pve.pve_catalog import MAPS as PVE_MAPS, HARD_TO_NORMAL
+    rows=db.execute('SELECT nMapId,szMapName,szGameMode,iMapType,nModeType FROM client_MapTemplate_table ORDER BY CAST(nMapId AS INTEGER)').fetchall()
+    geom_ids={int(r[0].split('_')[-1]) for r in db.execute("SELECT name FROM settings WHERE name LIKE 'battle_map_%'") if r[0].split('_')[-1].isdigit()}
+    pvp_set=set(BOT_MAPS)
+    pve_set=set(PVE_MAPS)
+    hard_set=set(HARD_TO_NORMAL)
+    playable=[];missing_assets=[];incomplete_rules=[]
+    counts=dict(total_db=len(rows),regular_pvp=0,pve_normal=0,pve_hard=0,world_boss=0,tank_test=0,unsupported=0)
+    for row in rows:
+        mid=int(row[0])
+        info=dict(map_id=mid,raw_name=row[1] or '',raw_mode=row[2] or '',map_type=row[3],mode_type=row[4])
+        if mid in pvp_set and mid in geom_ids:
+            counts['regular_pvp']+=1
+            info['bucket']='regular_pvp'
+            playable.append(info)
+        elif mid in pve_set and mid in geom_ids:
+            counts['pve_normal']+=1
+            info['bucket']='pve_normal'
+            playable.append(info)
+        elif mid in hard_set and HARD_TO_NORMAL[mid] in geom_ids:
+            counts['pve_hard']+=1
+            info['bucket']='pve_hard'
+            playable.append(info)
+        elif mid==40002:
+            counts['world_boss']+=1
+            info['bucket']='world_boss'
+            playable.append(info)
+        elif mid==101:
+            counts['tank_test']+=1
+            info['bucket']='tank_test'
+            info['reason']='missing_html5_battle_catalog'
+            missing_assets.append(info)
+        else:
+            counts['unsupported']+=1
+            info['bucket']='unsupported'
+            info['reason']='incomplete_server_rules_and_assets'
+            incomplete_rules.append(info)
+    return dict(counts=counts,playable=playable,missing_assets=missing_assets,
+                incomplete_rules=incomplete_rules,practice_aliases=['test_desert'])
 
 
 def default_setup():
@@ -52,7 +302,7 @@ def default_setup():
 
 def validate_setup(value):
     if not isinstance(value,dict) or value.get('mode') not in MODE_MAPS:
-        raise ValueError('Chọn Chiếm cờ Việt Dã/Cổ Mộ/Trung Tâm Vận Chuyển/Quân Khu Tử Thần/Vùng Cát Lún, PK Băng Thiên Tuyết Địa, PK Maya, PK Robo, PK Dắt bò, PK Vật Tổ hoặc phòng thử tank.')
+        raise ValueError('Chọn bản đồ hợp lệ (PK, Chiếm cứ điểm, Phá trụ, Hộ tống, Sinh Tử, Ngẫu nhiên hoặc Luyện tập).')
     out = {'mode':value['mode']}
     for key,minimum,maximum in (('allies',0,4),('enemies',0,5)):
         levels = value.get(key)
@@ -60,6 +310,11 @@ def validate_setup(value):
                 or any(type(level) is not int or not 1<=level<=6 for level in levels)):
             raise ValueError('Mỗi bot cần cấp tank từ 1 đến 6; tối đa 5 xe mỗi phe.')
         out[key] = list(levels)
+    team_size=value.get('team_size')
+    if team_size is not None:
+        if type(team_size) is not int or team_size not in TEAM_SIZES:
+            raise ValueError('Quy mô đội hình phải là 1v1, 3v3 hoặc 5v5.')
+        out['team_size']=team_size
     hint=value.get('quanvu_execute_hint',False)
     if type(hint) is not bool:
         raise ValueError('Gợi ý trảm Quan Vũ cần chọn bật hoặc tắt.')
@@ -73,7 +328,19 @@ def validate_setup(value):
         if type(value_flag) is not bool:raise ValueError('Trang bị bot cần chọn bật hoặc tắt.')
         out[flag]=value_flag
     if out['mode']=='test_desert':
-        out.update(allies=[],enemies=[6]*5)
+        out.update(allies=[],enemies=[6]*5,bot_ai='legacy',bot_ai_allies='legacy',bot_ai_enemies='legacy')
+        out.pop('team_size',None)
+    elif out['mode']!='test':
+        validate_map_compatibility(
+            out['mode'],
+            allies=out['allies'],
+            enemies=out['enemies'],
+            bot_ai=out['bot_ai'],
+            bot_ai_allies=out['bot_ai_allies'],
+            bot_ai_enemies=out['bot_ai_enemies'],
+            team_size=out.get('team_size'),
+            multiplayer=False,
+        )
     return out
 
 
@@ -158,7 +425,22 @@ def configure_room(state, db, *, setup=None, rng=None):
     room=state['room']
     room['quanvu_execute_hint']=setup['quanvu_execute_hint']
     room.update({key:setup[key] for key in ('bot_guild','bot_crystals','bot_military')})
-    room['tank_test']=setup['mode']=='test_desert'
+    if setup['mode']=='test':
+        room['tank_test']=False
+        camp=int(room.get('camp',1))
+        room['bot_ai_camps']={str(camp):setup['bot_ai_allies'],str(3-camp):setup['bot_ai_enemies']}
+        if setup['bot_ai']=='elite_v1':
+            room['bot_ai']=setup['bot_ai']
+        else:
+            room.pop('bot_ai',None)
+        from bangbang.services.battle_entry import ensure_test_ally
+        room.update(map_id=101,mode=1,room_type=1)
+        state.pop('bots',None)
+        state['bot']['in_room']=True
+        ensure_test_ally(state)['in_room']=True
+        return
+    resolved_mode,entry=resolve_mode(setup['mode'],rng=rng,multiplayer=False,team_size=setup.get('team_size'))
+    room['tank_test']=resolved_mode=='test_desert'
     camp=int(room.get('camp',1))
     if not room['tank_test']:
         room['bot_ai_camps']={str(camp):setup['bot_ai_allies'],str(3-camp):setup['bot_ai_enemies']}
@@ -168,30 +450,11 @@ def configure_room(state, db, *, setup=None, rng=None):
         room['bot_ai']=setup['bot_ai']
     else:
         room.pop('bot_ai',None)
-    if MODE_MAPS[setup['mode']] in BOT_MAPS:
-        if room['tank_test']:
-            room.update(map_id=7,mode=2,room_type=2,name='Phòng test tank - Việt Dã')
-        elif MODE_MAPS[setup['mode']] in (7,9,10,37,170):
-            title={'occupy_desert':'Việt Dã','occupy_tomb':'Cổ Mộ','occupy_freight':'Trung Tâm Vận Chuyển','occupy_military':'Quân Khu Tử Thần','occupy_quicksand':'Vùng Cát Lún'}[setup['mode']]
-            room.update(map_id=MODE_MAPS[setup['mode']],mode=2,room_type=2,name=f'Chiếm cờ {title} - 1.000 điểm / 10 phút')
-        elif setup['mode']=='escort_bomb':
-            room.update(map_id=70,mode=1,room_type=2,name='Hộ tống xe bom - về đích / 15 phút')
-        elif setup['mode']=='death_city':
-            room.update(map_id=40,mode=4,room_type=2,name='Sinh Tử Thành Tận Thế - thắng 2 vòng')
-        elif setup['mode']=='death_mine':
-            room.update(map_id=30,mode=4,room_type=2,name='Sinh Tử Mỏ Khoáng Sụp Đổ - thắng 2 vòng')
-        elif setup['mode'] in ('base_town','base_mineral','base_ruins','base_polar'):
-            title={'base_town':'Thị Trấn Ánh Dương','base_mineral':'Tranh Đoạt Tinh Khoáng','base_ruins':'Di Tích Maya','base_polar':'Địa Cực Dota'}[setup['mode']]
-            room.update(map_id=MODE_MAPS[setup['mode']],mode=1,room_type=2,name=f'Phá nhà {title} - 15 phút')
-        else:
-            title={'pk_mine':'Khu Mỏ Phóng Xạ','pk_fortress':'Pháo Đài Không Gian','pk_polar':'Tiền Đồn Cực Địa','pk_lightning':'Điện Chớp Sấm Rền','pk_fastfood':'Quán Ăn Vui Vẻ','pk_snow':'Băng Thiên Tuyết Địa','pk_maya':'Lời Tiên Tri Maya','pk_robo':'Robo','pk_cow':'Dắt bò','pk_totem':'Vật Tổ'}[setup['mode']]
-            duration='3 phút 30 giây' if setup['mode'] in ('pk_totem','pk_polar') else '4 phút'
-            room.update(map_id=MODE_MAPS[setup['mode']],mode=3,room_type=2,name=f'PK {title} - 25 điểm / {duration}')
-        state['bots']=make_roster(setup,rng=rng,player_tank=state['tank_id'])
-        state['bot_cosmetics_prepared']=True
-    else:
-        from bangbang.services.battle_entry import ensure_test_ally
-        room.update(map_id=101,mode=1,room_type=1)
-        state.pop('bots',None)
-        state['bot']['in_room']=True
-        ensure_test_ally(state)['in_room']=True
+    team_size=setup.get('team_size')
+    if team_size is None:
+        team_size=5
+    room.update(map_id=entry['map_id'],mode=entry['wire_mode'],mode_key=resolved_mode,
+                room_type=2,name=entry['room_name'],team_size=team_size,max_num=team_size*2)
+    resolved_setup=dict(setup,mode=resolved_mode)
+    state['bots']=make_roster(resolved_setup,rng=rng,player_tank=state['tank_id'])
+    state['bot_cosmetics_prepared']=True

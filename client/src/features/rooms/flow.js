@@ -1,9 +1,11 @@
 import {buildRankedPanel} from '../profile/ranked.js';
-import {element,assetImage,textInput,setText} from '../../core/dom_helpers.js';
+import {element,actionButton,assetImage,textInput,setText} from '../../core/dom_helpers.js';
+import {resolveAssetUrl} from '../../core/runtime_paths.ts';
 import {createNativePanel} from '../lobby/native_panel.js';
-import {isBattleMap as isPKMap,isBattleMode as isPKMode,battleMapName as pkMapName} from '../../gameplay/game_modes.js';
+import {isBattleMap as isPKMap,isBattleMode as isPKMode,battleMapName as pkMapName,battleObjectiveText,getMapMeta} from '../../gameplay/game_modes.js';
 import {ROOM_SIDEBAR_PLAYER_LAYOUT as SIDEBAR,roomOrnamentRect,roomNamePresentation,styleRoomPlayerName} from './room_layout.js';
 import {sharedWaitingRoom,roomPerson,roomCanStart,botAIName,roomAction,createRoomsOnlineList,createRoomPolicies} from './rooms_ui.js';
+import {showRoomMapModal} from './map_picker.js';
 
 // RoomFrame.FREE / FreePvePlayerFrame and SummerHallFrame. All mutations
 // continue through the existing native client actions and acknowledgements.
@@ -203,11 +205,17 @@ export function showFindRoom(ui){
 }
 function createRoomCard(ui,person,slot,camp,selfCamp,seat=null){
   const managed=sharedWaitingRoom(ui.state),host=managed?.owner_id===ui.state.accountId,mutations=[];
-  const root=at(element('article',null,'m84-room-card'),NATIVE_ROOM_LAYOUT.columns[slot],NATIVE_ROOM_LAYOUT.rows[camp-1],158,159);
+  const teamLimit=managed?.team_size??5,lockedSlot=!!managed&&slot>=teamLimit;
+  const root=at(element('article',null,`m84-room-card${lockedSlot?' m91-room-card-locked':''}`),NATIVE_ROOM_LAYOUT.columns[slot],NATIVE_ROOM_LAYOUT.rows[camp-1],158,159);
   root.dataset.camp=String(camp);root.dataset.slot=String(slot);root.dataset.accountId=person?String(person.accountId):'';
   if(seat){root.dataset.serverSlot=String(seat.slot);root.dataset.kind=seat.kind;}
   root.append(art(ui,camp===selfCamp?'pvp5v5_playerbox_blueteam':'pvp5v5_playerbox_redteam'),art(ui,'pvp5v5_playerbox'));
   if(!person){
+    if(lockedSlot){
+      root.append(label(`Khóa (${teamLimit}v${teamLimit})`,12,70,134,20,'m91-room-slot-locked'));
+      root.setAttribute('aria-label',`Phe ${camp} · Vị trí khóa (${teamLimit}v${teamLimit})`);
+      return {root,mutations};
+    }
     const a=get(ui,'avatar_card_waitplayer_t');root.append(art(ui,'avatar_card_waitplayer_t',(158-a.width)/2,(159-a.height)/2));root.setAttribute('aria-label',`Phe ${camp} · Vị trí trống`);
     if(host){const add=button(ui,'button_2_s_blue','Thêm bot phe '+camp,roomAction(ui,managed.room_id,()=>ui.client.addRoomBot(camp)),35,120,{testId:`room-add-bot-${seat.slot}`});
       add.append(element('span','+ Thêm bot','m81337-card-caption'));root.append(add);mutations.push(add);}
@@ -264,7 +272,10 @@ export function buildNativeRoom(ui){
   ui.roomPolicies=createRoomPolicies(ui);ui.roomCount=label('',650,55,141,22,'m81337-room-count');
   ui.content.append(ui.roomPolicies.root,ui.roomCount);
   ui.roomCards=at(element('section',null,'m84-room-roster'),0,0,808,399);ui.roomCards.setAttribute('aria-label','Đội hình hai phe');ui.content.append(ui.roomCards);
-  ui.roomMap=at(assetImage(ui.assets.m3.maps[String(ui.state?.flow?.mapId)]?.preview,mapName(ui.state?.flow?.mapId)),509,433,168,100);ui.content.append(ui.roomMap,art(ui,'startgame_background_t',498,424));
+  ui.roomMap=at(assetImage(ui.assets.m3.maps[String(ui.state?.flow?.mapId)]?.preview,mapName(ui.state?.flow?.mapId)),509,433,168,100);
+  ui.roomMapInfo=element('div','','m91-room-map-info');ui.roomMapInfo.dataset.testid='room-map-info';
+  ui.roomChangeMapButton=actionButton('Đổi bản đồ',()=>showRoomMapModal(ui),{className:'m91-room-change-map',testId:'room-change-map',title:'Chủ phòng chọn bản đồ, chế độ và quy mô đội hình'});
+  ui.content.append(ui.roomMap,art(ui,'startgame_background_t',498,424),ui.roomMapInfo,ui.roomChangeMapButton);
   ui.readyButton=button(ui,'ready_button_t','Sẵn sàng',()=>ui.run(()=>{const self=ui.state.flow.roster.find(c=>c.accountId===ui.state.accountId);return ui.client.setReady(!self?.ready);}),688,440,{testId:'m8-ready'});
   ui.startButton=button(ui,'startgame_button_t','Vào game',()=>ui.run(()=>ui.client.startMatch()),688,440,{testId:'m8-start'});
   ui.ownerCancel=button(ui,'button_2_s_blue','Hủy sẵn sàng',()=>ui.run(()=>ui.client.setReady(false)),687,528,{testId:'m81-owner-cancel-ready'});
@@ -280,15 +291,31 @@ export function updateNativeRoom(ui){
   ui.roomPolicies?.update();setText(ui.roomCount,managed?`${managed.human_count} người · ${managed.bot_count} bot`:'');
   ui.roomSidebar?.update();ui.changeCamp.disabled=busy||!isPKMap(s.flow.mapId);
   const preview=ui.assets.m3.maps[String(s.flow.mapId)]?.preview;
-  if(preview&&ui.roomMap.getAttribute('src')!==preview.url)ui.roomMap.src=preview.url;
-  ui.roomMap.alt=mapName(s.flow.mapId);
+  const previewUrl=preview?.url?resolveAssetUrl(preview.url):'';
+  if(previewUrl&&ui.roomMap.getAttribute('src')!==previewUrl)ui.roomMap.src=previewUrl;
+  const meta=getMapMeta(managed?.mode_key||s.flow.mapId,s.play.room);
+  const teamSize=managed?.team_size??(Math.round((s.play.room?.maxPlayers||10)/2)||5);
+  const titleText=mapName(s.flow.mapId,s.play.room);
+  const objectiveText=battleObjectiveText(s.flow.mapId,s.play.room);
+  ui.roomMap.alt=titleText;
+  ui.roomMap.title=`${titleText}${meta?.group?` (${meta.group})`:''} · ${teamSize}v${teamSize} — ${objectiveText}`;
+  if(ui.roomMapInfo)setText(ui.roomMapInfo,`${meta?.group||'PK'} · ${teamSize}v${teamSize}`);
+  if(ui.roomChangeMapButton){
+    const canChangeMap=!!managed&&owner&&!managed.ranked;
+    ui.roomChangeMapButton.hidden=!canChangeMap;
+    ui.roomChangeMapButton.disabled=busy||!canChangeMap;
+    if(!canChangeMap&&ui.roomMapShade){
+      ui.roomMapShade.remove();ui.roomMapShade=null;
+      for(const child of ui.content.children)child.inert=false;
+    }
+  }
   for(const camp of [1,2])for(let slot=0;slot<5;slot++){
     const seat=managed?.seats.find(row=>row.slot===(camp-1)*5+slot);
     const person=managed?roomPerson(s,seat):roster.filter(c=>c.camp===camp)[slot],key=camp+':'+slot;
     // Readiness, latency and busy changes must not detach a running timeline.
     const appearance=JSON.stringify([person?.accountId,person?.name,person?.level,person?.tankId,person?.tankLevel,
       person?.externalId,person?.haloId,person?.decorateId,person?.vipLevel,selfCamp,s.flow.creatorAccountId,
-      managed?.room_id,managed?.owner_id,seat?.kind,managed?.bot_ai_camps[String(camp)]]);
+      managed?.room_id,managed?.owner_id,managed?.team_size,seat?.kind,managed?.bot_ai_camps[String(camp)]]);
     let card=ui.nativeRoomCards.get(key);
     if(!card||card.appearance!==appearance){
       const next=createRoomCard(ui,person,slot,camp,selfCamp,seat);next.appearance=appearance;

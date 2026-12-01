@@ -5,13 +5,14 @@ import {encodeFrame} from '../sixcube_stream.js';
 
 export const ROOMS_REQUEST=60006,ROOMS_REPLY=60007;
 export const ROOM_ACTIONS=Object.freeze(['status','subscribe','list','join','invite','accept','decline',
-  'team','kick','remove_bot','add_bot','bot_policy','ready','leave','rank_queue','rank_cancel']);
+  'team','kick','remove_bot','add_bot','bot_policy','set_map','ready','leave','rank_queue','rank_cancel']);
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const integer=(value,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(value)&&value>=0&&value<=max;
 const id=value=>integer(value,0xffffffff)&&value>0;
 const text=(value,max)=>typeof value==='string'&&[...value].length<=max;
 const requestId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(value);
 const camp=value=>value===1||value===2;
+const teamSize=value=>value===1||value===3||value===5;
 const ai=value=>value==='legacy'||value==='elite_v1';
 const boolean=value=>typeof value==='boolean'||value===0||value===1;
 const code=value=>typeof value==='string'&&/^[0-9]{6}$/.test(value);
@@ -28,7 +29,7 @@ export function encodeRoomsRequest(action,request_id,values={}){
     if(values.camp!==undefined){need(camp(values.camp));data.camp=values.camp;}
   }else if(['accept','decline'].includes(action)){
     need(text(values.invite_id,128)&&values.invite_id.length>0);data.invite_id=values.invite_id;
-  }else if(['team','kick','remove_bot','add_bot','bot_policy'].includes(action)){
+  }else if(['team','kick','remove_bot','add_bot','bot_policy','set_map'].includes(action)){
     need(integer(values.revision));data.revision=values.revision;
     if(['team','add_bot','bot_policy'].includes(action)){need(camp(values.camp));data.camp=values.camp;}
     if(action==='team'&&values.account_id!==undefined){need(id(values.account_id));data.account_id=values.account_id;}
@@ -38,6 +39,10 @@ export function encodeRoomsRequest(action,request_id,values={}){
     }
     if(action==='add_bot'){need(integer(values.level,6)&&values.level>=1);data.level=values.level;}
     if(action==='bot_policy'){need(ai(values.bot_ai));data.bot_ai=values.bot_ai;}
+    if(action==='set_map'){
+      need(requestId(values.mode),'Chế độ bản đồ không hợp lệ.');data.mode=values.mode;
+      if(values.team_size!==undefined){need(teamSize(values.team_size),'Quy mô đội hình phải là 1v1, 3v3 hoặc 5v5.');data.team_size=values.team_size;}
+    }
   }else if(action==='ready'){need(typeof values.ready==='boolean');data.ready=values.ready;}
   return encodeFrame(ROOMS_REQUEST,new Writer().string(JSON.stringify(data)).finish());
 }
@@ -57,6 +62,8 @@ function validRoom(room){
       ||!id(room.owner_id)||!integer(room.revision)||!['waiting','selecting','battle'].includes(room.phase)
       ||typeof room.ranked!=='boolean'||!integer(room.map_id,0xffffffff)||!integer(room.room_type,255)
       ||!(integer(room.mode,0xffffffff)||text(room.mode,64))||!text(room.name,128)
+      ||(room.mode_key!==undefined&&!text(room.mode_key,64))
+      ||(room.team_size!==undefined&&!teamSize(room.team_size))
       ||!object(room.bot_ai_camps)||!ai(room.bot_ai_camps['1'])||!ai(room.bot_ai_camps['2'])
       ||!Array.isArray(room.seats)||room.seats.length!==10||!room.seats.every(validSeat)
       ||new Set(room.seats.map(row=>row.slot)).size!==10
