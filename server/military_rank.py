@@ -1,5 +1,5 @@
 """Native military stars derived from permanent garage tanks; frozen per battle."""
-from battle_participants import human, private
+from bangbang.engine.viewers import human, private
 import json
 import struct
 import time
@@ -7,7 +7,7 @@ from collections import defaultdict
 from functools import lru_cache
 
 from bangbang.persistence import storage
-from combat_math import D
+from bangbang.engine.combat_math import D
 
 FLAT = {1: ('iAttack', 'iEgAtk'), 3: ('iCentesis', 'iEgCtsis'),
         6: ('iArmor',), 7: ('iEgArmor',), 12: ('iHp',)}

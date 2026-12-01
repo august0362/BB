@@ -10,10 +10,10 @@ import struct
 from dataclasses import asdict, replace
 from decimal import Decimal
 
-from combat_math import Shield, quantize
-from pve_catalog import MAPS as PVE_MAPS
+from bangbang.engine.combat_math import Shield, quantize
+from bangbang.gameplay.modes.pve.pve_catalog import MAPS as PVE_MAPS
 from combat_protocol import scene, move_event
-from battle_participants import human, private
+from bangbang.engine.viewers import human, private
 from bangbang.native.accel import encode_checkpoint_graph
 
 VERSION = 1
@@ -146,7 +146,7 @@ def dump_arena(arena, now=None):
 
 
 def restore_arena(state, text, clock=None):
-    from battle_runtime import BattleArena
+    from bangbang.engine.battle_runtime import BattleArena
     data = decode(text)
     if data['version']!=VERSION:
         raise ValueError('Unsupported battle checkpoint version; checkpoint kept unchanged')
@@ -183,54 +183,54 @@ def restore_arena(state, text, clock=None):
     arena.bot_attacks=data.get('bot_attacks',bool(arena.bot_brains))
     for ident,fields in data['actors'].items():
         if ident not in arena.actors and fields['info'].get('world_boss_npc'):
-            from world_boss_mode import WorldBossNpc
+            from bangbang.gameplay.modes.world_boss.mode import WorldBossNpc
             arena.actors[ident]=WorldBossNpc(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('pve_npc'):
-            from pve_npc import PveNpc
+            from bangbang.gameplay.modes.pve.pve_npc import PveNpc
             arena.actors[ident]=PveNpc(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('base_robot'):
-            from base_mode import BaseRobot
+            from bangbang.gameplay.modes.pvp.base_mode import BaseRobot
             arena.actors[ident]=BaseRobot(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==20003:
-            from kakashi_actions import KakashiWood
+            from bangbang.gameplay.tanks.kakashi import KakashiWood
             arena.actors[ident]=KakashiWood(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==329303:
-            from noel_actions import NoelBox
+            from bangbang.gameplay.tanks.noel import NoelBox
             arena.actors[ident]=NoelBox(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==389401:
-            from timegoddess_actions import TimeGuardian
+            from bangbang.gameplay.tanks.timegoddess import TimeGuardian
             arena.actors[ident] = TimeGuardian(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==20017:
-            from hulu_actions import HuluTurret
+            from bangbang.gameplay.tanks.hulu import HuluTurret
             # Construction initializes HP metadata; never mutate saved fields.
             arena.actors[ident] = HuluTurret(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==451401:
-            from joker_actions import JokerClone
+            from bangbang.gameplay.tanks.joker import JokerClone
             arena.actors[ident] = JokerClone(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==20006:
-            from minion_actions import MinionTurret
+            from bangbang.gameplay.tanks.minion import MinionTurret
             arena.actors[ident] = MinionTurret(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==368402:
-            from sasuke_actions import SasukeShadow
+            from bangbang.gameplay.tanks.sasuke import SasukeShadow
             arena.actors[ident] = SasukeShadow(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==20001:
-            from pumpkin_actions import PumpkinGhost
+            from bangbang.gameplay.tanks.pumpkin import PumpkinGhost
             arena.actors[ident] = PumpkinGhost(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==370402:
-            from kurumi_actions import KurumiClone
+            from bangbang.gameplay.tanks.kurumi import KurumiClone
             arena.actors[ident] = KurumiClone(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==357201:
-            from strange_actions import StrangeShadow
+            from bangbang.gameplay.tanks.strange import StrangeShadow
             arena.actors[ident] = StrangeShadow(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         if ident not in arena.actors and fields['info'].get('npc_template')==373201:
-            from simayi_actions import SimaOrb
+            from bangbang.gameplay.tanks.simayi import SimaOrb
             arena.actors[ident] = SimaOrb(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
         vars(arena.actors[ident]).update(fields)
         # Older checkpoints stored guns as inert MapObjects; preserve their
         # HP/death state while enabling the newly approved shooting behavior.
         actor=arena.actors[ident]
         if getattr(actor,'ordinary_obstacle',False):actor.camp=0
-        from battle_levels import refresh_stats
+        from bangbang.gameplay.modifiers.battle_levels import refresh_stats
         refresh_stats(actor)
         # Repair only the sub-quantum overflow produced by older full heals.
         # Do not heal injured actors or silently normalize unrelated HP errors.
@@ -254,7 +254,7 @@ def restore_arena(state, text, clock=None):
         if (owner==0 and name not in ('_bot_attack','_pk_tick','_map_tick')) or (owner!=0 and name not in ('_event','on_spawn')):
             raise ValueError('Unknown checkpoint callback')
         if isinstance(owner,tuple):
-            from borrowed_e import executor
+            from bangbang.gameplay.tanks.borrowing.borrowed_e import executor
             target=executor(arena.actors[owner[0]],owner[1])
         else:
             target = arena if owner==0 else arena.actors[owner]
@@ -276,7 +276,7 @@ def restore_arena(state, text, clock=None):
             if actor.info.get('npc_template')==373201 and not actor.alive and actor.id not in cleanup_owners:
                 actor._queue(now+2000,'respawn',actor.generation)
     if arena.pk:
-        from map_objects import rebuild_geometry
+        from bangbang.gameplay.maps.map_objects import rebuild_geometry
         rebuild_geometry(arena)
         if not arena.pk['finished'] and arena.pk.get('round_phase')!='result' and not any(cb.__name__=='_map_tick' for _,_,cb,_ in arena.pending):
             arena.queue(now+50,arena._map_tick)
@@ -295,13 +295,13 @@ def resume_packets(arena, viewer=None):
     if arena.pk and arena.pk['finished']:
         if arena.geometry.id==40002:
             return [(1707,struct.pack('<IIIII',0,arena.scene_id,arena.player.info['acct_id'],1,0))]
-        from pk_rules import settlement
+        from bangbang.gameplay.modes.pvp.pk_rules import settlement
         if arena.geometry.id in PVE_MAPS:
             from pve_progress import reward_packet
             return [reward_packet(arena.pk['winner']==1,arena.state),settlement(arena)]
         return [settlement(arena)]
     if arena.pk:
-        from map_objects import item_packet
+        from bangbang.gameplay.maps.map_objects import item_packet
         packets.extend(item_packet(arena,item) for item in arena.pk.get('drops',{}).values())
     if arena.geometry.id in (30,40) and arena.pk.get('round_phase')=='result':
         remaining=max(0,arena.pk['round_reset_at']-now)
@@ -326,9 +326,9 @@ def resume_packets(arena, viewer=None):
             # Re-send a balanced offline boss's locked warning after its NPC
             # snapshot. This is presentation only: never restart its damage,
             # cooldown, queue or remaining charge on reconnect.
-            from pve_bosses import resume
+            from bangbang.gameplay.modes.pve.pve_bosses import resume
             packets.extend(resume(actor, now))
-            from pve_dooku import resume as dooku_resume
+            from bangbang.gameplay.modes.pve.pve_dooku import resume as dooku_resume
             packets.extend(dooku_resume(actor, now))
         if not actor.alive and not actor.info.get('npc_template') and (arena.geometry.id not in (30,40) or actor.id==player.id):
             due=getattr(actor,'respawn_at',0) or next((d for d,_,cb,args in arena.pending
@@ -464,11 +464,11 @@ def resume_packets(arena, viewer=None):
             dest = ready.get('dest',actor.enemy.position_at(now))
             packets.append(scene(skills=(actor._skill_event((ready.get('skill') or (actor.native_slot(ready['slot'])[0] if hasattr(actor,'native_slot') else slots[ready['slot']])),start,dest,
                 ready.get('target') or (actor.enemy.id if ready['slot']==2 and actor.info['tank_id']==10000003 else 0),ready=1),)))
-    from quanvu_hint import sync
+    from bangbang.gameplay.tanks.borrowing.quanvu_hint import sync
     if arena.geometry.id==40002:
-        from world_boss_mode import resume
+        from bangbang.gameplay.modes.world_boss.mode import resume
         packets+=resume(arena,now)
     if arena.geometry.id in (31202,31403):
-        from pve_local_late import resume as local_pve_resume
+        from bangbang.gameplay.modes.pve.pve_local_late import resume as local_pve_resume
         packets+=local_pve_resume(arena,now)
     return packets+sync(arena,now,reset=True,viewer=player)

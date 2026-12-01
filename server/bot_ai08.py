@@ -4,8 +4,8 @@ import math
 from bot_ai01 import ratio
 from bot_ai04 import mobility,mobility_goal_ok,near
 from bot_ai05 import incoming
-from combat_geometry import point_at,rect_contact,circle_contact
-from melee_common import aimed
+from bangbang.engine.collision import point_at,rect_contact,circle_contact
+from bangbang.gameplay.tanks._melee_common import aimed
 
 TANKS=frozenset((10000008,10000100,10000078,10000110,10000111))
 LAST_STAND={10000008:(2,1),10000100:(2,10),10000078:(2,10),10000110:(2,10),10000111:(2,10)}

@@ -30,7 +30,7 @@ class _TableRows(tuple):
 
 @lru_cache(maxsize=16)
 def _rows(filename: str, database: str) -> tuple[dict[str, str], ...]:
-    from world_boss_data import merge_rows
+    from bangbang.gameplay.modes.world_boss.data import merge_rows
     return _TableRows(merge_rows(filename, template_rows(filename)))
 
 

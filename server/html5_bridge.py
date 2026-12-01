@@ -455,7 +455,7 @@ class NativeGuard:
                     material=read('h')
                     if not 0<=material<135:raise ValueError('Helper material slot')
         elif mid in (304,558):
-            from pve_catalog import REQUEST_MAPS
+            from bangbang.gameplay.modes.pve.pve_catalog import REQUEST_MAPS
             if read('I') not in REQUEST_MAPS:raise ValueError('Unsupported solo PvE map')
         elif mid in (200, 203):
             string()

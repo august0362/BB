@@ -4,7 +4,7 @@ import math
 from bot_ai01 import ratio,aim_in_range
 from bot_ai04 import mobility,near
 from bot_ai11 import safe_endpoint
-from melee_common import in_cone
+from bangbang.gameplay.tanks._melee_common import in_cone
 
 TANKS=frozenset((10000049,10000053,10000090,10000104,10000102))
 LAST_STAND={10000049:(1,2,10),10000053:(1,2),10000090:(2,10),10000104:(1,10),10000102:(2,10)}

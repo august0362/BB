@@ -32,7 +32,7 @@ def desired_range(actor,now):
 def support_choices(actor,allies,seen,now,brain=None,recovering=False):
     brain=brain if brain is not None else {};pos=actor.position_at(now)
     if actor.info['tank_id']!=TIME:return []
-    from timegoddess_actions import clear_line
+    from bangbang.gameplay.tanks.timegoddess import clear_line
     friends=[a for a in allies if a.alive and not a.in_stasis() and not a.info.get('npc_template')
              and math.dist(pos,a.position_at(now))<=480 and clear_line(actor,pos,a.position_at(now),now)]
     threatened=[a for a in friends if (near(a.position_at(now),seen,480) or a is actor and incoming(actor,brain,now))

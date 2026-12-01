@@ -24,7 +24,7 @@ import boosters
 from crystals import bag_updates, pstr
 from display_locale import item_name
 from mail_rewards import RewardError, rows
-from combat_math import D
+from bangbang.engine.combat_math import D
 
 REQUEST, REPLY, VERSION = 60004, 60005, 1
 MAX_INT, MAX_ROWS, MAX_REQUEST_BYTES, MAX_REPLY_BYTES = 0x7fffffff, 135, 32768, 60000

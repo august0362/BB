@@ -7,7 +7,7 @@ import boosters
 import cosmetic_shop as shop
 import inventory
 from bangbang.persistence import storage
-from pve_catalog import MAPS, CITIES, NORMAL_TO_HARD, resolve_request
+from bangbang.gameplay.modes.pve.pve_catalog import MAPS, CITIES, NORMAL_TO_HARD, resolve_request
 from crystals import award_packet, bag_updates
 
 SETTING = 'pve_progress'
@@ -29,9 +29,9 @@ def profile(db):
 
 def prepare_run(state, db):
     """Freeze balance/grading/reward for a new battle, never change an old save."""
-    from pve_balance import profile_for_room
+    from bangbang.gameplay.modes.pve.pve_balance import profile_for_room
     state['battle']['pve_balance'] = profile_for_room(state['room'])
-    from pve_scoring import profile_for_run
+    from bangbang.gameplay.modes.pve.pve_scoring import profile_for_run
     state['battle']['pve_scoring'] = profile_for_run(state)
     data = profile(db)
     state['battle']['pve_reward'] = dict(version=3,
@@ -137,8 +137,8 @@ def complete(db, state, arena):
     progress['last_run'] = run
     won = arena.pk['winner'] == 1
     if won:
-        from pve_rules import evaluation
-        from pve_balance import frozen_profile
+        from bangbang.gameplay.modes.pve.pve_rules import evaluation
+        from bangbang.gameplay.modes.pve.pve_balance import frozen_profile
         balance = frozen_profile(arena)
         difficulty = balance['difficulty'] if balance is not None else 0
         current=map_progress(progress,arena.geometry.id,difficulty=difficulty)

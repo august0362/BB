@@ -25,7 +25,7 @@ def _native_escape(nav, start, goal, threats, blockers):
     grid cell, relax body geometry, teleport, or inspect any enemy actor.
     The native walk executor still validates water, allies, motion and CC.
     """
-    from battle_runtime import DIRECTIONS
+    from bangbang.engine.battle_runtime import DIRECTIONS
     options = []
     for index, (dx, dy) in enumerate(DIRECTIONS[:8]):
         point = (start[0] + dx*24, start[1] + dy*24)
@@ -52,7 +52,7 @@ def _walk_step(nav, start, route):
     walk() always adds a full24px direction to the actor's actual position.
     Its arrival and corner predicates are mirrored here, not relaxed.
     """
-    from battle_runtime import DIRECTIONS
+    from bangbang.engine.battle_runtime import DIRECTIONS
     remaining = [tuple(p) for p in route]
     while remaining and math.dist(start, remaining[0]) < 18:
         remaining.pop(0)
@@ -85,7 +85,7 @@ def _native_route(nav, start, goal, threats, blockers):
     away from the objective to round an obstructed corner. Ally spacing remains
     a constraint, not a recovery trigger. No position is assigned or snapped.
     """
-    from battle_runtime import DIRECTIONS
+    from bangbang.engine.battle_runtime import DIRECTIONS
     start = tuple(start)
     end = tuple(p+24*round((g-p)/24) for p, g in zip(start, goal))
 

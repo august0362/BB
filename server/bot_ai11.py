@@ -3,7 +3,7 @@ import math
 
 from bot_ai01 import ratio,aim_in_range
 from bot_ai04 import mobility,mobility_goal_ok,near
-from melee_common import in_strip
+from bangbang.gameplay.tanks._melee_common import in_strip
 
 TANKS=frozenset((10000051,10000042,10000064,10000062,10000082))
 LAST_STAND={10000051:(2,10),10000042:(1,2),10000064:(2,10),10000062:(1,10),10000082:(2,10)}

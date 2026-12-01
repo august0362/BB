@@ -17,11 +17,11 @@ import boosters
 import crystals
 import cosmetic_shop
 import guilds
-import guild_combat
+from bangbang.gameplay.modifiers import guild_combat
 import military_rank
 import prebattle_selection
 import ranked_matches
-from battle_runtime import SUPPORTED_TANKS
+from bangbang.engine.battle_runtime import SUPPORTED_TANKS
 from multiplayer_rooms import HUB, REQUEST, REPLY, RoomError, decode_request, encode_reply
 from multiplayer_battle import service
 
@@ -304,7 +304,7 @@ class MultiplayerGate:
         current = self.state.get('room') or {}
         if current.get('room_type') != 4 or not payload or payload[0] != 4:
             return False
-        from pve_catalog import MAPS, resolve_request
+        from bangbang.gameplay.modes.pve.pve_catalog import MAPS, resolve_request
         if (self.managed or current.get('map_id') not in MAPS
                 or current.get('state', 0) != 0 or self.state.get('battle')
                 or self.state.get('tank_selection') or self.started_room):

@@ -157,7 +157,7 @@ def evade(arena, actor, brain, now):
                            ('map_object','cow_object','bomb_cart','totem'))]
     safe_center = None
     if arena.geometry.id in (30, 40) and arena.pk.get('collapse_warned'):
-        from death_mode import RADIUS, center
+        from bangbang.gameplay.modes.pvp.death_mode import RADIUS, center
         safe_center, safe_radius = center(arena), RADIUS
     hold_center = brain.get('elite_hold_center')
     hold_radius = brain.get('elite_hold_radius', 0)

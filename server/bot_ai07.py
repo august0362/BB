@@ -4,7 +4,7 @@ import math
 from bot_ai01 import aim_in_range
 from bot_ai04 import mobility,mobility_goal_ok,near
 from bot_ai05 import incoming
-from combat_geometry import circle_contact,point_at
+from bangbang.engine.collision import circle_contact,point_at
 
 TANKS=frozenset((10000105,10000112,10000058,10000088,10000098))
 LAST_STAND={10000105:(2,10),10000112:(2,1),10000058:(10,2),
@@ -68,7 +68,7 @@ def safe_chu_e(actor,brain,seen,point,now):
 
 
 def ground_orbs(actor):
-    from simayi_actions import SimaOrb
+    from bangbang.gameplay.tanks.simayi import SimaOrb
     return [a for a in actor.arena.actors.values() if isinstance(a,SimaOrb)
             and a.alive and a.info['owner']==actor.id]
 

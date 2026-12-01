@@ -51,7 +51,7 @@ def schema(db):
 
 
 def initialize():
-    from world_boss_data import preload
+    from bangbang.gameplay.modes.world_boss.data import preload
     preload()
     with storage.connection(write=True) as db:
         schema(db)

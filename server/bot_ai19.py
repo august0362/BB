@@ -3,7 +3,7 @@ import importlib
 import math
 from functools import lru_cache
 
-from borrowed_e import executor
+from bangbang.gameplay.tanks.borrowing.borrowed_e import executor
 from bot_ai01 import ratio,aim_in_range
 from bot_ai04 import mobility,mobility_goal_ok,near
 from bot_ai05 import incoming

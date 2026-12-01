@@ -4,8 +4,8 @@ Does not replace movement, target selection, objective logic or consume RNG.
 The native Guild executor remains responsible for all cast/cooldown guards.
 """
 import math
-from combat_math import D
-import guild_combat
+from bangbang.engine.combat_math import D
+from bangbang.gameplay.modifiers import guild_combat
 
 
 def busy(actor, now):

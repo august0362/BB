@@ -13,7 +13,7 @@ import time
 import uuid
 
 import inventory
-import skin_catalog_overrides
+from bangbang.gameplay.modifiers import skin_catalog_overrides
 from bangbang.persistence import storage
 import cosmetic_shop
 from display_locale import item_name as display_item_name

@@ -2,12 +2,12 @@
 from collections import Counter, OrderedDict
 import math
 
-from combat_geometry import rect_contact
+from bangbang.engine.collision import rect_contact
 
 
 def _without(arena, rectangles):
     """Hypothetical geometry for a probe only; never used to move an actor."""
-    from battle_map import BattleMap
+    from bangbang.engine.geometry import BattleMap
     nav = arena.navigation
     cached = getattr(nav, 'obstacle_probes', None)
     if cached is None or cached[0] is not arena.geometry.movement_walls:
@@ -28,7 +28,7 @@ def note_blockage(arena, actor, brain, waypoint, goal, now):
     """Queue a hint; only the next delayed decision may acquire/fire at it."""
     if actor.info.get('npc_template'):
         return
-    from battle_runtime import DIRECTIONS
+    from bangbang.engine.battle_runtime import DIRECTIONS
     pos = actor.position_at(now)
     observed = []
     for row in brain.get('observations', ()):

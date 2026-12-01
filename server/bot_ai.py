@@ -1,13 +1,13 @@
 """Shared mode strategy and tank policies driven by delayed observations."""
-from battle_participants import human, private
+from bangbang.engine.viewers import human, private
 import heapq
 import math
 import struct
 from collections import Counter,deque
 from functools import lru_cache
 
-from battle_runtime import DIRECTIONS
-from combat_geometry import point_at,rect_contact
+from bangbang.engine.battle_runtime import DIRECTIONS
+from bangbang.engine.collision import point_at,rect_contact
 from combat_protocol import scene
 import bot_ai01
 import bot_ai02
@@ -199,7 +199,7 @@ def _visible_line(arena,observer,target,now,radius,pos,exclude,start=None):
     if arena.geometry.id==40:radius=min(radius,600)
     if math.dist(start,pos)>radius:return False
     if arena.geometry.id in (1,40):
-        from maya_map import visible_from
+        from bangbang.gameplay.maps.maya_map import visible_from
         if not visible_from(arena,observer,target,now):return False
     return arena.geometry.wall_contact(start,pos,exclude=exclude) is None
 
@@ -328,7 +328,7 @@ def walk(arena,actor,brain,goal,now):
     if actor.motion and actor.motion[3]>now:return []
     pos=actor.position_at(now)
     if actor.info.get('pve_trap'):
-        from pve_chapter1 import trap_patrol_goal
+        from bangbang.gameplay.modes.pve.pve_chapter1 import trap_patrol_goal
         goal=brain['goal']=trap_patrol_goal(arena,actor,now)
     if math.dist(pos,goal)<20:return stop(actor,now)
     if not hasattr(arena,'navigation'):arena.navigation=Navigation(arena.geometry)
@@ -358,7 +358,7 @@ def walk(arena,actor,brain,goal,now):
                 nearby if now<brain.get('avoid_allies_until',0) else ())
         if actor.info.get('pve_trap'):brain['path_goal']=tuple(goal)
         if arena.geometry.id in (35,40) and not actor.info.get('npc_template'):
-            from map_portals import route as portal_route
+            from bangbang.gameplay.maps.map_portals import route as portal_route
             brain['path']=portal_route(arena,actor,brain,goal,brain['path'],now)
         brain['repath_at']=now+1000
     path=brain['path']
@@ -454,7 +454,7 @@ def perform(arena,actor,slot,dest,target,now):
 
 def _native_perform(arena,actor,slot,dest,target,now):
     if slot==4:
-        import guild_combat
+        from bangbang.gameplay.modifiers import guild_combat
         arena.damage_context=(actor.id,actor.generation,0,arena.new_id(2));arena.current_slot=slot
         try:
             stealth=actor.buff_versions.get(510501)
@@ -613,7 +613,7 @@ def useful_last_stand(actor,allies,tanks,now):
 
 
 def seek_repair(arena,actor,brain,seen,now):
-    from map_objects import repair_contact
+    from bangbang.gameplay.maps.map_objects import repair_contact
     if now<getattr(actor,'repair_ready_at',0) or actor.has_buff(10,now):return False
     if not hasattr(arena,'navigation'):arena.navigation=Navigation(arena.geometry)
     pos=actor.position_at(now);nav=arena.navigation
@@ -706,33 +706,33 @@ def decide(arena,actor,brain,seen,now):
     recovering=can_recover and ratio<.4 and not commit and seek_repair(arena,actor,brain,nearby,now)
     objective=None
     if arena.geometry.id in (30,40):
-        from death_mode import survival_goal
+        from bangbang.gameplay.modes.pvp.death_mode import survival_goal
         objective=survival_goal(arena,actor,brain,now)
     elif arena.geometry.id in (12,14,50,169) and not recovering:
-        from base_mode import goal
+        from bangbang.gameplay.modes.pvp.base_mode import goal
         objective=goal(arena,actor,nearby,now,brain)
     elif arena.geometry.id in (7,9,10,37,170) and not recovering:
-        from occupy_rules import goal
+        from bangbang.gameplay.modes.pvp.occupy_rules import goal
         objective=goal(arena,actor,tanks,now)
     elif arena.geometry.id==70 and not recovering:
-        from escort_mode import goal
+        from bangbang.gameplay.modes.pvp.escort_mode import goal
         objective=goal(arena,actor,nearby,now)
     elif arena.geometry.id in (20,36) and not recovering:
-        from cow_objectives import goal
+        from bangbang.gameplay.modes.pvp.cow_objectives import goal
         objective=goal(arena,actor,tanks,now)
     elif arena.geometry.id==21 and not recovering and not tanks:
-        from lightning_map import goal
+        from bangbang.gameplay.maps.lightning_map import goal
         objective=goal(arena,actor,now)
     elif arena.geometry.id==18 and not recovering and not tanks:
-        from totem_objectives import goal
+        from bangbang.gameplay.modes.pvp.totem_objectives import goal
         objective=goal(arena,actor)
     elif arena.geometry.id==1 and not recovering and not tanks:
-        from maya_map import goal
+        from bangbang.gameplay.maps.maya_map import goal
         objective=goal(arena,actor,nearby,now)
     if arena.geometry.id==34 and not recovering and not tanks:
         objective=('clear_path',advance_goal(arena,actor,brain,now))
     if arena.geometry.id==35 and not recovering and not tanks:
-        from map_portals import approach
+        from bangbang.gameplay.maps.map_portals import approach
         objective=('clear_path',approach(arena,actor,advance_goal(arena,actor,brain,now),nearby,now))
     blocker=bot_obstacles.selected(brain,nearby,objective,pos)
     # Keep mode/combat priorities. The additional blocker must have prevented
@@ -751,13 +751,13 @@ def decide(arena,actor,brain,seen,now):
     focus=[b.get('target') for i,b in arena.bot_brains.items() if i!=actor.id and arena.actors[i].camp==actor.camp]
     candidates=tanks or nearby
     if arena.geometry.id==70 and not recovering:
-        from escort_mode import targets
+        from bangbang.gameplay.modes.pvp.escort_mode import targets
         candidates=targets(actor,nearby,tanks,objective)
         if not candidates:
             brain['target']=None;brain['goal']=objective[1] if objective else pos
             return support(arena,actor,allies,seen if actor.info['tank_id']==10000112 else nearby,now,brain,recovering)
     if arena.geometry.id in (12,14,50,169) and not recovering:
-        from base_mode import targets
+        from bangbang.gameplay.modes.pvp.base_mode import targets
         candidates=targets(actor,brain,nearby,tanks,allies,objective,now)
         if not candidates:
             brain['target']=None
@@ -797,7 +797,7 @@ def decide(arena,actor,brain,seen,now):
         brain['goal']=(objective[1] if arena.geometry.id in (30,40) else
                        arena.geometry.spawn(actor.camp,actor.info.get('spawn_index',0),respawn=True))
     elif target.get('barrier') or arena.geometry.id in (12,14,50,169) and target.get('structure'):
-        from base_mode import firing_position
+        from bangbang.gameplay.modes.pvp.base_mode import firing_position
         reach=(bot_ai20.basic_range(actor,now) if tank in bot_ai20.TANKS else
                bot_ai19.basic_range(actor,now) if tank in bot_ai19.TANKS else
                bot_ai14.basic_range(actor,now) if tank in bot_ai14.TANKS else
@@ -828,7 +828,7 @@ def decide(arena,actor,brain,seen,now):
         side=1 if actor.id%2 else -1;dx,dy=target['pos'][0]-pos[0],target['pos'][1]-pos[1]
         brain['goal']=(pos[0]-side*dy/max(1,distance)*72,pos[1]+side*dx/max(1,distance)*72)
     if arena.geometry.id in (30,40):
-        from death_mode import constrain_goal
+        from bangbang.gameplay.modes.pvp.death_mode import constrain_goal
         constrain_goal(arena,actor,brain,tanks,now)
     return combat(arena,actor,brain,seen,nearby,allies,target,dest,retreat,blocked,recovering,now)
 
@@ -1104,11 +1104,11 @@ def tick(arena,now):
                 bot_elite.evade(arena,actor,brain,now)
             elif not (actor.info.get('robo') or actor.info.get('base_robot') or actor.info.get('mascot') or actor.info.get('map_spider')):evade(arena,actor,brain,now)
             if arena.geometry.id==170:
-                from quicksand_map import evade as evade_wind,observe as observe_wind
+                from bangbang.gameplay.maps.quicksand_map import evade as evade_wind,observe as observe_wind
                 evade_wind(arena,actor,brain,now)
                 brain['winds']=observe_wind(arena,actor,now)
             if arena.geometry.id==40:
-                from death_city import evade as evade_vent,observe as observe_vent
+                from bangbang.gameplay.maps.death_city import evade as evade_vent,observe as observe_vent
                 evade_vent(arena,actor,brain,now)
                 brain['vents']=observe_vent(arena,actor,now)
             brain['observations']=(bot_elite.observe(arena,actor,brain,now) if elite else observe(arena,actor,brain,now))

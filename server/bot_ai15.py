@@ -5,7 +5,7 @@ from bot_ai01 import ratio
 from bot_ai04 import mobility,near
 from bot_ai05 import incoming
 from bot_ai11 import safe_endpoint
-from combat_geometry import point_at
+from bangbang.engine.collision import point_at
 
 PEGASUS,WOLF,APOC,ERLANG=10000035,10000040,10000072,10000087
 TANKS=frozenset((PEGASUS,WOLF,APOC,ERLANG))

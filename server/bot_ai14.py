@@ -4,7 +4,7 @@ import math
 from bot_ai01 import ratio,aim_in_range
 from bot_ai04 import mobility,near
 from bot_ai13 import falcon_reload_dash
-from combat_geometry import rect_contact
+from bangbang.engine.collision import rect_contact
 
 PEA,SNIPER,PUMPKIN,MINION,KURUMI=10000033,10000101,10000052,10000060,10000095
 TANKS=frozenset((PEA,SNIPER,PUMPKIN,MINION,KURUMI))

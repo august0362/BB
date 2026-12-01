@@ -5,7 +5,7 @@ NotifyOtherList, TankInfo and PropsInfo classes. This is scene initialization,
 not a combat simulator: equipment bonuses, damage and AI are not calculated here.
 """
 from __future__ import annotations
-from pve_catalog import MAPS as PVE_MAPS
+from bangbang.gameplay.modes.pve.pve_catalog import MAPS as PVE_MAPS
 
 import struct
 import time
@@ -87,7 +87,7 @@ def _self_snapshot_parts(state: dict, actor=None) -> tuple[bytes, int]:
                 body = actor._cooldown(slot)[1][:22]
             skills.append(body)
     if actor is not None:
-        from guild_combat import slot as guild_slot
+        from bangbang.gameplay.modifiers.guild_combat import slot as guild_slot
         guild=guild_slot(actor,now)
         if guild is not None:skills.append(guild)
     # NotifySelfData is also sent on respawn. TankModel assigns these fields
@@ -132,7 +132,7 @@ def entry_packets(state: dict, arena=None, viewer=None) -> list[tuple[int, bytes
     player=viewer or (arena.player if arena is not None else None)
     if room['map_id'] in PVE_MAPS or room['map_id']==40002:
         if arena is None:raise ValueError('PvE entry requires its authoritative arena')
-        from pk_rules import static_packets,score_packets
+        from bangbang.gameplay.modes.pvp.pk_rules import static_packets,score_packets
         now=arena.clock();locks=[]
         remaining=arena.pk.get('intro_until',0)-now
         if remaining>0:
@@ -150,19 +150,19 @@ def entry_packets(state: dict, arena=None, viewer=None) -> list[tuple[int, bytes
         return [(1586,struct.pack('<IB',int(time.time())-elapsed,0))]+self_snapshot_packets(state,player)+[(1551,struct.pack('<H',0))]+static_packets(arena)+ready+locks
     if room['map_id'] in (1,4,7,9,10,12,14,17,18,19,20,21,30,40,34,35,36,37,50,70,169,170):
         if arena is None:raise ValueError('PK entry requires its authoritative arena')
-        from pk_rules import static_packets,score_packets
+        from bangbang.gameplay.modes.pvp.pk_rules import static_packets,score_packets
         others=[actor_info(a,arena.clock()) for a in arena.actors.values()
                 if a is not player and not a.info.get('npc_template')]
         elapsed=max(0,(arena.clock()-arena.pk['begin'])//1000)
         flags=[]
         if room['map_id'] in (7,9,10,37,170):
-            from occupy_rules import snapshot
+            from bangbang.gameplay.modes.pvp.occupy_rules import snapshot
             flags=[snapshot(arena)]
         if room['map_id'] in (35,40):
-            from map_portals import snapshot as portal_snapshot
+            from bangbang.gameplay.maps.map_portals import snapshot as portal_snapshot
             flags.append(portal_snapshot(arena))
         if room['map_id'] in (30,40) and arena.pk.get('round_phase')=='playing' and arena.clock()<arena.pk['intro_until']:
-            from death_mode import round_packet
+            from bangbang.gameplay.modes.pvp.death_mode import round_packet
             flags.append(round_packet(arena))
         locks=[]
         remaining=arena.pk.get('intro_until',0)-arena.clock()

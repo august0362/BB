@@ -11,8 +11,8 @@ from bangbang.persistence import storage
 import inventory
 import cosmetic_shop as shop
 from crystals import bag_updates, pstr
-from combat_math import D
-from pve_catalog import MAPS as PVE_MAPS
+from bangbang.engine.combat_math import D
+from bangbang.gameplay.modes.pve.pve_catalog import MAPS as PVE_MAPS
 
 SETTING = 'booster_profile'
 STARTER = 4440004

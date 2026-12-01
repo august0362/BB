@@ -1,7 +1,7 @@
 """Decisions for AI01. Enemy information is restricted to delayed observations."""
 import math
 
-from combat_geometry import point_at
+from bangbang.engine.collision import point_at
 
 TANKS = frozenset((10000003,10000029,10000032,10000041,10000063))
 LAST_STAND = {10000003:(1,2),10000029:(1,2,10),10000032:(1,2),

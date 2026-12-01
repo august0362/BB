@@ -66,7 +66,7 @@ def _catalog(database):
             raise ValueError('Native bot crystal board has invalid colors/slots')
         board = [by_color[positions[p]] for p in range(1, 31)]
         stats = tank_stats(tank, 6)
-        from combat_math import D
+        from bangbang.engine.combat_math import D
         energy = D(stats['iEgAtk']) > D(stats['iAttack'])
         if D(stats['iEgAtk']) == D(stats['iAttack']):
             energy = any(a == 5 for i in selected for a, _, _ in attrs[int(gems[i]['iReuseC'])])

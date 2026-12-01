@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 
 import bot_ai as legacy
-from combat_geometry import point_at, rect_contact
+from bangbang.engine.collision import point_at, rect_contact
 
 
 MIN_REACTION_MS = 180
@@ -26,36 +26,36 @@ LOCAL_LEGACY_MAPS = frozenset((1, 4, 17, 18, 19, 20, 21, 34, 35, 36))
 # explicit multipliers (Gundam/Thach Sanh/Legolas/Tsubasa) instead of pretending
 # that every tank's basic uses the same speed or even launches a projectile.
 _BASIC_SHOTS = {
-    'gundam_actions': (302600, 2.0),
-    'ironman_actions': (363100, 1.0),
-    'captain_actions': (323100, 1.0),
-    'mermaid_actions': (340100, 1.0),
-    'panda_actions': (301100, 1.0),
-    'chopper_actions': (304100, 1.0),
-    'teddy_actions': (306100, 1.0),
-    'legolas_actions': (315100, 1.5),
-    'thor_actions': (313100, 1.0),
-    'hulu_actions': (311100, 1.0),
-    'athena_actions': (359100, 1.0),
-    'gilgamesh_actions': (362100, 1.0),
-    'hikari_actions': (382100, 1.0),
-    'elsa_actions': (381100, 1.0),
-    'thuytinh_actions': (353100, 1.0),
-    'swordgod_actions': (355100, 1.0),
-    'noel_actions': (329100, 1.0),
-    'caocao_actions': (366100, 1.0),
-    'tsubasa_actions': (386100, 1.5),
-    'zoro_actions': (351100, 1.0),
-    'darkknight_actions': (305100, 1.5),
-    'stonegod_actions': (384100, 1.0),
-    'mulan_actions': (374100, 1.0),
+    'gundam': (302600, 2.0),
+    'ironman': (363100, 1.0),
+    'captain': (323100, 1.0),
+    'mermaid': (340100, 1.0),
+    'panda': (301100, 1.0),
+    'chopper': (304100, 1.0),
+    'teddy': (306100, 1.0),
+    'legolas': (315100, 1.5),
+    'thor': (313100, 1.0),
+    'hulu': (311100, 1.0),
+    'athena': (359100, 1.0),
+    'gilgamesh': (362100, 1.0),
+    'hikari': (382100, 1.0),
+    'elsa': (381100, 1.0),
+    'thuytinh': (353100, 1.0),
+    'swordgod': (355100, 1.0),
+    'noel': (329100, 1.0),
+    'caocao': (366100, 1.0),
+    'tsubasa': (386100, 1.5),
+    'zoro': (351100, 1.0),
+    'darkknight': (305100, 1.5),
+    'stonegod': (384100, 1.0),
+    'mulan': (374100, 1.0),
 }
 
 # This verified own slot-0 missile uses the existing ballistic cursor only.
 # Keep projectile-defense classification in _BASIC_SHOTS unchanged: knowing
 # a launch speed does not add a guard-based target or firing preference.
 _AIM_ONLY_SHOTS = {
-    'medusa_actions': (333100, 1.0),
+    'medusa': (333100, 1.0),
 }
 
 # Visible projectile-block/reflect buffs used by TankActions.projectile_blocked.
@@ -189,14 +189,14 @@ def _basic_profile(actor, now):
     profile = _BASIC_SHOTS.get(module)
     if profile is not None:
         return (*profile, 0.0)
-    if module == 'thachsanh_actions':
+    if module == 'thachsanh':
         return (338311 if actor.has_buff(338302, now) else 338100, 1.5, 0.0)
-    if module == 'spider_actions':
+    if module == 'spider':
         return (303131, 1.0, .1) if actor.has_buff(303113, now) else (303100, 1.0, 0.0)
-    if module == 'kurumi_actions':
+    if module == 'kurumi':
         # The alternative ammo is an instantaneous beam, not a slow bullet.
         return (370100, 1.5, 0.0) if actor._basic(now) == 370100 else (0, 1.0, 0.0)
-    if module == 'sniper_actions' and not actor.special:
+    if module == 'sniper' and not actor.special:
         return (376151 if actor.has_buff(376142, now) else 376100, 1.0, 0.0)
     return None
 
@@ -416,7 +416,7 @@ def _refresh_route(brain, previous):
 def _retreat_goal(arena, actor, allies, tanks, order, now):
     pos = actor.position_at(now)
     if arena.geometry.id in SURVIVAL_MAPS:
-        from death_mode import survival_goal
+        from bangbang.gameplay.modes.pvp.death_mode import survival_goal
         return survival_goal(arena, actor, {}, now)[1]
     # Retreat toward a healthy teammate, not indefinitely toward a spawn that
     # cannot heal. This keeps a wounded bot useful as a second-line fighter.
@@ -576,7 +576,7 @@ def _combat_goal(arena, actor, allies, tanks, target, order, desired, blocked, n
 def _survival_constraint(arena, actor, brain, tanks, now):
     if arena.geometry.id not in SURVIVAL_MAPS:
         return
-    from death_mode import RADIUS, center, constrain_goal, survival_goal
+    from bangbang.gameplay.modes.pvp.death_mode import RADIUS, center, constrain_goal, survival_goal
     constrain_goal(arena, actor, brain, tanks, now)
     # The original constrain_goal returns early without enemy sightings. A
     # regroup/retreat plan must still obey the publicly announced safe area.
@@ -598,7 +598,7 @@ def _flag_hold_arrival(arena, actor, brain, order, now):
             or getattr(actor, 'channel', None) or getattr(actor, 'ready', None)
             or (actor.motion and actor.motion[3] > now and actor.motion_kind != 0)):
         return None
-    from occupy_rules import RADIUS
+    from bangbang.gameplay.modes.pvp.occupy_rules import RADIUS
     pos, center, goal = actor.position_at(now), order['objective_center'], order['goal']
     if (math.dist(pos, center) <= RADIUS or math.dist(pos, goal) > 24
             or actor.blocked('move', now) or actor._speed(now) <= 0):
@@ -680,7 +680,7 @@ def _finishing_cart(arena, actor, brain, order, now):
             or _ratio(actor) < .40 or brain.get('repair_goal')
             or brain.get('generation') != actor.generation):
         return False
-    from escort_mode import eligible, progress
+    from bangbang.gameplay.modes.pvp.escort_mode import eligible, progress
     if not eligible(actor, now):
         return False
     # This is allied/public objective state, not a scan of enemy contributors.
@@ -948,10 +948,10 @@ def decide(arena, actor, brain, seen, now):
                     and rect_contact(pos, objective[1], (tuple(s['turret_rect']),)) is not None)))]
     candidates = [repair_blocker] if repair_blocker is not None else tanks or nearby
     if arena.geometry.id == 70 and not recovering:
-        from escort_mode import targets
+        from bangbang.gameplay.modes.pvp.escort_mode import targets
         candidates = targets(actor, nearby, tanks, objective)
     elif arena.geometry.id in BASE_MAPS and not recovering:
-        from base_mode import targets
+        from bangbang.gameplay.modes.pvp.base_mode import targets
         target_objective = _base_target_objective(actor, order, nearby, objective, now)
         candidates = targets(actor, brain, nearby, tanks, allies, target_objective, now)
     elif order['task'] not in ('skirmish', 'regroup', 'clear_path') and not retreat:
@@ -974,7 +974,7 @@ def decide(arena, actor, brain, seen, now):
     blocked = arena.geometry.wall_contact(pos, target['pos'], exclude=exclude) is not None
     if not retreat:
         if target.get('barrier') or target.get('structure') and arena.geometry.id in BASE_MAPS:
-            from base_mode import firing_position
+            from bangbang.gameplay.modes.pvp.base_mode import firing_position
             structure = arena.actors.get(target['id'])
             if structure is not None and structure.generation == target['generation']:
                 point = firing_position(arena, actor, structure, now,
@@ -1072,7 +1072,7 @@ def evade(arena, actor, brain, now):
     safe_center = None
     if (arena.geometry.id in SURVIVAL_MAPS
             and now >= arena.pk['collapse_at'] - 5000):
-        from death_mode import RADIUS, center
+        from bangbang.gameplay.modes.pvp.death_mode import RADIUS, center
         safe_center = center(arena)
         safe_distance = math.dist(pos, safe_center)
     choices = [(dx, dy, 96) for dx, dy in legacy.DIRECTIONS[:8]]

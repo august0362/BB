@@ -7,7 +7,7 @@ Handles all 3 roles on port 49119:
   4. In-band Policy probe (<policy-file-request/> -> sends Policy XML)
 """
 from __future__ import annotations
-from pve_catalog import MAPS as PVE_MAPS
+from bangbang.gameplay.modes.pve.pve_catalog import MAPS as PVE_MAPS
 
 import select
 import socket
@@ -22,9 +22,9 @@ from contextlib import ExitStack
 from policy import POLICY
 from battle_entry import entry_packets, ensure_test_ally
 from bot_setup import room_bots, configure_room, load_setup, BOT_MAPS, MODE_MAPS
-from battle_runtime import BattleArena, SUPPORTED_TANKS
+from bangbang.engine.battle_runtime import BattleArena, SUPPORTED_TANKS
 from bangbang.persistence.template_repo import preload as preload_combat_data
-from combat_geometry import map101_tank_bounds
+from bangbang.engine.collision import map101_tank_bounds
 from bangbang.persistence import storage
 import inventory
 import tank_upgrade
@@ -47,9 +47,9 @@ import prebattle_selection
 import characters
 import guilds
 import guild_protocol
-import guild_combat
+from bangbang.gameplay.modifiers import guild_combat
 import queue
-import skin_effects
+from bangbang.gameplay.modifiers import skin_effects
 from bangbang.persistence.storage_import import garage_payload, tank_instance_payload
 from bangbang.persistence.battle_persistence import dump_arena, restore_arena, resume_packets
 from bangbang.application.logging_config import get_logger
@@ -629,7 +629,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                      (mid==1572 and len(body)>=26 and body[4]==1
                       and struct.unpack_from('<I',body,22)[0]==arena.player.id)]
         if arena and arena.geometry.id not in PVE_MAPS and any(mid==1708 for mid,_ in packets):
-            from pk_rules import settlement
+            from bangbang.gameplay.modes.pvp.pk_rules import settlement
             packets=[settlement(arena) if mid==1708 else (mid,body) for mid,body in packets]
             packets+=ranked_matches.update_packets(session_state)
         frames=[_frame(msg_id,body) for msg_id,body in skin_effects.present_packets(packets,session_state,arena)]
@@ -718,7 +718,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
             boss_notice_at=now+1000
         boss_notice_state=mark
         if in_boss:
-            from world_boss_mode import synchronize
+            from bangbang.gameplay.modes.world_boss.mode import synchronize
             # S1952 marks the activity inactive before GateManager exits the
             # map. Open the native result only afterwards, so changing to MAIN
             # cannot dismiss a result window that was just opened by S1951.
@@ -937,8 +937,8 @@ def _client_handler(conn: socket.socket, addr) -> None:
     def enter_solo_pve(map_id,request_id):
         retire_finished_solo_pve()
         if session_state.get('battle') or session_state.get('tank_selection'):return
-        from pve_catalog import solo_room
-        from pve_balance import profile_for_room
+        from bangbang.gameplay.modes.pve.pve_catalog import solo_room
+        from bangbang.gameplay.modes.pve.pve_balance import profile_for_room
         try:
             room = solo_room(map_id)
             # Refuse incomplete static config before sending room/start ACK.
@@ -1350,7 +1350,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
 
                     elif mid==558 and len(payload)>=4:
                         map_id,=struct.unpack_from('<I',payload)
-                        from pve_catalog import REQUEST_MAPS
+                        from bangbang.gameplay.modes.pve.pve_catalog import REQUEST_MAPS
                         if map_id not in REQUEST_MAPS:
                             send_actions([cosmetic_shop.tip(mid,'Màn PvE không hợp lệ.')])
                         else:
@@ -1715,7 +1715,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                                 # Guild/booster builds were frozen before S1705.
                             actions = restore_arena(session_state,saved_arena) if saved_arena else BattleArena(session_state,bot_attacks=True)
                             if actions.geometry.id==world_boss_store.MAP:
-                                from world_boss_mode import synchronize
+                                from bangbang.gameplay.modes.world_boss.mode import synchronize
                                 synchronize(actions,world_boss_store.current(world_db),world_boss_store.now_ms())
                             packets = entry_packets(session_state,actions)
                             if saved_arena:
@@ -1783,7 +1783,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         actions=battle.get('actions')
                         solo_pve=boosters.is_pve(session_state.get('room') or {})
                         if actions and actions.pk and not actions.pk['finished']:
-                            from pk_rules import finish
+                            from bangbang.gameplay.modes.pvp.pk_rules import finish
                             finish(actions,actions.clock())
                             actions.pk['winner']=3-actions.player.camp
                             battle['forfeit']=True

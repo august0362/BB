@@ -10,7 +10,7 @@ are absolute clocks; they are explicitly rebased by battle_persistence.
 """
 from __future__ import annotations
 
-from battle_participants import human, private
+from bangbang.engine.viewers import human, private
 import math
 
 
@@ -293,7 +293,7 @@ def _flag_finish_holder(arena, camp, bots, flags, previous):
     may briefly move an established holder outside the circle; allow its
     short return, while healing, death and low HP release it immediately.
     """
-    from occupy_rules import WIN_SCORE
+    from bangbang.gameplay.modes.pvp.occupy_rules import WIN_SCORE
     remaining = WIN_SCORE - arena.pk['scores'][camp]
     if remaining <= 0:
         return None
@@ -588,7 +588,7 @@ def _base_damage_alarm(home, enemy_home, previous, now, *, uncovered):
 
 
 def _base_plan(arena, camp, members, bots, reports, previous, now):
-    from base_mode import firing_position
+    from bangbang.gameplay.modes.pvp.base_mode import firing_position
     homes = {a.camp: a for a in arena.actors.values() if a.info.get('base')}
     if camp not in homes or 3-camp not in homes:
         return {}
@@ -729,7 +729,7 @@ def _escort_continuity(cart, bots, previous, now, urgent):
 
 
 def _escort_plan(arena, camp, members, bots, reports, previous, now):
-    from escort_mode import progress
+    from bangbang.gameplay.modes.pvp.escort_mode import progress
     carts = {a.camp: a for a in arena.actors.values() if a.info.get('bomb_cart')}
     if camp not in carts or 3-camp not in carts:
         return {}
@@ -891,7 +891,7 @@ def _pk_plan(arena, camp, members, bots, reports, previous, now):
             if target is not None:
                 objective = ('totem', target.spawn)
         elif arena.geometry.id == 21:
-            from lightning_map import goal
+            from bangbang.gameplay.maps.lightning_map import goal
             objective = goal(arena, bots[0]['actor'], now)
         else:
             quest = arena.pk.get('maya_quest', {})
@@ -1050,7 +1050,7 @@ def resolve_order(arena, actor, order, own_delivered, now):
         return result
     if result.get('task') not in ('base_push', 'clear_path'):
         return result
-    from base_mode import firing_position
+    from bangbang.gameplay.modes.pvp.base_mode import firing_position
     pos = actor.position_at(now)
     structures = [a for a in arena.actors.values() if a.camp == 3-actor.camp
                   and (a.info.get('base') or a.info.get('map_turret'))

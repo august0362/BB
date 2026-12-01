@@ -5,8 +5,8 @@ from bot_ai01 import ratio,aim_in_range
 from bot_ai04 import mobility,mobility_goal_ok,near
 from bot_ai05 import incoming
 from bot_ai11 import safe_endpoint
-from combat_geometry import circle_contact
-from melee_common import aimed
+from bangbang.engine.collision import circle_contact
+from bangbang.gameplay.tanks._melee_common import aimed
 
 TIME,STONE,STRANGE,DORA=10000050,10000109,10000083,10000080
 TANKS=frozenset((TIME,STONE,STRANGE,DORA))

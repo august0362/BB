@@ -5,7 +5,7 @@ from bot_ai01 import aim_in_range,ratio
 from bot_ai02 import controlled,friends
 from bot_ai04 import mobility,mobility_goal_ok,near
 from bot_ai05 import incoming
-from combat_geometry import point_at,rect_contact
+from bangbang.engine.collision import point_at,rect_contact
 
 TANKS=frozenset((10000045,10000074,10000107,10000086,10000106,10000079))
 LAST_STAND={10000045:(2,1),10000074:(10,2),10000107:(2,10),

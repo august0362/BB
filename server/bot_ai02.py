@@ -2,7 +2,7 @@
 import math
 
 from bot_ai01 import aim_in_range, ratio
-from combat_geometry import point_at
+from bangbang.engine.collision import point_at
 
 TANKS=frozenset((10000002,10000037,10000073,10000085))
 LAST_STAND={10000002:(2,10),10000037:(1,2),10000073:(2,10),10000085:(1,2)}

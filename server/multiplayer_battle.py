@@ -70,7 +70,7 @@ def prepare_navigation(config,human_states,bots):
         if key in _NAVIGATION:
             _NAVIGATION.move_to_end(key)
             return _NAVIGATION[key]
-        from battle_map import BattleMap
+        from bangbang.engine.geometry import BattleMap
         from bot_ai import Navigation
         geometry=BattleMap(map_id);nav=Navigation(geometry)
         left,top,right,bottom=geometry.bounds
@@ -304,7 +304,7 @@ class BattleService:
         return self._call('start',int(room_id),deepcopy(room_config),deepcopy(human_states),deepcopy(bots),seed)
 
     def _start(self,room_id,config,human_states,bots,navigation_seed=None):
-        from battle_runtime import BattleArena
+        from bangbang.engine.battle_runtime import BattleArena
         from bot_setup import BOT_MAPS
         if room_id in self.matches:
             old=self.matches[room_id]
@@ -719,10 +719,10 @@ class BattleService:
 
     def _publish_committed(self,match):
         if any(mid==1708 for mid,_ in match.pending):
-            from pk_rules import settlement
+            from bangbang.gameplay.modes.pvp.pk_rules import settlement
             match.pending=[packet for packet in match.pending if packet[0]!=1708]+[settlement(match.arena)]
             import ranked_matches
-            from battle_participants import private
+            from bangbang.engine.viewers import private
             for ident,state in match.states.items():
                 actor=match.arena.actors[match.objects[ident]]
                 match.pending.extend(private(actor,packet) for packet in ranked_matches.update_packets(state))
@@ -788,8 +788,8 @@ class BattleService:
         return self._call('present',int(profile),list(packets))
 
     def _present(self,profile,packets):
-        from battle_participants import for_viewer
-        from skin_effects import present_packets
+        from bangbang.engine.viewers import for_viewer
+        from bangbang.gameplay.modifiers.skin_effects import present_packets
         match=self._match(profile)
         if match is None:
             return []
@@ -824,7 +824,7 @@ class BattleService:
         self._advance_clock(match,time.monotonic())
         actor=match.arena.actors[match.objects[profile]]
         if forfeit and match.state['room'].get('ranked') and not match.arena.pk['finished']:
-            from pk_rules import finish,settlement
+            from bangbang.gameplay.modes.pvp.pk_rules import finish,settlement
             finish(match.arena,match.clock())
             match.arena.pk['winner']=3-actor.camp
             match.states[profile]['battle']['forfeit']=True

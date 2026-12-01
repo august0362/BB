@@ -6,7 +6,7 @@ import struct
 import time
 
 import inventory
-import skin_catalog_overrides
+from bangbang.gameplay.modifiers import skin_catalog_overrides
 from bangbang.persistence import storage
 from bangbang.persistence.storage_import import tank_instance_payload
 

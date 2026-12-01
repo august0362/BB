@@ -6,8 +6,8 @@ from bot_ai04 import near
 from bot_ai05 import incoming
 from bot_ai11 import safe_endpoint
 from bot_ai16 import must_travel
-from combat_geometry import circle_contact
-from melee_common import aimed
+from bangbang.engine.collision import circle_contact
+from bangbang.gameplay.tanks._melee_common import aimed
 
 NOEL,DRACULA,CAO,DARE=10000054,10000057,10000091,10000115
 TANKS=frozenset((NOEL,DRACULA,CAO,DARE))
