@@ -1,16 +1,16 @@
-import {guildMutationConfirmed} from '../../../m81_guild_ack.js';
+import {guildMutationConfirmed} from '../../features/guild/guild_ack.js';
 import {M4Connection} from './combat_handler.js';
 import {createMetaState,applyMetaPacket,snapshotMetaState} from '../../core/meta_state.js';
-import {createCrystalState,applyCrystalPacket,snapshotCrystalState} from '../../../m8_crystal_state.js';
-import {createAccountState,applyAccountPacket} from '../../../m8_account_state.js';
-import {createFlowPresentation,reduceFlowPacket,beginLocalLoad,updateLocalLoad} from '../../../m8_flow_state.js';
+import {createCrystalState,applyCrystalPacket,snapshotCrystalState} from '../../features/crystals/crystal_state.js';
+import {createAccountState,applyAccountPacket} from '../../features/lobby/account_state.js';
+import {createFlowPresentation,reduceFlowPacket,beginLocalLoad,updateLocalLoad} from '../../features/rooms/flow_state.js';
 import {encodePrimaryTank,encodeStrengthenTank,encodeAdvanceTank,encodeEquipSkin,encodeEquipHalo,encodeRenameCharacter,
   encodeUseCosmetic,encodePlayerSettingFlags,encodePlayerOptions} from '../codecs/meta_protocol.js';
 import {encodePurchase,encodeGuildAction} from '../codecs/account_protocol.js';
 import {encodeJoinRoom,encodeRoomOp,encodeStartMatch} from '../codecs/room_codecs.js';
 import {encodeCrystalAssign} from '../codecs/crystal_protocol.js';
 import {isBattleMap as isPKMap,isBattleMode as isPKMode} from '../../gameplay/game_modes.js';
-import {NormalShopTransactions,createNormalShopState} from '../../../m81345_shop_transactions.js';
+import {NormalShopTransactions,createNormalShopState} from '../../features/shop/shop_transactions.js';
 
 const outside = ['lobby','room'];
 const tip = packet => packet.params?.join('\n') || `Server từ chối yêu cầu (${packet.errorId}).`;

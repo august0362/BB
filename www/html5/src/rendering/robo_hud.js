@@ -2,7 +2,7 @@ import {NATIVE_KEYCAPS} from './keycaps_art.js';
 import {cooldownView} from '../gameplay/combat_state.js';
 import {selfKdaView} from '../gameplay/team_hud_state.js';
 import {nativeHonorLayout, nativeHonorPhase, roboKillBannerPresentation} from './kill_banner.js';
-import {bindNativeSkillTooltip} from '../../m85_tank_ui.js';
+import {bindNativeSkillTooltip} from '../features/garage/tank_ui.js';
 import {modeScoreView} from './objectives.js';
 import {isDeathMap,deathBannerView} from './death.js';
 import {m81338VisualExternal} from '../resources/loaders/level_looks.js';

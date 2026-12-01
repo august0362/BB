@@ -2,7 +2,7 @@ import {M8Connection} from './meta_handler.js';
 import {encodeCreateRoom,encodeRoomOp} from '../codecs/room_codecs.js';
 import {encodeEquipCompanion,encodeFeedCompanion,encodeStrengthenCompanion,
   encodeRankCompanion,encodeTransferCompanion,encodeEnterPve,encodePveRecord,encodeBuyThew,isPveRequestMap,pveNormalMapId} from '../codecs/pve_companion_protocol.js';
-import {createCompanionState,createPveState,applyCompanionPacket,applyPvePacket,pveRoomDifficulty} from '../../../m81314_state.js';
+import {createCompanionState,createPveState,applyCompanionPacket,applyPvePacket,pveRoomDifficulty} from '../../features/pve/pve_companion_state.js';
 
 export class M81314Connection extends M8Connection{
   emptyState(){return {...super.emptyState(),companions:createCompanionState(),pve:createPveState()};}

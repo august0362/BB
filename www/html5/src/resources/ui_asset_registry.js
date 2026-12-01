@@ -4,7 +4,7 @@ import {element,assetImage} from '../core/dom_helpers.js';
 import {M82MenuAnimations} from '../core/menu_animation.js';
 import {nativeTankHalo,nativePortraitViewport} from './loaders/tank_presentation.js';
 import {prepareM83BattleHalo} from '../rendering/battle_halo.js';
-import {fitSelectionPreview,selectionHeadIsSheet} from '../../m8132_selection_preview.js';
+import {fitSelectionPreview,selectionHeadIsSheet} from '../features/rooms/selection_preview.js';
 import {loadPveCatalog} from './loaders/pve_companion_assets.js';
 import {hydrateM6Catalog} from './battle_catalog_loader.js';
 import {loadPvePresentation,mergePveMenus} from './loaders/pve_presentation.js';

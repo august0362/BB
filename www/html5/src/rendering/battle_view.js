@@ -25,7 +25,7 @@ import {NativeSpeedTrail} from './speed_trail.js';
 import {NativeCannonPresentation, remoteIronmanTimingAngle} from '../resources/loaders/cannon_presentation.js';
 import {nativeHaloBuffVector, nativeHaloSample} from './battle_halo.js';
 import {BattleRenderRecovery, battleReloadUrl} from '../diagnostics/battle_recovery.js';
-import {M86Postmatch} from '../../m86_postmatch.js';
+import {M86Postmatch} from '../features/postmatch/postmatch.js';
 import {portalFrame} from '../gameplay/pk_maps.js';
 import {battleMapName as pkMapName,battleObjectiveText as pkObjectiveText,isPracticeRoom} from '../gameplay/game_modes.js';
 import {drawNativeFlags} from './objectives.js';

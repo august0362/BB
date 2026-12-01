@@ -1,7 +1,7 @@
 import {M81329Connection} from './mail_handler.js';
 import {encodeEnterWorldBoss,encodeOpenWorldBoss,encodeCloseWorldBoss,
   encodeWorldBossMeta,isWorldBossScene} from '../codecs/world_boss_protocol.js';
-import {createWorldBossState,applyWorldBossPacket,worldBossView} from '../../../m81330_state.js';
+import {createWorldBossState,applyWorldBossPacket,worldBossView} from '../../features/world_boss/world_boss_state.js';
 
 export class M81330Connection extends M81329Connection{
   emptyState(){return {...super.emptyState(),worldBoss:createWorldBossState()};}

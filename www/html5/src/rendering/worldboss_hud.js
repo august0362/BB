@@ -1,5 +1,5 @@
 import {isWorldBossScene} from '../network/codecs/world_boss_protocol.js';
-import {worldBossClock} from '../../m81330_state.js';
+import {worldBossClock} from '../features/world_boss/world_boss_state.js';
 const number=value=>new Intl.NumberFormat('vi-VN').format(value);
 const time=seconds=>seconds===null?'—:—':`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
 

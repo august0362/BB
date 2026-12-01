@@ -1,23 +1,23 @@
-import {buildNativeHall,updateNativeHall,buildNativeRoom,updateNativeRoom} from '../../m84_flow.js';
-import {createSelectionTankInfo} from '../../m81_selection_info.js';
-import {createNativePanel} from '../../m81_native_panel.js';
-import {selectionTanks,SELECTION_CATEGORIES} from '../../m81_flow_layout.js';
-import {M86LoadingView,preloadLoadingRoster} from '../../m86_loading.js';
+import {buildNativeHall,updateNativeHall,buildNativeRoom,updateNativeRoom} from '../features/rooms/flow.js';
+import {createSelectionTankInfo} from '../features/rooms/selection_info.js';
+import {createNativePanel} from '../features/lobby/native_panel.js';
+import {selectionTanks,SELECTION_CATEGORIES} from '../features/rooms/flow_layout.js';
+import {M86LoadingView,preloadLoadingRoster} from '../features/rooms/loading.js';
 import {M8UIAssets} from '../resources/ui_asset_registry.js';
 import {element,actionButton,assetImage,field,selectInput,textInput,note,numberText,setText} from '../core/dom_helpers.js';
 import {selectedPrimaryTank} from '../core/meta_state.js';
-import {selectionSecondsLeft} from '../../m8_flow_state.js';
-import {M81Settings} from '../../m81_settings.js';
-import {createSettingsSurface} from '../../m85_settings_host.js';
+import {selectionSecondsLeft} from '../features/rooms/flow_state.js';
+import {M81Settings} from '../features/settings/settings.js';
+import {createSettingsSurface} from '../features/settings/settings_host.js';
 import {M82MenuAudio} from '../audio/menu_audio.js';
-import {createSelectionExtras} from '../../m82_selection_extras.js';
+import {createSelectionExtras} from '../features/rooms/selection_extras.js';
 import {flashOutsideLayout,outsideModalScreen} from '../core/flash_layout.js';
-import {FLASH_CURRENCIES,createFlashCharacterChrome,createNativeCurrency,nativeMenuFilters} from '../../m83_chrome.js';
+import {FLASH_CURRENCIES,createFlashCharacterChrome,createNativeCurrency,nativeMenuFilters} from '../features/lobby/chrome.js';
 import {BATTLE_MAPS as PK_MAPS,isBattleMode as isPKMode,battleMapName as pkMapName} from '../gameplay/game_modes.js';
-import {M81314Pve} from '../../m81314_pve.js';
-import {M81330WorldBoss} from '../../m81330_worldboss_ui.js';
+import {M81314Pve} from '../features/pve/pve.js';
+import {M81330WorldBoss} from '../features/world_boss/worldboss_ui.js';
 import {isWorldBossScene} from '../network/codecs/world_boss_protocol.js';
-import {BOT_AI_OPTIONS,createRoomInvitationBanner} from '../../m81337_rooms_ui.js';
+import {BOT_AI_OPTIONS,createRoomInvitationBanner} from '../features/rooms/rooms_ui.js';
 
 const mapName=pkMapName;
 const busyPhases=new Set(['web','auth','gate','sync','reconnecting']);
@@ -193,26 +193,26 @@ export class M8UI {
     if(screen==='loading')this.buildLoading();
     try {
       if(screen==='garage'||screen==='crystals') {
-        const module=await import(screen==='garage'?'../../m8_garage.js':'../../m8_crystals.js');
+        const module=await import(screen==='garage'?'../features/garage/garage.js':'../features/crystals/crystals.js');
         if(this.screenToken!==token)return;
         const Constructor=screen==='garage'?module.M8Garage:module.M8Crystals;
         this.controller=new Constructor({host:this.content,client:this.client,
           catalog:screen==='garage'?this.assets.garage:this.assets.crystals,assets:this.assets,run:this.run,onClose:()=>this.navigate('lobby'),onLevelUp:()=>this.menuAudio.effect('levelUp'),onStageSize:size=>{this.dialogStage=size;this.resize();}});
       } else if(screen==='companions'||screen==='pve'){
-        const Constructor=screen==='pve'?M81314Pve:(await import('../../m81314_companions.js')).M81314Companions;
+        const Constructor=screen==='pve'?M81314Pve:(await import('../features/pve/companions.js')).M81314Companions;
         if(this.screenToken!==token)return;
         if(screen==='pve'&&restoreUnderlay&&this.pvePageController){
           this.controller=this.pvePageController;this.pvePageController=null;
         }else this.controller=new Constructor({host:this.content,client:this.client,assets:this.assets,
           catalog:this.assets.pve,run:this.run,onClose:()=>this.navigate('lobby')});
       } else if(screen==='mailbox'){
-        const {M81329Mailbox}=await import('../../m81329_mail_ui.js');if(this.screenToken!==token)return;
+        const {M81329Mailbox}=await import('../features/mail/mail_ui.js');if(this.screenToken!==token)return;
         this.controller=new M81329Mailbox({host:this.content,client:this.client,assets:this.assets,onClose:()=>this.navigate('lobby')});
       } else if(screen==='worldboss'){
         this.controller=new M81330WorldBoss({host:this.content,client:this.client,assets:this.assets,run:this.run,
           onClose:()=>this.navigate('lobby'),onInventory:()=>this.navigate('inventory')});
       } else if(['inventory','shop','profile','military','leaderboard','guild'].includes(screen)) {
-        const {M8AccountUI}=await import('../../m8_account_ui.js');if(this.screenToken!==token)return;
+        const {M8AccountUI}=await import('../features/lobby/account_ui.js');if(this.screenToken!==token)return;
         const accountReturn=previousScreen==='worldboss'?'worldboss':'lobby';
         this.controller=new M8AccountUI({host:this.content,client:this.client,catalog:this.assets.account,
           assets:this.assets,run:this.run,section:screen,onClose:()=>this.navigate(accountReturn),onSection:section=>{this.screen=section;this.menuAudio.setScreen(section,this.state?.play?.phase);this.host.dataset.screen=section;this.resize();this.updateChrome(section);}});

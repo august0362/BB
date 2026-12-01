@@ -1,6 +1,6 @@
-import {createNativePanel} from '../../m81_native_panel.js';
+import {createNativePanel} from '../features/lobby/native_panel.js';
 import {element, nativeText} from '../core/dom_helpers.js';
-import {renderNativePaging} from '../../m81_num_paging.js';
+import {renderNativePaging} from '../features/lobby/num_paging.js';
 
 const NAMES={5500002:'Vòng Sáng Lam',5500004:'Quán Quân Team League',5500005:'Vòng Sáng Tím',
   5500006:'Vòng Sáng Đỏ',5500007:'Vòng Sáng Vàng'};
