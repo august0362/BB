@@ -104,6 +104,29 @@ export function luffyCastState(kit, actor, now) {
     channelRemaining: channel?.expiresAt == null ? null : Math.max(0, channel.expiresAt - now)};
 }
 
+function drawGatlingFan(kit, profile, cast, length, sequence, frameIndex, draw) {
+  const {start, end, gear, role, caster} = cast;
+  const [, front, , rear] = sequence.extent;
+  const heading = Math.atan2(end.y - start.y, end.x - start.x);
+  const muzzleOffset = kit.muzzle[gear];
+  const originX = start.x - Math.cos(heading) * muzzleOffset;
+  const originY = start.y - Math.sin(heading) * muzzleOffset;
+  const spread = profile.channelAngle * Math.PI / 540;
+  const radius = length + muzzleOffset;
+  // All three streaks start at the muzzle. Their ends follow the same arc as
+  // the server cone, which is measured from the center of the hull.
+  for (const turn of [-spread, 0, spread]) {
+    const dx = originX + Math.cos(heading + turn) * radius - start.x;
+    const dy = originY + Math.sin(heading + turn) * radius - start.y;
+    const direction = Math.atan2(dy, dx);
+    const scaleY = Math.hypot(dx, dy) / (rear - front);
+    draw({sequence, frameIndex, role, caster, angle: direction + Math.PI / 2,
+      x: start.x + Math.cos(direction) * rear * scaleY,
+      y: start.y + Math.sin(direction) * rear * scaleY,
+      scaleX: turn === 0 ? .74 : .54, scaleY});
+  }
+}
+
 export class LuffyEffects {
   constructor() { this.active = new Map(); }
 
@@ -140,6 +163,12 @@ export class LuffyEffects {
       const age = now - cast.startedAt;
       if (age >= duration) { this.active.delete(key); continue; }
       if (age < 0) continue;
+      if (role === 'space_gatling' && gear === 3 && sequence.extent && length > 0) {
+        // Fit the original Gear 4 atlas playback into the shorter channel.
+        const frameMs = sequence.frameMs * profile.channelMs / 600;
+        drawGatlingFan(kit, profile, cast, length, sequence, Math.floor(age / frameMs), draw);
+        continue;
+      }
       let frameIndex = Math.floor(age / sequence.frameMs);
       let x = start.x, y = start.y, angle = 0, scaleX = 1, scaleY = 1;
       if (role === 'haki_activation' && gear === 3) scaleX = scaleY = kit.shockwaveRadius / 100;

@@ -120,7 +120,7 @@ Source: [luffy_actions.py](https://github.com/VuongGiaKayn98/BangBang_Offline/bl
 
 - E1 dashes in the chosen direction and stops at map bounds or blockers. The dash grants no immunity.
 - E2 is available for 3 seconds from the start of E1. The 8-second cooldown starts when E2 is accepted, the recast expires, or death closes the recast. Punch knockback retains the original wall and tank collision damage and stun.
-- Space applies five 91% ATK hits, for 455% total before mitigation. Visual punches follow the 24 FPS atlas and add no damage events. The cooldown is 25 seconds.
+- Space applies five 91% ATK hits, for 455% total before mitigation. Visual punches use the 24 FPS source atlas and add no damage events. Gear 4 plays the atlas at a faster rate. The cooldown is 25 seconds. Gear 4 fires into a 96-degree cone with three visible trails from the muzzle.
 
 ### 3.4 Contextual R
 
@@ -136,7 +136,7 @@ When R is pressed, resolve state server-side:
 | Base | 1 or immediately | 1.00 | 1.00 / 1.00 | 336 / 1050 | 360 / 72 / 240 | 124% ATK, 65 / 120 ms | 1.00 s |
 | Gear 2 | 4 or 1 min | 1.12 | 1.25 / 1.00 | 380 / 1540 | 375 / 80 / 220 | 124% ATK, 35 / 70 ms | 0.75 s |
 | Gear 3 | 8 or 3 min | 0.96 | 0.90 / 1.12 | 336 / 875 | 400 / 118 / 285 | 147% ATK, 125 / 180 ms | 1.35 s |
-| Gear 4 | 12 or 5 min | 1.16 | 1.40 / 1.16 | 408 / 1730 | 420 / 104 / 265 | 139% ATK, 30 / 55 ms | 0.60 s |
+| Gear 4 | 12 or 5 min | 1.16 | 1.40 / 1.16 | 408 / 1730 | 420 / 104 / 265 | 139% ATK, 30 / 55 ms | 0.45 s |
 
 Map type selects either the level or the elapsed-time condition. Adjust provisional profiles in `server/bangbang/gameplay/tanks/luffy_data.py`.
 

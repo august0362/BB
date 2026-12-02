@@ -284,3 +284,25 @@ def test_seeded_multiplayer_and_marl_on_luffy(size):
         result = actor.cast(10, actor.position, actor.position, actor.id, now)
         traces.append((actor.gear, tuple(result)))
     assert traces[0] == traces[1]
+
+
+def test_gear4_gatling_covers_outer_flanks_and_finishes_in_450_ms():
+    world = match(size=5)
+    actor = world.arena.player
+    now = world.clock.advance(5000)
+    actor.info['luffy_gear'] = 3
+    actor.position = (372, 540)
+    enemies = [other for other in world.arena.actors.values()
+               if other.camp == 2 and not other.info.get('npc_template')]
+    for enemy, point in zip(enemies, [(532, 684), (532, 396), (512, 714), (410, 750), (1000, 540)]):
+        enemy.position = point
+    initial = [enemy.hp for enemy in enemies]
+    assert actor.cast(2, actor.position, (740, 540), 0, now)
+    world.arena.tick(now + 89)
+    assert [enemy.hp for enemy in enemies] == initial
+    world.arena.tick(now + 90)
+    assert [enemy.hp < before for enemy, before in zip(enemies, initial)] == [True, True, False, False, False]
+    world.arena.tick(now + 449)
+    assert actor.channel is not None
+    world.arena.tick(now + 450)
+    assert actor.channel is None

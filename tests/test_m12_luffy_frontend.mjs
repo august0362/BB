@@ -77,3 +77,29 @@ test('Gatling uses timestamp-based 24 FPS, wraps the Gear 3 phase and ends on se
   ex.stop(2, kit.space);
   ex.draw(kit, art, 2220, () => assert.fail('interrupted channel rendered'));
 });
+
+test('Gear 4 Gatling reaches the sides of the cone from one muzzle and ends quickly', {skip: !ready}, () => {
+  const gear = kit.stages[3];
+  assert.equal(gear.channelMs, 450);
+  assert.equal(gear.channelAngle, 96);
+  const effects = new LuffyEffects();
+  const start = {x: 200 + kit.muzzle[3], y: 100}, end = {x: 200 + gear.channelRange, y: 100};
+  effects.receive(kit, art, 7, kit.space, 1000, start, end, {gear: 3, hakiGear: 3});
+  const drawn = [];
+  effects.draw(kit, art, 1125, item => drawn.push(item));
+  assert.equal(drawn.length, 3);
+  const endpoints = drawn.map(item => {
+    assert.equal(item.sequence, art.forms[3].haki_space_gatling);
+    assert.equal(item.frameIndex, 4);
+    const [, front, , rear] = item.sequence.extent;
+    const x = offset => item.x + Math.sin(item.angle) * -offset * item.scaleY;
+    const y = offset => item.y + Math.cos(item.angle) * offset * item.scaleY;
+    assert.ok(Math.abs(x(rear) - start.x) < 0.001);
+    assert.ok(Math.abs(y(rear) - start.y) < 0.001);
+    const dx = x(front) - 200, dy = y(front) - 100;
+    assert.ok(Math.abs(Math.hypot(dx, dy) - gear.channelRange) < .001);
+    return Math.atan2(dy, dx) * 180 / Math.PI;
+  });
+  for (const [index, angle] of [-32, 0, 32].entries()) assert.ok(Math.abs(endpoints[index] - angle) < .001);
+  effects.draw(kit, art, 1450, () => assert.fail('Gatling survived the channel'));
+});
