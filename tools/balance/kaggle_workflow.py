@@ -181,8 +181,8 @@ def _run_episode(seed: int) -> dict:
     t0 = time.perf_counter()
     res = rm(
         scenario="team_3v3",
-        camp1_tanks=(10000019, 10000003, 10000001),
-        camp2_tanks=(10000019, 10000003, 10000001),
+        camp1_tanks=(10000019, 10000003, 10000039),
+        camp2_tanks=(10000019, 10000003, 10000039),
         seed=seed,
         step_ms=50,
         max_steps=800,
@@ -475,12 +475,15 @@ def poll_and_download_kernel(
     status_str = "unknown"
     failure_msg = ""
     while time.perf_counter() - t0 < timeout_s:
-        st = api.kernels_status(kernel_ref)
-        status_str = str(getattr(st, "status", st)).lower()
-        failure_msg = str(getattr(st, "failure_message", "") or "")
-        print(f"  [kaggle] {slug_name}: status={status_str} elapsed={round(time.perf_counter() - t0, 1)}s", flush=True)
-        if "complete" in status_str or "error" in status_str or "cancel" in status_str:
-            break
+        try:
+            st = api.kernels_status(kernel_ref)
+            status_str = str(getattr(st, "status", st)).lower()
+            failure_msg = str(getattr(st, "failure_message", "") or "")
+            print(f"  [kaggle] {slug_name}: status={status_str} elapsed={round(time.perf_counter() - t0, 1)}s", flush=True)
+            if "complete" in status_str or "error" in status_str or "cancel" in status_str:
+                break
+        except Exception as exc:
+            print(f"  [kaggle] transient poll error ({type(exc).__name__}): retrying...", flush=True)
         time.sleep(poll_interval_s)
     elapsed_s = round(time.perf_counter() - t0, 2)
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,1740 @@
+{
+  "schema_version": 1,
+  "configs_evaluated": 44,
+  "total_matches": 1408,
+  "total_ticks": 864041,
+  "elapsed_s": 1077.97,
+  "scenario_weights": {
+    "stationary_1v1": 0.12,
+    "open_move_1v1": 0.14,
+    "evasion_1v1": 0.12,
+    "kite_pursuit_1v1": 0.12,
+    "obstacles_1v1": 0.12,
+    "team_3v3": 0.14,
+    "team_5v5": 0.12,
+    "objective_3v3": 0.12
+  },
+  "weight_sensitivity": {
+    "team_heavy": {
+      "mean_abs_diff": 8.4205,
+      "max_abs_diff": 24.5
+    },
+    "duel_heavy": {
+      "mean_abs_diff": 8.517,
+      "max_abs_diff": 26.5
+    }
+  },
+  "valid_input_domain": {
+    "hp": [
+      3045.0,
+      7328.0
+    ],
+    "physical_attack": [
+      260.0,
+      420.0
+    ],
+    "energy_attack": [
+      294.0,
+      410.0
+    ],
+    "physical_armor": [
+      114.0,
+      333.0
+    ],
+    "energy_armor": [
+      108.0,
+      344.0
+    ],
+    "physical_pen": [
+      23.0,
+      60.0
+    ],
+    "energy_pen": [
+      26.0,
+      59.0
+    ],
+    "fire_interval_ms": [
+      450.0,
+      1357.0
+    ],
+    "move_speed": [
+      150.0,
+      185.0
+    ],
+    "fire_range": [
+      336.0,
+      552.0
+    ]
+  },
+  "formula_comparison": {
+    "split_sizes": {
+      "train": 30,
+      "val": 7,
+      "test": 7
+    },
+    "models": {
+      "analytical_b0": {
+        "train": {
+          "rmse": 69.3647,
+          "mae": 65.8745,
+          "r2": -11.5035,
+          "n": 30
+        },
+        "val": {
+          "rmse": 70.7327,
+          "mae": 68.6076,
+          "r2": -22.4282,
+          "n": 7
+        },
+        "test": {
+          "rmse": 77.124,
+          "mae": 73.9255,
+          "r2": -9.4939,
+          "n": 7
+        }
+      },
+      "simple_linear": {
+        "intercept": 57.548322,
+        "coefficients": {
+          "log_eff_dps": 25.746761,
+          "log_eff_ehp": 21.98247,
+          "log_range_ratio": 10.547586,
+          "log_speed_ratio": 5.394656,
+          "log_proj_speed_ratio": -6.793744
+        },
+        "train": {
+          "rmse": 13.1088,
+          "mae": 10.0032,
+          "r2": 0.5534,
+          "n": 30
+        },
+        "val": {
+          "rmse": 10.8777,
+          "mae": 7.6604,
+          "r2": 0.4459,
+          "n": 7
+        },
+        "test": {
+          "rmse": 15.1395,
+          "mae": 11.4748,
+          "r2": 0.5956,
+          "n": 7
+        }
+      },
+      "interaction_linear": {
+        "intercept": 58.611235,
+        "coefficients": {
+          "log_eff_dps": 22.888068,
+          "log_eff_ehp": 19.782632,
+          "log_range_ratio": 8.833306,
+          "log_speed_ratio": 5.270162,
+          "log_proj_speed_ratio": -6.779468,
+          "log_eff_dps_x_log_eff_ehp": 13.867468,
+          "log_range_x_log_speed": 0.359759,
+          "log_range_x_log_dps": 5.993345,
+          "hp_armor_balance": -6.428371
+        },
+        "train": {
+          "rmse": 12.6496,
+          "mae": 9.7561,
+          "r2": 0.5842,
+          "n": 30
+        },
+        "val": {
+          "rmse": 11.0027,
+          "mae": 8.0282,
+          "r2": 0.4331,
+          "n": 7
+        },
+        "test": {
+          "rmse": 15.7023,
+          "mae": 12.4899,
+          "r2": 0.565,
+          "n": 7
+        }
+      }
+    },
+    "selected_model": "simple_linear"
+  },
+  "provisional_budget_range": [
+    95.0,
+    105.0
+  ],
+  "roster_b_scores": [
+    {
+      "tank_id": 10000001,
+      "name": "Iron Man",
+      "primary_role": "Mage",
+      "basic_school": "physical",
+      "b0_analytical": 100.28,
+      "b_predicted": 58.75,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "physical_attack": 2.5768,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3205,
+        "fire_range": 1.0155
+      }
+    },
+    {
+      "tank_id": 10000002,
+      "name": "Groot",
+      "primary_role": "Defender",
+      "basic_school": "energy",
+      "b0_analytical": 153.36,
+      "b_predicted": 74.19,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "physical_armor": 0.5642,
+        "energy_armor": 0.5517,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4136,
+        "fire_range": 1.0672
+      }
+    },
+    {
+      "tank_id": 10000003,
+      "name": "Panda",
+      "primary_role": "Defender",
+      "basic_school": "physical",
+      "b0_analytical": 150.88,
+      "b_predicted": 73.32,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.5703,
+        "energy_armor": 0.5562,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4234,
+        "fire_range": 1.0743
+      }
+    },
+    {
+      "tank_id": 10000008,
+      "name": "Spider Man",
+      "primary_role": "Assassin",
+      "basic_school": "energy",
+      "b0_analytical": 104.61,
+      "b_predicted": 60.2,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3572,
+        "fire_range": 0.8857
+      }
+    },
+    {
+      "tank_id": 10000019,
+      "name": "Gundam",
+      "primary_role": "Marksman",
+      "basic_school": "energy",
+      "b0_analytical": 150.93,
+      "b_predicted": 78.05,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.2972,
+        "fire_range": 1.3813
+      }
+    },
+    {
+      "tank_id": 10000029,
+      "name": "Chopper",
+      "primary_role": "Support",
+      "basic_school": "energy",
+      "b0_analytical": 94.45,
+      "b_predicted": 56.63,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3277,
+        "fire_range": 0.7738
+      }
+    },
+    {
+      "tank_id": 10000030,
+      "name": "Dark Knight",
+      "primary_role": "Marksman",
+      "basic_school": "physical",
+      "b0_analytical": 138.07,
+      "b_predicted": 75.62,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.2972,
+        "fire_range": 1.1871
+      }
+    },
+    {
+      "tank_id": 10000031,
+      "name": "Captain",
+      "primary_role": "Support",
+      "basic_school": "physical",
+      "b0_analytical": 108.56,
+      "b_predicted": 59.09,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4578,
+        "energy_armor": 0.4439,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3871,
+        "fire_range": 1.0479
+      }
+    },
+    {
+      "tank_id": 10000032,
+      "name": "Teddy Bear",
+      "primary_role": "Defender",
+      "basic_school": "energy",
+      "b0_analytical": 161.61,
+      "b_predicted": 77.37,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.5648,
+        "energy_armor": 0.5517,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4136,
+        "fire_range": 0.7499
+      }
+    },
+    {
+      "tank_id": 10000033,
+      "name": "Pea Shooter",
+      "primary_role": "Marksman",
+      "basic_school": "energy",
+      "b0_analytical": 146.63,
+      "b_predicted": 78.56,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3039,
+        "fire_range": 1.1503
+      }
+    },
+    {
+      "tank_id": 10000034,
+      "name": "Hulk",
+      "primary_role": "Defender",
+      "basic_school": "physical",
+      "b0_analytical": 140.78,
+      "b_predicted": 69.63,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.5604,
+        "energy_armor": 0.5535,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.4235,
+        "fire_range": 1.0744
+      }
+    },
+    {
+      "tank_id": 10000035,
+      "name": "Pegasus",
+      "primary_role": "Assassin",
+      "basic_school": "energy",
+      "b0_analytical": 103.21,
+      "b_predicted": 59.64,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3571,
+        "fire_range": 0.8857
+      }
+    },
+    {
+      "tank_id": 10000036,
+      "name": "Ngộ Không",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 114.91,
+      "b_predicted": 61.28,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4865,
+        "energy_armor": 0.467,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.4137,
+        "fire_range": 1.0672
+      }
+    },
+    {
+      "tank_id": 10000037,
+      "name": "Hồ Lô",
+      "primary_role": "Support",
+      "basic_school": "energy",
+      "b0_analytical": 95.96,
+      "b_predicted": 57.16,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3351,
+        "fire_range": 0.7793
+      }
+    },
+    {
+      "tank_id": 10000038,
+      "name": "Ghost Rider",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 109.79,
+      "b_predicted": 63.53,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4239,
+        "energy_armor": 0.4145,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3351,
+        "fire_range": 0.7793
+      }
+    },
+    {
+      "tank_id": 10000039,
+      "name": "Thor",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 96.31,
+      "b_predicted": 57.79,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "physical_armor": 0.4054,
+        "energy_armor": 0.4109,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3205,
+        "fire_range": 0.7686
+      }
+    },
+    {
+      "tank_id": 10000040,
+      "name": "Người Sói",
+      "primary_role": "Defender",
+      "basic_school": "physical",
+      "b0_analytical": 137.84,
+      "b_predicted": 69.03,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.5676,
+        "energy_armor": 0.5604,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.4043,
+        "fire_range": 1.0605
+      }
+    },
+    {
+      "tank_id": 10000041,
+      "name": "Legolas",
+      "primary_role": "Marksman",
+      "basic_school": "physical",
+      "b0_analytical": 138.7,
+      "b_predicted": 76.15,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.2908,
+        "fire_range": 1.1825
+      }
+    },
+    {
+      "tank_id": 10000042,
+      "name": "Songoku",
+      "primary_role": "Fighter",
+      "basic_school": "energy",
+      "b0_analytical": 124.87,
+      "b_predicted": 65.92,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4572,
+        "energy_armor": 0.4476,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3954,
+        "fire_range": 1.0541
+      }
+    },
+    {
+      "tank_id": 10000043,
+      "name": "Thánh Gióng",
+      "primary_role": "Marksman",
+      "basic_school": "physical",
+      "b0_analytical": 144.04,
+      "b_predicted": 76.98,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3183,
+        "fire_range": 1.2025
+      }
+    },
+    {
+      "tank_id": 10000044,
+      "name": "Naruto",
+      "primary_role": "Assassin",
+      "basic_school": "physical",
+      "b0_analytical": 107.66,
+      "b_predicted": 62.8,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4002,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3351,
+        "fire_range": 0.8244
+      }
+    },
+    {
+      "tank_id": 10000045,
+      "name": "Bọt Biển",
+      "primary_role": "Defender",
+      "basic_school": "energy",
+      "b0_analytical": 163.24,
+      "b_predicted": 77.87,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.5691,
+        "energy_armor": 0.5575,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4136,
+        "fire_range": 0.7499
+      }
+    },
+    {
+      "tank_id": 10000046,
+      "name": "Luffy",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 130.14,
+      "b_predicted": 69.8,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4428,
+        "energy_armor": 0.4184,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3571,
+        "fire_range": 0.8856
+      }
+    },
+    {
+      "tank_id": 10000047,
+      "name": "Pikachu",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 113.03,
+      "b_predicted": 64.97,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4284,
+        "energy_armor": 0.419,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3277,
+        "fire_range": 0.7738
+      }
+    },
+    {
+      "tank_id": 10000048,
+      "name": "Sát thủ",
+      "primary_role": "Assassin",
+      "basic_school": "physical",
+      "b0_analytical": 98.85,
+      "b_predicted": 57.55,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4082,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3495,
+        "fire_range": 0.8801
+      }
+    },
+    {
+      "tank_id": 10000049,
+      "name": "Transformer",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 104.23,
+      "b_predicted": 61.56,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.405,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3205,
+        "fire_range": 0.7686
+      }
+    },
+    {
+      "tank_id": 10000050,
+      "name": "Thợ Săn Thời Gian",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 102.07,
+      "b_predicted": 59.85,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4098,
+        "energy_armor": 0.4006,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3351,
+        "fire_range": 0.7792
+      }
+    },
+    {
+      "tank_id": 10000051,
+      "name": "Sơn Tinh",
+      "primary_role": "Marksman",
+      "basic_school": "physical",
+      "b0_analytical": 135.49,
+      "b_predicted": 73.54,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3183,
+        "fire_range": 1.2025
+      }
+    },
+    {
+      "tank_id": 10000052,
+      "name": "Bí Ngô Vương",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 102.45,
+      "b_predicted": 60.57,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4096,
+        "energy_armor": 0.4157,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3351,
+        "fire_range": 0.7792
+      }
+    },
+    {
+      "tank_id": 10000053,
+      "name": "Superman",
+      "primary_role": "Defender",
+      "basic_school": "physical",
+      "b0_analytical": 149.22,
+      "b_predicted": 72.89,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.5581,
+        "energy_armor": 0.5483,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.4137,
+        "fire_range": 1.0672
+      }
+    },
+    {
+      "tank_id": 10000054,
+      "name": "Ông già Noel",
+      "primary_role": "Support",
+      "basic_school": "energy",
+      "b0_analytical": 96.25,
+      "b_predicted": 57.26,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3352,
+        "fire_range": 0.7792
+      }
+    },
+    {
+      "tank_id": 10000055,
+      "name": "Kakashi",
+      "primary_role": "Assassin",
+      "basic_school": "energy",
+      "b0_analytical": 97.06,
+      "b_predicted": 56.58,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3495,
+        "fire_range": 0.8801
+      }
+    },
+    {
+      "tank_id": 10000056,
+      "name": "Quan Công",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 125.89,
+      "b_predicted": 65.47,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.5216,
+        "energy_armor": 0.5077,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4136,
+        "fire_range": 1.0672
+      }
+    },
+    {
+      "tank_id": 10000057,
+      "name": "Dracula",
+      "primary_role": "Mage",
+      "basic_school": "physical",
+      "b0_analytical": 104.68,
+      "b_predicted": 59.87,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4104,
+        "energy_armor": 0.4176,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3572,
+        "fire_range": 0.8857
+      }
+    },
+    {
+      "tank_id": 10000058,
+      "name": "Medusa",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 102.54,
+      "b_predicted": 61.06,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "energy_attack": 2.5768,
+        "energy_armor": 0.403,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3137,
+        "fire_range": 0.7637
+      }
+    },
+    {
+      "tank_id": 10000059,
+      "name": "Phượng Hoàng Lửa",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 101.71,
+      "b_predicted": 60.4,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4137,
+        "energy_armor": 0.4119,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3137,
+        "fire_range": 0.8088
+      }
+    },
+    {
+      "tank_id": 10000060,
+      "name": "Minion",
+      "primary_role": "Mage",
+      "basic_school": "physical",
+      "b0_analytical": 91.73,
+      "b_predicted": 55.3,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4242,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3277,
+        "fire_range": 0.7738
+      }
+    },
+    {
+      "tank_id": 10000061,
+      "name": "Thiên Thần",
+      "primary_role": "Support",
+      "basic_school": "dual_physical_energy",
+      "b0_analytical": 112.26,
+      "b_predicted": 60.39,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 1.2876,
+        "energy_attack": 1.2876,
+        "physical_armor": 0.4613,
+        "energy_armor": 0.4517,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4137,
+        "fire_range": 1.0672
+      }
+    },
+    {
+      "tank_id": 10000062,
+      "name": "Optimus Prime",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 112.6,
+      "b_predicted": 60.09,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4733,
+        "energy_armor": 0.4636,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4136,
+        "fire_range": 1.0673
+      }
+    },
+    {
+      "tank_id": 10000063,
+      "name": "Thạch Sanh",
+      "primary_role": "Marksman",
+      "basic_school": "physical",
+      "b0_analytical": 147.06,
+      "b_predicted": 78.54,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3109,
+        "fire_range": 1.1971
+      }
+    },
+    {
+      "tank_id": 10000064,
+      "name": "Ichigo",
+      "primary_role": "Assassin",
+      "basic_school": "physical",
+      "b0_analytical": 110.47,
+      "b_predicted": 62.87,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4343,
+        "energy_armor": 0.4132,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3422,
+        "fire_range": 0.8748
+      }
+    },
+    {
+      "tank_id": 10000065,
+      "name": "Tiên Cá",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 101.71,
+      "b_predicted": 60.75,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4017,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3205,
+        "fire_range": 0.7686
+      }
+    },
+    {
+      "tank_id": 10000066,
+      "name": "Edwina Knight",
+      "primary_role": "Defender",
+      "basic_school": "energy",
+      "b0_analytical": 139.28,
+      "b_predicted": 69.69,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.5648,
+        "energy_armor": 0.5522,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4044,
+        "fire_range": 1.0604
+      }
+    },
+    {
+      "tank_id": 10000067,
+      "name": "Triệu Vân",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 145.47,
+      "b_predicted": 73.91,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4982,
+        "energy_armor": 0.4791,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3791,
+        "fire_range": 1.0421
+      }
+    },
+    {
+      "tank_id": 10000069,
+      "name": "Bò Cạp Độc",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 103.13,
+      "b_predicted": 60.43,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4016,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3277,
+        "fire_range": 0.8585
+      }
+    },
+    {
+      "tank_id": 10000070,
+      "name": "Deadpool",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 128.45,
+      "b_predicted": 67.36,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4786,
+        "energy_armor": 0.4673,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3871,
+        "fire_range": 1.0479
+      }
+    },
+    {
+      "tank_id": 10000071,
+      "name": "Joker",
+      "primary_role": "Mage",
+      "basic_school": "physical",
+      "b0_analytical": 114.87,
+      "b_predicted": 65.81,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4276,
+        "energy_armor": 0.4136,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3429,
+        "fire_range": 0.785
+      }
+    },
+    {
+      "tank_id": 10000072,
+      "name": "Apocalypse",
+      "primary_role": "Marksman",
+      "basic_school": "physical",
+      "b0_analytical": 146.27,
+      "b_predicted": 78.49,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.2972,
+        "fire_range": 1.1871
+      }
+    },
+    {
+      "tank_id": 10000073,
+      "name": "Baymax",
+      "primary_role": "Support",
+      "basic_school": "physical",
+      "b0_analytical": 108.5,
+      "b_predicted": 58.65,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4596,
+        "energy_armor": 0.4542,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4043,
+        "fire_range": 1.0604
+      }
+    },
+    {
+      "tank_id": 10000074,
+      "name": "Điêu Thuyền",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 120.83,
+      "b_predicted": 68.4,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "physical_armor": 0.4176,
+        "energy_armor": 0.4182,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3277,
+        "fire_range": 0.7738
+      }
+    },
+    {
+      "tank_id": 10000075,
+      "name": "Lữ Bố",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 127.87,
+      "b_predicted": 66.66,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4891,
+        "energy_armor": 0.4735,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4044,
+        "fire_range": 1.0604
+      }
+    },
+    {
+      "tank_id": 10000076,
+      "name": "Kaneki - Ghoul",
+      "primary_role": "Defender",
+      "basic_school": "physical",
+      "b0_analytical": 141.88,
+      "b_predicted": 70.36,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.5791,
+        "energy_armor": 0.563,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.4137,
+        "fire_range": 1.0672
+      }
+    },
+    {
+      "tank_id": 10000077,
+      "name": "Zoro",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 113.49,
+      "b_predicted": 61.54,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4403,
+        "energy_armor": 0.417,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3791,
+        "fire_range": 1.0421
+      }
+    },
+    {
+      "tank_id": 10000078,
+      "name": "Mikasa",
+      "primary_role": "Assassin",
+      "basic_school": "physical",
+      "b0_analytical": 96.06,
+      "b_predicted": 54.94,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4077,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3572,
+        "fire_range": 0.8856
+      }
+    },
+    {
+      "tank_id": 10000079,
+      "name": "Thủy Tinh",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 115.71,
+      "b_predicted": 65.25,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "physical_armor": 0.4011,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3352,
+        "fire_range": 1.0262
+      }
+    },
+    {
+      "tank_id": 10000080,
+      "name": "Doraemon",
+      "primary_role": "Support",
+      "basic_school": "energy",
+      "b0_analytical": 98.98,
+      "b_predicted": 57.6,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3352,
+        "fire_range": 1.0261
+      }
+    },
+    {
+      "tank_id": 10000081,
+      "name": "Kiếm Thần",
+      "primary_role": "Mage",
+      "basic_school": "physical",
+      "b0_analytical": 103.85,
+      "b_predicted": 60.21,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4038,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3277,
+        "fire_range": 1.0206
+      }
+    },
+    {
+      "tank_id": 10000082,
+      "name": "Na Tra",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 127.35,
+      "b_predicted": 69.75,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4726,
+        "energy_armor": 0.4531,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3138,
+        "fire_range": 1.0105
+      }
+    },
+    {
+      "tank_id": 10000083,
+      "name": "Doctor Strange",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 108.78,
+      "b_predicted": 61.77,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4055,
+        "energy_armor": 0.4133,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3351,
+        "fire_range": 1.0261
+      }
+    },
+    {
+      "tank_id": 10000084,
+      "name": "Gia Cát Lượng",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 109.19,
+      "b_predicted": 62.37,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4093,
+        "energy_armor": 0.4192,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3352,
+        "fire_range": 1.0261
+      }
+    },
+    {
+      "tank_id": 10000085,
+      "name": "Athena",
+      "primary_role": "Support",
+      "basic_school": "energy",
+      "b0_analytical": 98.42,
+      "b_predicted": 56.98,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3351,
+        "fire_range": 1.0261
+      }
+    },
+    {
+      "tank_id": 10000086,
+      "name": "Cửu Vĩ Hồ",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 123.09,
+      "b_predicted": 67.9,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "physical_armor": 0.4016,
+        "energy_armor": 0.4117,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3351,
+        "fire_range": 1.0262
+      }
+    },
+    {
+      "tank_id": 10000087,
+      "name": "Dương Tiễn",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 122.92,
+      "b_predicted": 64.67,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4881,
+        "energy_armor": 0.4698,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.4043,
+        "fire_range": 1.0605
+      }
+    },
+    {
+      "tank_id": 10000088,
+      "name": "Gilgamesh",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 99.92,
+      "b_predicted": 57.74,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "physical_armor": 0.4154,
+        "energy_armor": 0.4218,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3351,
+        "fire_range": 1.0262
+      }
+    },
+    {
+      "tank_id": 10000089,
+      "name": "Star Lord",
+      "primary_role": "Marksman",
+      "basic_school": "energy",
+      "b0_analytical": 132.02,
+      "b_predicted": 73.2,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3039,
+        "fire_range": 1.192
+      }
+    },
+    {
+      "tank_id": 10000090,
+      "name": "Natsu",
+      "primary_role": "Fighter",
+      "basic_school": "energy",
+      "b0_analytical": 117.86,
+      "b_predicted": 62.71,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4885,
+        "energy_armor": 0.484,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3955,
+        "fire_range": 1.054
+      }
+    },
+    {
+      "tank_id": 10000091,
+      "name": "Tào Tháo",
+      "primary_role": "Defender",
+      "basic_school": "physical",
+      "b0_analytical": 137.68,
+      "b_predicted": 69.39,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.561,
+        "energy_armor": 0.5529,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3955,
+        "fire_range": 1.054
+      }
+    },
+    {
+      "tank_id": 10000092,
+      "name": "Hades",
+      "primary_role": "Fighter",
+      "basic_school": "energy",
+      "b0_analytical": 117.2,
+      "b_predicted": 61.45,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4815,
+        "energy_armor": 0.4744,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3791,
+        "fire_range": 1.3484
+      }
+    },
+    {
+      "tank_id": 10000093,
+      "name": "Sasuke",
+      "primary_role": "Assassin",
+      "basic_school": "energy",
+      "b0_analytical": 115.02,
+      "b_predicted": 64.75,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3495,
+        "fire_range": 0.8801
+      }
+    },
+    {
+      "tank_id": 10000094,
+      "name": "Lạc Long Quân",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 131.76,
+      "b_predicted": 68.48,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4779,
+        "energy_armor": 0.4601,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3871,
+        "fire_range": 1.0479
+      }
+    },
+    {
+      "tank_id": 10000095,
+      "name": "Kurumi",
+      "primary_role": "Marksman",
+      "basic_school": "physical",
+      "b0_analytical": 143.74,
+      "b_predicted": 77.86,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4001,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.2972,
+        "fire_range": 1.1454
+      }
+    },
+    {
+      "tank_id": 10000096,
+      "name": "Kirito",
+      "primary_role": "Assassin",
+      "basic_school": "physical",
+      "b0_analytical": 90.87,
+      "b_predicted": 50.68,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4001,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3791,
+        "fire_range": 1.1116
+      }
+    },
+    {
+      "tank_id": 10000097,
+      "name": "Magneto",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 110.82,
+      "b_predicted": 62.83,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "physical_armor": 0.4074,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3352,
+        "fire_range": 1.0262
+      }
+    },
+    {
+      "tank_id": 10000098,
+      "name": "Tư Mã Ý",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 117.73,
+      "b_predicted": 65.83,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4261,
+        "energy_armor": 0.4249,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3351,
+        "fire_range": 1.0261
+      }
+    },
+    {
+      "tank_id": 10000099,
+      "name": "Hoa Mộc Lan",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 129.16,
+      "b_predicted": 67.61,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4751,
+        "energy_armor": 0.456,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3955,
+        "fire_range": 1.054
+      }
+    },
+    {
+      "tank_id": 10000100,
+      "name": "Black Panther",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 133.21,
+      "b_predicted": 69.14,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4673,
+        "energy_armor": 0.45,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4044,
+        "fire_range": 1.0604
+      }
+    },
+    {
+      "tank_id": 10000101,
+      "name": "Sniper",
+      "primary_role": "Assassin",
+      "basic_school": "physical",
+      "b0_analytical": 127.04,
+      "b_predicted": 70.35,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "fire_interval_ms": -2.5769,
+        "move_speed": 1.3011,
+        "fire_range": 1.1511
+      }
+    },
+    {
+      "tank_id": 10000102,
+      "name": "Saitama",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 115.85,
+      "b_predicted": 61.71,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4867,
+        "energy_armor": 0.4688,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4044,
+        "fire_range": 1.0604
+      }
+    },
+    {
+      "tank_id": 10000103,
+      "name": "Ngưu Ma Vương",
+      "primary_role": "Defender",
+      "basic_school": "physical",
+      "b0_analytical": 148.64,
+      "b_predicted": 72.68,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.5689,
+        "energy_armor": 0.5556,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4136,
+        "fire_range": 1.0672
+      }
+    },
+    {
+      "tank_id": 10000104,
+      "name": "Falcon",
+      "primary_role": "Marksman",
+      "basic_school": "energy",
+      "b0_analytical": 131.56,
+      "b_predicted": 73.09,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.2972,
+        "fire_range": 1.1454
+      }
+    },
+    {
+      "tank_id": 10000105,
+      "name": "Hỏa Thần",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 113.56,
+      "b_predicted": 64.09,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "physical_armor": 0.4074,
+        "energy_armor": 0.4014,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3206,
+        "fire_range": 1.0155
+      }
+    },
+    {
+      "tank_id": 10000106,
+      "name": "Elsa",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 105.67,
+      "b_predicted": 61.15,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5769,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3206,
+        "fire_range": 1.0155
+      }
+    },
+    {
+      "tank_id": 10000107,
+      "name": "Hikari",
+      "primary_role": "Support",
+      "basic_school": "energy",
+      "b0_analytical": 104.57,
+      "b_predicted": 60.34,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4212,
+        "energy_armor": 0.4045,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3205,
+        "fire_range": 1.0156
+      }
+    },
+    {
+      "tank_id": 10000108,
+      "name": "Shadowblade",
+      "primary_role": "Assassin",
+      "basic_school": "energy",
+      "b0_analytical": 113.62,
+      "b_predicted": 64.73,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3352,
+        "fire_range": 0.8698
+      }
+    },
+    {
+      "tank_id": 10000109,
+      "name": "Thạch Thần",
+      "primary_role": "Defender",
+      "basic_school": "physical",
+      "b0_analytical": 149.27,
+      "b_predicted": 73.17,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.549,
+        "energy_armor": 0.5382,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.4044,
+        "fire_range": 1.0604
+      }
+    },
+    {
+      "tank_id": 10000110,
+      "name": "Aquaman",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 118.73,
+      "b_predicted": 63.05,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5769,
+        "physical_armor": 0.4855,
+        "energy_armor": 0.4696,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3955,
+        "fire_range": 1.054
+      }
+    },
+    {
+      "tank_id": 10000111,
+      "name": "Tsubasa",
+      "primary_role": "Marksman",
+      "basic_school": "physical",
+      "b0_analytical": 138.54,
+      "b_predicted": 76.19,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.2908,
+        "fire_range": 1.1408
+      }
+    },
+    {
+      "tank_id": 10000112,
+      "name": "Chu Du",
+      "primary_role": "Mage",
+      "basic_school": "energy",
+      "b0_analytical": 115.82,
+      "b_predicted": 65.45,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "energy_attack": 2.5768,
+        "physical_armor": 0.4223,
+        "energy_armor": 0.4187,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3205,
+        "fire_range": 1.0155
+      }
+    },
+    {
+      "tank_id": 10000113,
+      "name": "Nữ Thần Thời Gian",
+      "primary_role": "Support",
+      "basic_school": "energy",
+      "b0_analytical": 106.13,
+      "b_predicted": 56.03,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "energy_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3276,
+        "fire_range": 1.484
+      }
+    },
+    {
+      "tank_id": 10000114,
+      "name": "Night Wing",
+      "primary_role": "Assassin",
+      "basic_school": "physical",
+      "b0_analytical": 107.47,
+      "b_predicted": 61.77,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2,
+        "physical_attack": 2.5768,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3495,
+        "fire_range": 0.8801
+      }
+    },
+    {
+      "tank_id": 10000115,
+      "name": "Daredevil",
+      "primary_role": "Fighter",
+      "basic_school": "physical",
+      "b0_analytical": 115.98,
+      "b_predicted": 62.39,
+      "provisional_budget_flag": "below_95",
+      "top_sensitivities_plus10pct": {
+        "hp": 2.2001,
+        "physical_attack": 2.5768,
+        "physical_armor": 0.4672,
+        "energy_armor": 0.4519,
+        "fire_interval_ms": -2.5768,
+        "move_speed": 1.3871,
+        "fire_range": 1.048
+      }
+    }
+  ],
+  "dataset_sha256": "fc4c85cd48e76a4e4997b887f59aa95c9fe46681d927db71e95129fc1bd25c2a"
+}

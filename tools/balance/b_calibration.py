@@ -42,7 +42,7 @@ from sim_scenarios import (
 )
 
 # Plain single-projectile basic-attack carriers (zero special basic procs when passives/skills off)
-PHYSICAL_CARRIER_ID = 10000001  # Iron Man (physical basic projectile)
+PHYSICAL_CARRIER_ID = 10000019  # Gundam (active physical basic projectile)
 ENERGY_CARRIER_ID = 10000029    # Chopper (energy basic projectile)
 
 

@@ -3,7 +3,7 @@ import {M8BattleAssets} from '../resources/ui_asset_registry.js';
 import {M8UI} from './shell_router.js';
 import {fetchCatalogJson} from '../resources/catalog_cache.ts';
 import {NATIVE_TANK_IDS} from '../gameplay/tank_registry.js';
-import {isRetiredTank} from '../gameplay/roster_policy.js';
+import {isRetiredTank, syncRosterPolicy} from '../gameplay/roster_policy.js';
 
 const byId = id => document.getElementById(id);
 let catalog = {}, assets = {}, lastState = null;
@@ -328,6 +328,7 @@ Object.defineProperty(window, 'bbM8', {value: Object.freeze({snapshot: () => ({
 Promise.all([
   fetchCatalogJson('./tank_catalog.json', {errorMessage: 'Không tải được danh mục hiển thị.'}),
   fetchCatalogJson('./m3_asset_catalog.json', {errorMessage: 'Không tải được danh mục hiển thị.'}),
+  syncRosterPolicy(),
 ]).then(([loadedCatalog, loadedAssets]) => {
   catalog = loadedCatalog;
   assets = loadedAssets;

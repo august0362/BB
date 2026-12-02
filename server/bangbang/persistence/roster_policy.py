@@ -172,3 +172,13 @@ def ensure_active_selected_tank(state: dict, records: list[dict]) -> dict | None
     state["halo_id"] = int(chosen.get("halo_id", 0))
     state["skin_frame_type"] = int(chosen.get("skin_frame_type", 0))
     return chosen
+
+
+def policy_payload() -> dict[str, object]:
+    """Return authoritative JSON-serializable retirement policy for client sync."""
+    return {
+        "schemaVersion": 1,
+        "retirementEnabled": bool(RETIREMENT_ENABLED),
+        "retiredTankIds": sorted(RETIRED_TANKS),
+        "retiredMetadata": {str(tid): dict(meta) for tid, meta in sorted(RETIRED_TANK_METADATA.items())},
+    }

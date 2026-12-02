@@ -20,13 +20,13 @@ if str(SERVER_DIR) not in sys.path:
 from bangbang.engine.combat_math import D
 from bangbang.engine.headless import HeadlessMatchConfig, SimulationWorld
 
-# Controlled reference opponent & teammate pool spanning roles (all Lv6 competitive):
-# Gundam (10000019, Fighter/Balanced), Iron Man (10000001, Mage), Panda (10000003, Defender),
+# Controlled reference opponent & teammate pool spanning roles (all active Lv6 competitive):
+# Gundam (10000019, Fighter/Balanced), Thor (10000039, Mage), Panda (10000003, Defender),
 # Sniper (10000101, Marksman), Chopper (10000029, Support).
 REFERENCE_TANK_ID = 10000019  # Gundam — clean baseline projectile tank
-REFERENCE_TEAMMATES_2 = (10000003, 10000001)  # Panda + Iron Man
-REFERENCE_TEAMMATES_4 = (10000003, 10000001, 10000101, 10000029)
-REFERENCE_OPPONENTS_1V1 = (10000019, 10000001, 10000003)
+REFERENCE_TEAMMATES_2 = (10000003, 10000039)  # Panda + Thor
+REFERENCE_TEAMMATES_4 = (10000003, 10000039, 10000101, 10000029)
+REFERENCE_OPPONENTS_1V1 = (10000019, 10000039, 10000003)
 
 # Default scenario weights for B = 200 * weighted_expected_match_score
 DEFAULT_B_SCENARIO_WEIGHTS: dict[str, float] = {

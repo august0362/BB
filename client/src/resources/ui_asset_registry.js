@@ -22,7 +22,7 @@ import {loadM81334Skins,mergeM81334Menus} from './loaders/skin_pack_2.js';
 import {loadM81335Skins,mergeM81335Menus} from './loaders/skin_pack_3.js';
 import {loadM81335Icons,mergeM81335IconsMenus} from './loaders/skin_icons.js';
 import {loadM81338LevelLooks,mergeM81338LevelLooksMenus,m81338VisualExternal} from './loaders/level_looks.js';
-import {RETIRED_TANK_IDS} from '../gameplay/roster_policy.js';
+import {getRetiredTankIds, syncRosterPolicy} from '../gameplay/roster_policy.js';
 
 /** Counts completed native hash-verified reads during the inherited asset gate.
  * The discovered total can grow. No timer or native progress packet is invented.
@@ -178,9 +178,10 @@ export class M8UIAssets {
     await mergeM81338LevelLooksMenus(this,levelLooks.catalog,{
       'm8_garage_catalog.json':this.garageCatalogSha256,'m81319_tanks_catalog.json':this.m81319TanksSha256,
       'm81335_skins_catalog.json':skins35.sha256});
+    await syncRosterPolicy();
     // M10 post-chain overlay: exclude retired tanks from selection/upgrade/recommendation UI
     // while keeping baseline SHA-256 catalogs and battle assets untouched.
-    for(const retiredId of RETIRED_TANK_IDS){
+    for(const retiredId of getRetiredTankIds()){
       const key=String(retiredId);
       if(this.garage?.tanks?.[key]){
         this.garage.tanks[key].deferred=true;

@@ -1,0 +1,46 @@
+{
+  "stage": "kaggle_cpu_pilot",
+  "accelerator": "CPU_ONLY",
+  "accelerator_rationale": "Headless combat engine is integer/Decimal Python + C++ geometry; CPU parallel processes maximize throughput without consuming GPU/TPU quota.",
+  "cpu_count": 4,
+  "workers_tested": 4,
+  "warmup_info": {
+    "db_path": "/kaggle/working/headless_templates.sqlite3",
+    "map_ids": [
+      7,
+      19,
+      20
+    ],
+    "accel": {
+      "requested": "auto",
+      "active": "cpp",
+      "abi_version": 1,
+      "checkpoint": "cpp",
+      "scope": "map rectangle queries, native nine-cell walking, checkpoint graph construction",
+      "checkpoint_source_sha256": "7927eb355b5fd35b743c30f49a9848c9e681b8c6298ccbdd98f4377c0c717935",
+      "checkpoint_binary_sha256": "bc57c8492ae58427d24f28a3eeac50f87b4de55ed9c54d2c005ac9f15cc7861f",
+      "checkpoint_startup_self_test": "passed",
+      "source_sha256": "a43df47fb9867ca8e53a7d5e8f1a2f6eaa2a44df12bc5d8a12d4264386b9c87e",
+      "binary_sha256": "90bb3ff74b0186b8645de5d548654fa475bcbc2df748d017f795d6c25cf18179",
+      "platform": "linux-x86_64",
+      "startup_self_test": "passed"
+    },
+    "tank_classes": 91,
+    "warmup_ms": 11490.01
+  },
+  "bundle_manifest": {
+    "engine_sha256": "f374f277b0dddb8da445ed868d5020c9bf8b8e0b19079248d5a12359556ead7b",
+    "tools_sha256": "f386b77c21be97b8c4bd1b8e88dc7d56be96cca4ea058ccc4c0ea95a52dec353",
+    "template_db_sha256": "edd10b70e3be1084c1162d065a8c3fda66011b2e29071774fa116f181148810a",
+    "template_db_size_bytes": 9654272
+  },
+  "deterministic_verified": true,
+  "determinism_hash": "5d45e5b2e66550e0f351d51db9c2521397ebc647df54ba819fac161b599feb10",
+  "single_core_tps": 374.24,
+  "single_core_ms_per_episode": 2137.65,
+  "parallel_tps": 803.38,
+  "parallel_ms_per_episode": 995.79,
+  "scaling_speedup": 2.15,
+  "peak_rss_mb": 107.77,
+  "estimated_full_calibration_minutes": 29.87
+}

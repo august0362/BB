@@ -868,6 +868,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("batch", "verify"), required=True)
     parser.add_argument("--skip-golden-hash", action="store_true")
+    parser.add_argument("--update-golden-baseline", action="store_true")
     args = parser.parse_args()
 
     out = {"mode": args.mode}
@@ -876,6 +877,24 @@ def main():
     out["python_graph"] = audit_python_graph()
     out["client_graph"] = audit_client_graph(run_node_check=(args.mode != "batch"))
     out["golden_combat"] = run_golden_combat_suite()
+
+    baseline_path = ROOT / "tests" / "golden_combat_baseline.json"
+    if args.update_golden_baseline:
+        baseline_path.write_text(json.dumps(out["golden_combat"], indent=2) + "\n", encoding="utf-8")
+        out["golden_hash_status"] = "updated"
+    elif args.skip_golden_hash:
+        print("WARNING: Skipping golden-hash baseline comparison (--skip-golden-hash).", file=sys.stderr)
+        out["golden_hash_status"] = "skipped"
+    else:
+        assert baseline_path.is_file(), f"Missing golden combat baseline: {baseline_path}"
+        expected = json.loads(baseline_path.read_text(encoding="utf-8"))
+        mismatches = []
+        for scenario, exp_vals in expected.items():
+            act_vals = out["golden_combat"].get(scenario)
+            if act_vals != exp_vals:
+                mismatches.append((scenario, exp_vals, act_vals))
+        assert not mismatches, f"Golden combat baseline mismatch: {mismatches}"
+        out["golden_hash_status"] = "matched"
 
     assert out["python_graph"]["top_level_cycles"] == 0, f"Top-level Python cycles: {out['python_graph']['top_level_cycle_details']}"
     assert not out["python_graph"]["unresolved_internal"], f"Unresolved Python imports: {out['python_graph']['unresolved_internal']}"
@@ -901,6 +920,7 @@ def main():
         "dist_built": out["client_graph"]["dist_built"],
         "client_cycles": out["client_graph"]["client_cycles"],
         "golden_scenarios": list(out["golden_combat"].keys()),
+        "golden_hash_status": out["golden_hash_status"],
         "live_e2e": out.get("live_e2e"),
     }, indent=2))
 

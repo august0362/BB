@@ -328,6 +328,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, {"ok": True, "service": "bangbang-private",
                                     "storage": "sqlite", "schema": SCHEMA_VERSION, "instance": os.environ.get("BB_LAUNCH_ID", ""),
                                     "combat_acceleration": acceleration_status()})
+        if path == "/api/roster_policy":
+            from bangbang.persistence.roster_policy import policy_payload
+            return self._json(200, policy_payload())
         if path.startswith("/capi") or path == "/goodsshopquery.php" or path.lstrip('/').lower() in _CAPI_ROUTES:
             hit = capi_handle(self.path)
             if hit is None:

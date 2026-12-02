@@ -1,0 +1,26 @@
+{
+  "1v1_legacy": {
+    "pre_packet_count": 71,
+    "pre_packets_sha256": "1d36d77f1be4d02bfaf139021a1f7b7e3c0f72478ae84fa34dd68f37a7b33afe",
+    "checkpoint_nodes": 788,
+    "checkpoint_sha256": "20207b0e74cfb05bd6123ba0568691d040c51c7488357424cdb39c61d3400361",
+    "post_packet_count": 9,
+    "post_packets_sha256": "7019dc9485ae520037f9616b5ddb6e3a7b3921cfc6760f32b6b78e32ee89b355"
+  },
+  "5v5_legacy": {
+    "pre_packet_count": 265,
+    "pre_packets_sha256": "26d2f6dc172a264c2f5953f25d4017e1e1aaa5c30236c7c8cce9f09502cd18d8",
+    "checkpoint_nodes": 1904,
+    "checkpoint_sha256": "0f0c2c7ca037498affbae0f36c103f84a793c1a199b5ed48af7360a0a1cb03c6",
+    "post_packet_count": 51,
+    "post_packets_sha256": "1f17bee992f142eb7cf49510487cce793e8010af9b6ef732af22513ca047bb7b"
+  },
+  "5v5_elite": {
+    "pre_packet_count": 276,
+    "pre_packets_sha256": "1a574f559215ab1771479c8bf81536b2d9877e23d514f84fc06885af45a239ca",
+    "checkpoint_nodes": 1997,
+    "checkpoint_sha256": "6b60bc7c54b171fa62814be53bd375ebed5f9906bb493674e695dc9496959a94",
+    "post_packet_count": 92,
+    "post_packets_sha256": "6268fced440e0e001dfee24eff85c3a66d2e9f7adf56977c6275ef658841a00a"
+  }
+}
