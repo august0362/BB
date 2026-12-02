@@ -3,6 +3,7 @@ import {M8BattleAssets} from '../resources/ui_asset_registry.js';
 import {M8UI} from './shell_router.js';
 import {fetchCatalogJson} from '../resources/catalog_cache.ts';
 import {NATIVE_TANK_IDS} from '../gameplay/tank_registry.js';
+import {isRetiredTank} from '../gameplay/roster_policy.js';
 
 const byId = id => document.getElementById(id);
 let catalog = {}, assets = {}, lastState = null;
@@ -43,6 +44,7 @@ function renderTanks(state) {
   let shown = 0;
   for (const tank of state.tanks) {
     const id = tank.tankId, name = tankName(id);
+    if (isRetiredTank(id)) continue;
     if (query && !`${name} ${id}`.toLocaleLowerCase('vi').includes(query)) continue;
     const selectedMatch = selection?.selectedTankId === id;
     const node = element('li', null, `tank-card${tank.selected ? ' active' : ''}${selectedMatch ? ' selected-match' : ''}`);

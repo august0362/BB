@@ -11,6 +11,7 @@ import { inventoryCount } from '../../core/meta_state.js';
 import {M88TankLevelEffect,acknowledgedTankAdvance,prepareTankLevelEffect} from '../../resources/loaders/tank_level_fx.js';
 import {renderHaloDialog} from '../../rendering/halos.js';
 import {TANK_SKIN_CLOSE_LAYOUT as SKIN_CLOSE} from '../rooms/room_layout.js';
+import {isRetiredTank} from '../../gameplay/roster_policy.js';
 
 const GROUP = { 1: 'attack', 2: 'panzer', 3: 'assist', 4: 'panzer', 5: 'attack', 6: 'attack' };
 const GROUPS = [['all', 'Tất cả'], ['attack', 'Tấn công'], ['panzer', 'Phòng thủ'], ['assist', 'Hỗ trợ']];
@@ -269,7 +270,8 @@ export class M8Garage {
     if (this.dialog !== 'skins') stage.append(positioned(this.nativeButton('public.close','Đóng Gara',()=>this.onClose(),
       {testId:'m83-garage-close'}),971,4));
     this.renderList(stage);
-    const tank = this.snapshot.meta.tanks.find((candidate) => candidate.uuid === this.selectedUuid);
+    const activeTanks = this.snapshot.meta.tanks.filter((candidate) => !isRetiredTank(candidate.tankId));
+    const tank = activeTanks.find((candidate) => candidate.uuid === this.selectedUuid) || activeTanks[0] || null;
     if (tank) this.renderTank(stage, tank);
     else stage.append(textBlock('Chưa nhận được tank đang sở hữu.', 355, 230, 300));
     if (this.status) {
@@ -326,6 +328,7 @@ export class M8Garage {
       stage.append(positioned(button, 18 + index * 70, 42, 72, 35));
     });
     const tanks = this.snapshot.meta.tanks.filter((tank) => {
+      if (isRetiredTank(tank.tankId)) return false;
       const base = this.catalog.tanks?.[tank.tankId];
       return this.group === 'all' || GROUP[base?.classification] === this.group;
     }).sort((a, b) => (this.catalog.tanks?.[a.tankId]?.sortValue ?? 0) - (this.catalog.tanks?.[b.tankId]?.sortValue ?? 0)

@@ -42,9 +42,10 @@ def setting_key(name, ident=None):
         return f'profile:{ident}:{name}'
     return name
 SCHEMA_VERSION = 1
-# All 91 native tanks now have checked resources, combat handlers and AI.
-# Keep the shared gate for future incomplete entries; saved ownership is unchanged.
-DEFERRED_TANKS = frozenset()
+# M10 centralized reversible retirement policy: retired tanks remain in SQLite
+# ownership/history tables while being excluded from active garage/progression.
+from bangbang.persistence.roster_policy import RETIRED_TANKS
+DEFERRED_TANKS = RETIRED_TANKS
 
 
 _tls = threading.local()

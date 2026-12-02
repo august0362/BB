@@ -492,8 +492,8 @@ class TestM8HeadlessRL(unittest.TestCase):
             team_size=5,
             rl_actors_camp1=5,
             rl_actors_camp2=5,
-            camp1_tanks=(10000001, 10000019, 10000003, 10000039, 10000056),
-            camp2_tanks=(10000029, 10000032, 10000033, 10000034, 10000046),
+            camp1_tanks=(10000002, 10000019, 10000003, 10000039, 10000056),
+            camp2_tanks=(10000029, 10000041, 10000042, 10000034, 10000046),
             step_ms=20,
             max_steps=2500,
         )

@@ -17,6 +17,7 @@ import struct
 import threading
 import time
 
+from bangbang.persistence.roster_policy import is_retired_tank
 from bangbang.services import bot_setup_service as bot_setup
 
 REQUEST = 60006
@@ -297,6 +298,7 @@ class RoomHub:
 
     def _bot(self, room, record, slot):
         _need(isinstance(record, dict) and _integer(record.get('tank_id'), 1)
+              and not is_retired_tank(record.get('tank_id'))
               and _integer(record.get('tank_level'), 1, 6), 'invalid_bot', 'Bot chưa có cấu hình hợp lệ.')
         record = deepcopy(record)
         used = {s['account_id'] for s in room['seats'] if s}
@@ -873,6 +875,8 @@ class RoomHub:
             _need(room['phase'] == 'selecting' and not room['start_claim']
                   and profile_id not in room['locked'] and self._clock() < room['selection_deadline'],
                   'selection_locked', 'Lượt chọn xe đã được khóa.')
+            chosen_tank = (public or {}).get('tank_id') or (private or {}).get('state', {}).get('tank_id')
+            _need(not is_retired_tank(chosen_tank), 'invalid_tank', 'Tank này đã ngừng hoạt động.')
             if public is not None:
                 peer['public'] = _merge_public(profile_id, peer['public'], public)
             if private is not None:

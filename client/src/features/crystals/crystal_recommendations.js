@@ -1,11 +1,12 @@
 import {CRYSTAL_ATTRIBUTE_NAMES} from './crystal_attributes.js';
+import {isRetiredTank} from '../../gameplay/roster_policy.js';
 
 /** VICrystalRmdLstProxy / TankUtil.getTankInstTheBest. A recommendation is
  * presentation state; choosing it never changes the primary tank or a build. */
 export function crystalRecommendationTanks(meta) {
   const byTemplate=new Map();
   for(const tank of meta?.tanks||[]) {
-    if(tank.containerType!==0)continue;
+    if(tank.containerType!==0||isRetiredTank(tank.tankId))continue;
     const old=byTemplate.get(tank.tankId);
     if(!old||tank.level>old.level)byTemplate.set(tank.tankId,tank);
   }
@@ -13,8 +14,9 @@ export function crystalRecommendationTanks(meta) {
 }
 
 export function crystalRecommendationTank(meta,tankId=null) {
-  const tanks=meta?.tanks||[];
+  const tanks=(meta?.tanks||[]).filter(t=>!isRetiredTank(t.tankId));
   const id=tankId??tanks.find(t=>t.selected)?.tankId??crystalRecommendationTanks(meta)[0]?.tankId;
+  if(isRetiredTank(id))return null;
   return tanks.filter(t=>t.tankId===id).reduce((best,tank)=>
     !best||tank.level>best.level||tank.level===best.level&&tank.containerType<best.containerType?tank:best,null);
 }

@@ -7,13 +7,15 @@
 
 | Tank | ID | Decision |
 |---|---|---|
-| Teddy Bear | 10000032 | Retain current kit. Replacement/rework deferred. |
+| Teddy Bear | 10000032 | **Retired in M10 — planned rework cancelled.** |
 | Bọt Biển (Sponge) | 10000045 | Retain current kit. Do not add Soap Slide R. |
-| Superman | 10000053 | Retain current kit. Do not add Freeze Breath R. |
-| Songoku | 10000042 | Rework: persistent in-match Saiyan evolution, Kamehameha, stage-dependent visuals. |
-| Luffy | 10000046 | Rework: two-stage E, Gear progression, contextual Haki R, stage-dependent visuals. |
+| Superman | 10000053 | **Retired in M10 — planned rework cancelled.** |
+| Iron Man | 10000001 | **Retired in M10 — planned rework cancelled.** |
+| Apocalypse / Strike | 10000072 | **Retired in M10 — planned rework cancelled.** |
+| Songoku | 10000042 | Rework specification approved (pending implementation): persistent in-match Saiyan evolution, Kamehameha, stage-dependent visuals. |
+| Luffy | 10000046 | Rework specification approved (pending implementation): two-stage E, Gear progression, contextual Haki R, stage-dependent visuals. |
 
-For the three retained tanks, no new abilities, passive, or targeted kit changes in this batch. They remain subject to the common combat rules and later roster-wide numerical balance. Earlier Teddy replacement and R proposals are not approved for implementation.
+In M10 Task 1, Teddy Bear (`10000032`), Superman (`10000053`), Iron Man (`10000001`), and Apocalypse / Strike (`10000072`) were retired from the active 81-tank roster and all planned reworks for them were cancelled. Sponge (`10000045`) retains its current kit without adding Soap Slide R. The approved Songoku (`10000042`) and Luffy (`10000046`) rework specifications below remain preserved unchanged and unimplemented.
 
 ## 2. Songoku — Saiyan Evolution
 

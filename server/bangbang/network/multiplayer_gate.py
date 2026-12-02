@@ -12,6 +12,7 @@ import time
 import uuid
 
 from bangbang.persistence import storage
+from bangbang.persistence.roster_policy import ensure_active_selected_tank, is_retired_tank
 from bangbang.services import bot_setup_service as bot_setup
 from bangbang.services import booster_service as boosters
 from bangbang.services import crystal_service as crystals
@@ -130,9 +131,11 @@ class MultiplayerGate:
         s['guild_build'] = guilds.battle_build(self.db)
         s['booster_build'] = boosters.battle_build(self.db, s.get('room') or {})
         tank_uuid = s.get('match_tank_uuid') or s.get('selected_tank_uuid')
-        if not tank_uuid:
-            tank_uuid = next(r['uuid'] for r in storage.garage() if r['tank_id'] == s['tank_id'])
-        s['crystal_build'] = crystals.battle_build(self.db, tank_uuid)
+        active_records = storage.garage()
+        if not tank_uuid or not any(r['uuid'] == tank_uuid for r in active_records):
+            chosen = ensure_active_selected_tank(s, active_records)
+            tank_uuid = chosen['uuid'] if chosen is not None else ''
+        s['crystal_build'] = crystals.battle_build(self.db, tank_uuid) if tank_uuid else {}
         s['military_star'] = military_rank.stars(self.db)
         s['military_build'] = military_rank.build(s['military_star'])
 
@@ -337,7 +340,7 @@ class MultiplayerGate:
         if any(payload[end:]):
             raise ValueError('Yêu cầu chọn xe không hợp lệ.')
         record = next((r for r in storage.garage() if r['uuid'] == tank_uuid and r.get('cont_type', 0) == 0), None)
-        if record is None or record['tank_id'] not in SUPPORTED_TANKS:
+        if record is None or is_retired_tank(record['tank_id']) or record['tank_id'] not in SUPPORTED_TANKS:
             raise ValueError('Hãy chọn xe đang sở hữu trong kho.')
         old_flags = {r['uuid']: r['ext_flag'] for r in self.wire.garage_for_state(self.state)}
         staged = clean_state(self.state)

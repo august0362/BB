@@ -196,11 +196,38 @@ def _persistent_profiles(db, state, seed_bots, rng):
     A first-use profile has no past results to reconstruct. The setting survives
     normal two-season pruning, while seasonal entries still reset normally.
     """
-    from bangbang.services.bot_setup_service import AI_TANKS
+    from bangbang.persistence.roster_policy import is_retired_tank
+    from bangbang.services.bot_setup_service import AI_TANKS, AI_EXTERNALS
     owner = state['char_id']
     saved = db.execute('SELECT value FROM settings WHERE name=?', (_profile_key(owner),)).fetchone()
     if saved:
-        return _validate_profiles(json.loads(saved[0]), owner)
+        raw_saved = json.loads(saved[0])
+        bots_list = raw_saved.get('bots', []) if isinstance(raw_saved, dict) else []
+        retired_bots = [b for b in bots_list if isinstance(b, dict) and is_retired_tank(b.get('tank_id'))]
+        if retired_bots:
+            used_by_side = {
+                'enemies': {b.get('tank_id') for b in bots_list if b.get('side') == 'enemies' and not is_retired_tank(b.get('tank_id'))},
+                'allies': {b.get('tank_id') for b in bots_list if b.get('side') == 'allies' and not is_retired_tank(b.get('tank_id'))} | {state['tank_id']},
+                'reserve': {b.get('tank_id') for b in bots_list if not is_retired_tank(b.get('tank_id'))} | {state['tank_id']},
+            }
+            for b in retired_bots:
+                side = b.get('side', 'enemies')
+                used = used_by_side.get(side, set())
+                pool = [t for t in AI_TANKS if t not in used]
+                if not pool:
+                    pool = list(AI_TANKS)
+                new_tank = rng.choice(pool)
+                used.add(new_tank)
+                if side != 'reserve':
+                    used_by_side['reserve'].add(new_tank)
+                ident = int(b['rank_bot_id'])
+                b['tank_id'] = new_tank
+                b['tank_ext'] = AI_EXTERNALS.get(new_tank, 0)
+                b['name'] = f'{AI_TANKS[new_tank]} {ident - 1}'
+                b['cosmetics_tank_id'] = new_tank
+                bot_cosmetics.roll(b, rng, skin_only=True)
+            db.execute('UPDATE settings SET value=? WHERE name=?', (_json(raw_saved), _profile_key(owner)))
+        return _validate_profiles(raw_saved, owner)
     legacy = {}
     for row in db.execute('SELECT * FROM rank_entries WHERE owner_id=? AND is_bot=1 '
                           'ORDER BY season_id DESC,object_id', (owner,)):

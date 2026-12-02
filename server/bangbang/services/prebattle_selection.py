@@ -2,6 +2,12 @@
 import math
 import struct
 
+from bangbang.persistence.roster_policy import (
+    ensure_active_selected_tank,
+    is_retired_tank,
+    resolve_active_tank_record,
+)
+
 SELECT_SECONDS = 60
 
 
@@ -13,19 +19,19 @@ def use_tank(state, record):
 
 
 def begin(state, records):
-    primary = next((r for r in records if r['uuid'] == state.get('selected_tank_uuid')), None)
+    primary = ensure_active_selected_tank(state, records)
     if primary is None:
-        primary = next(r for r in records if r['tank_id'] == state['tank_id'])
-        state['selected_tank_uuid'] = primary['uuid']
-    use_tank(state, primary)
+        raise ValueError('Không có tank khả dụng để vào trận.')
     state['match_tank_uuid'] = primary['uuid']
     state['tank_selection'] = {'remaining': SELECT_SECONDS}
 
 
 def restore_primary(state, records):
     if state.pop('match_tank_uuid', None) is not None:
-        primary = next(r for r in records if r['uuid'] == state['selected_tank_uuid'])
-        use_tank(state, primary)
+        primary = resolve_active_tank_record(state, records)
+        if primary is not None:
+            state['selected_tank_uuid'] = primary['uuid']
+            use_tank(state, primary)
     state.pop('tank_selection', None)
 
 
@@ -40,7 +46,7 @@ def select(state, payload, records, supported):
         raise ValueError('Select-tank scene/type mismatch')
     record = next((r for r in records if r['tank_id'] == tank
                    and r.get('cont_type', 0) == container), None)
-    if container != 0 or tank not in supported or record is None:
+    if container != 0 or is_retired_tank(tank) or tank not in supported or record is None:
         raise ValueError('Select-tank requires an owned, supported tank')
     use_tank(state, record)
     state['match_tank_uuid'] = record['uuid']

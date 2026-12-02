@@ -4,10 +4,11 @@ import random
 from bangbang.ai import cosmetics as bot_cosmetics
 from bangbang.ai import loadouts as bot_loadouts
 
+from bangbang.persistence.roster_policy import RETIRED_TANKS, is_retired_tank
 from bangbang.persistence.storage import connection, setting_key
 
 SETTING = 'pk_bot_setup'
-AI_TANKS = {10000019:'Gundam',10000001:'Iron Man',10000056:'Quan Vũ',
+ALL_AI_TANKS = {10000019:'Gundam',10000001:'Iron Man',10000056:'Quan Vũ',
             10000031:'Captain',10000065:'Tiên Cá',10000003:'Panda',
             10000029:'Chopper',10000032:'Teddy Bear',10000041:'Legolas',10000063:'Thạch Sanh',
             10000002:'Groot',10000037:'Hồ Lô',10000073:'Baymax',10000085:'Athena',
@@ -33,6 +34,7 @@ AI_TANKS = {10000019:'Gundam',10000001:'Iron Man',10000056:'Quan Vũ',
             10000035:'Pegasus',10000040:'Người Sói',10000072:'Apocalypse',10000087:'Dương Tiễn',
             10000050:'Thợ Săn Thời Gian',10000109:'Thạch Thần',10000083:'Doctor Strange',10000080:'Doraemon',
             10000054:'Ông già Noel',10000057:'Dracula',10000091:'Tào Tháo',10000115:'Daredevil',10000084:'Gia Cát Lượng',10000055:'Kakashi',10000094:'Lạc Long Quân',10000097:'Magneto',10000113:'Nữ Thần Thời Gian'}
+AI_TANKS = {k: v for k, v in ALL_AI_TANKS.items() if k not in RETIRED_TANKS}
 # Same verified fallback approved for the playable base tank on 28/09.
 # It changes presentation only; the default 452 still has missing body/cannon.
 AI_EXTERNALS = {10000063:453,10000002:833,10000103:825,10000096:782,10000107:866,10000105:872,10000098:869,10000111:887,10000082:642,10000090:723,10000060:10507,10000109:882,10000084:662}
@@ -396,8 +398,10 @@ def unique_room_roster(state,rng=None):
         used={state['tank_id']} if side=='allies' else set()
         conflicts=[]
         for bot in bots:
-            if bot['tank_id'] in used:conflicts.append(bot)
-            else:used.add(bot['tank_id'])
+            if is_retired_tank(bot['tank_id']) or bot['tank_id'] in used:
+                conflicts.append(bot)
+            else:
+                used.add(bot['tank_id'])
         pool=[t for t in AI_TANKS if t not in used]
         for bot,tank in zip(conflicts,rng.sample(pool,len(conflicts))):
             bot.update(tank_id=tank,tank_ext=AI_EXTERNALS.get(tank,0),name=f'{AI_TANKS[tank]} {bot["object_id"]-1}')

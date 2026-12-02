@@ -255,6 +255,8 @@ def apply(state, mid, payload, db, *, rng=None):
             if row is None:
                 raise ValueError('Tank không thuộc sở hữu của bạn.')
             record = json.loads(row[0])
+            if record.get('tank_id') in storage.DEFERRED_TANKS:
+                raise ValueError('Tank này hiện chưa mở gán bảng tinh thể.')
             record['crystal_scheme_id'] = ident
             db.execute('UPDATE garage SET data=? WHERE profile_id=? AND uuid=?',
                        (json.dumps(record, ensure_ascii=False), storage.profile_id(), tank_uuid))

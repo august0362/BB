@@ -131,7 +131,8 @@ def catalog(db):
             category, unique = 'halo', True
         elif kind == 29 and cont == 6:
             tank, external = _number(row.get('iReuseA')), _number(row.get('iReuseB'))
-            if (tank in AI_TANKS and skin_support.get(str(tank), {}).get(str(external)) == 'ready'
+            if (tank in AI_TANKS and tank not in storage.DEFERRED_TANKS
+                    and skin_support.get(str(tank), {}).get(str(external)) == 'ready'
                     and skin_catalog_overrides.item_matches(ident, tank, external)):
                 category, unique = 'skin', True
         if not category:

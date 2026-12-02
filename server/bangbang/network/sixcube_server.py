@@ -26,6 +26,7 @@ from bangbang.engine.battle_runtime import BattleArena, SUPPORTED_TANKS
 from bangbang.persistence.template_repo import preload as preload_combat_data
 from bangbang.engine.collision import map101_tank_bounds
 from bangbang.persistence import async_checkpoint, storage
+from bangbang.persistence.roster_policy import ensure_active_selected_tank, is_retired_tank
 from bangbang.services import inventory_service as inventory
 from bangbang.services import tank_upgrade
 from bangbang.services import tank_skins
@@ -475,8 +476,8 @@ def load_templates() -> list[bytes]:
 
 def garage_for_state(state):
     records = storage.garage()
-    selected = state.get('selected_tank_uuid') or next(
-        (r['uuid'] for r in records if r['tank_id']==state['tank_id']),None)
+    chosen = ensure_active_selected_tank(state, records)
+    selected = chosen['uuid'] if chosen is not None else state.get('selected_tank_uuid')
     for record in records:
         # Original TANK_EXT_FLAG_BIT.TEF_JOIN_BATTLE = 1 << 1.
         record['ext_flag'] = (record['ext_flag'] & ~2) | (2 if record['uuid']==selected else 0)
@@ -1244,6 +1245,8 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         world_connections.enter_context(storage.for_profile(ident))
                         world_db = world_connections.enter_context(storage.connection())
                         session_state, saved_arena = storage.load_world()
+                        if not saved_arena:
+                            ensure_active_selected_tank(session_state, storage.garage())
                         with storage.connection(write=True) as rank_db:
                             session_state.update(ranked_matches.brief(rank_db,ident))
                         session_state['game_token'] = game_token
@@ -1481,8 +1484,8 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         tank_uuid = payload[2 : 2 + slen].decode("utf-8", "ignore") if len(payload) >= 2 + slen else ""
                         log.info(f"[sixcube] {addr} [GATE] ChangeBattleTank request: uuid={tank_uuid}")
                         tank_info = tanks_db.get(tank_uuid)
-                        if tank_info is None:
-                            continue  # A missing instance cannot be updated by the client.
+                        if tank_info is None or is_retired_tank(tank_info['tank_id']):
+                            continue  # Missing or retired tank cannot be equipped.
                         old_flags = {r['uuid']:r['ext_flag'] for r in garage_for_state(session_state)}
                         session_state['selected_tank_uuid'] = tank_info['uuid']
                         session_state["tank_id"] = tank_info["tank_id"]
@@ -1726,8 +1729,10 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         # delivering a separate 100% progress packet first.
                         try:
                             if not saved_arena:
-                                tank_uuid=session_state.get('match_tank_uuid') or session_state.get('selected_tank_uuid') or next(
-                                    (r['uuid'] for r in storage.garage() if r['tank_id']==session_state['tank_id']), '')
+                                active = ensure_active_selected_tank(session_state, storage.garage())
+                                if is_retired_tank(session_state.get('tank_id')):
+                                    raise ValueError('Tank đã ngừng hoạt động.')
+                                tank_uuid=session_state.get('match_tank_uuid') or session_state.get('selected_tank_uuid') or (active['uuid'] if active else '')
                                 session_state['crystal_build']=crystals.battle_build(world_db,tank_uuid)
                                 session_state['military_star']=military_rank.stars(world_db)
                                 session_state['military_build']=military_rank.build(session_state['military_star'])

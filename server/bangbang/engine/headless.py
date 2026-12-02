@@ -239,12 +239,14 @@ class SimulationWorld:
         arena_rng = random.Random(seed + 0x9E3779B9)
         pool = sorted(AI_TANKS.keys())
 
+        from bangbang.persistence.roster_policy import is_retired_tank
+
         def pick_team_tanks(explicit: Sequence[int]) -> list[int]:
             chosen: list[int] = []
             for tid in explicit[: cfg.team_size]:
                 tid_int = int(tid)
-                if tid_int not in SUPPORTED_TANKS:
-                    raise ValueError(f"Unsupported tank_id: {tid_int}")
+                if is_retired_tank(tid_int) or tid_int not in SUPPORTED_TANKS:
+                    raise ValueError(f"Unsupported or retired tank_id: {tid_int}")
                 chosen.append(tid_int)
             if len(chosen) < cfg.team_size:
                 remaining = [t for t in pool if t not in chosen]

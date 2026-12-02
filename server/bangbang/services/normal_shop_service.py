@@ -24,6 +24,7 @@ from bangbang.services import inventory_service as inventory
 from bangbang.services import mail_rewards
 from bangbang.services import shop_boxes
 from bangbang.persistence import storage
+from bangbang.persistence.roster_policy import is_retired_tank, retired_skin_item_ids
 from bangbang.services.crystal_service import bag_updates
 from bangbang.services.mail_rewards import RewardError
 from bangbang.persistence.storage_import import garage_payload
@@ -180,11 +181,39 @@ def _public_box(box, available):
     return value
 
 
+def _retired_skin_ids(db=None):
+    rows = mail_rewards.rows(db, 'ItemTemplate_table.xml') if db is not None else storage.template_rows('ItemTemplate_table.xml')
+    return retired_skin_item_ids(rows)
+
+
+def _box_has_retired(box, retired_skins):
+    for field in ('main_rewards', 'material_rewards', 'fixed_rewards'):
+        for reward in box.get(field, ()):
+            kind, ident = reward.get('kind'), reward.get('id')
+            if kind == 'tank' and is_retired_tank(ident):
+                return True
+            if kind == 'item' and int(ident or 0) in retired_skins:
+                return True
+    return False
+
+
+def _offer_is_retired(offer, source, retired_skins):
+    if offer.get('grantKind') == 'tank' and is_retired_tank(offer.get('itemId')):
+        return True
+    if offer.get('grantKind') != 'tank' and int(offer.get('itemId') or 0) in retired_skins:
+        return True
+    box = source['boxes'].get(str(offer.get('itemId')))
+    return box is not None and _box_has_retired(box, retired_skins)
+
+
 def public_catalog():
     source = catalog()
+    retired_skins = _retired_skin_ids()
+    offers = [deepcopy(offer) for offer in source['offers'] if not _offer_is_retired(offer, source, retired_skins)]
+    boxes = {key: _public_box(box, source['rewards']) for key, box in source['boxes'].items()
+             if not _box_has_retired(box, retired_skins)}
     return dict(v=VERSION, revision=source['revision'], tabs=deepcopy(source['tabs']),
-                offers=deepcopy(source['offers']),
-                boxes={key: _public_box(box, source['rewards']) for key, box in source['boxes'].items()})
+                offers=offers, boxes=boxes)
 
 
 def _available(db, source):
@@ -273,13 +302,14 @@ def _purchase_error(exc):
 def plan(db, intent):
     """All plans use one read snapshot; no preview draw, debit or item mutation."""
     source = catalog()
+    retired_skins = _retired_skin_ids(db)
     available = _available(db, source)
     before = _snapshot(db)
     revision = digest(dict(economy=before, catalog=source['revision']))
     if intent['kind'] == 'buy':
         offer = next((row for row in source['offers'] if row['goodsId'] == intent['goods_id']), None)
-        if offer is None:
-            raise RewardError('offer_unknown', 'Mặt hàng này chưa được bán hoặc chưa được runtime hỗ trợ.')
+        if offer is None or _offer_is_retired(offer, source, retired_skins):
+            raise RewardError('offer_unknown', 'Mặt hàng này chưa được bán hoặc đã ngừng hoạt động.')
         payment = next((row for row in offer['payments'] if row['key'] == intent['payment']), None)
         if payment is None or intent['quantity'] > offer['maxCount']:
             raise RewardError('payment_invalid', 'Cách trả hoặc số lượng không có trong mặt hàng hiện tại.')
@@ -310,7 +340,7 @@ def plan(db, intent):
         return dict(revision=revision, quote=quote, values=[dict(outcome='purchase', value=value)], available=available)
     ref = intent['item']
     box = source['boxes'].get(str(ref['template_id']))
-    if box is None:
+    if box is None or _box_has_retired(box, retired_skins):
         raise RewardError('box_unsupported', 'Vật phẩm này chưa có cơ chế mở hộp được hỗ trợ.')
     item = economy_actions._lookup(before['containers'], ref)
     economy_actions._protection(item)

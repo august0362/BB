@@ -21,7 +21,7 @@ def _make_peer_public(account_id: int, name: str) -> dict:
     return dict(name=name, level=25, avatar_id=1, tank_id=10000019, tank_level=5, external_id=0)
 
 
-def _make_bot(camp: int, level: int = 5, tank_id: int = 10000001) -> dict:
+def _make_bot(camp: int, level: int = 5, tank_id: int = 10000019) -> dict:
     return dict(
         tank_id=tank_id,
         tank_level=level,
@@ -170,8 +170,8 @@ class M9RoomHubMapSelectionTests(unittest.TestCase):
     def _create_5v5_room(self):
         cfg = bot_setup.room_map_config('pk_robo', multiplayer=True, team_size=5)
         cfg['bot_ai_camps'] = {'1': 'legacy', '2': 'elite_v1'}
-        bots = [_make_bot(1, 5, 10000001), _make_bot(1, 5, 10000003), _make_bot(1, 5, 10000008),
-                _make_bot(2, 5, 10000031), _make_bot(2, 5, 10000032), _make_bot(2, 5, 10000034), _make_bot(2, 5, 10000036)]
+        bots = [_make_bot(1, 5, 10000019), _make_bot(1, 5, 10000003), _make_bot(1, 5, 10000008),
+                _make_bot(2, 5, 10000031), _make_bot(2, 5, 10000041), _make_bot(2, 5, 10000034), _make_bot(2, 5, 10000036)]
         room = self.hub.create(1001, self.g_host, cfg, bots)
         self.hub.join(1002, self.g_guest, room['code'], camp=1)
         return self.hub.snapshot(1001, self.g_host)['room']

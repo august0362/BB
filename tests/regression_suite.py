@@ -399,12 +399,12 @@ def _verify_multiplayer_service():
             "char_id": pid, "char_uuid": f"u{pid}", "name": name, "level": 30, "sex": 1,
             "vip_level": 0, "avatar": 0, "decorate_id": 0, "military_star": 0,
             "elo": 1000, "elo_section": 1, "pre_elo_section": 1, "booster_attack": 0,
-            "tank_id": 10000001, "tank_level": 5, "tank_strength": 0, "tank_ext": 0,
+            "tank_id": 10000019, "tank_level": 5, "tank_strength": 0, "tank_ext": 0,
             "halo_id": 0, "skin_frame_type": 0, "room": {"camp": camp}, "battle": None,
         }
 
     s1, s2 = make_state(910001, "MP1", 1), make_state(910002, "MP2", 2)
-    p1_pub = {"name": "MP1", "level": 30, "avatar_id": 0, "tank_id": 10000001, "tank_level": 5, "external_id": 0}
+    p1_pub = {"name": "MP1", "level": 30, "avatar_id": 0, "tank_id": 10000019, "tank_level": 5, "external_id": 0}
     p2_pub = {"name": "MP2", "level": 30, "avatar_id": 0, "tank_id": 10000003, "tank_level": 5, "external_id": 0}
     g1 = hub.register(910001, p1_pub, {"state": s1, "player_brief": b"1" * 45, "other_brief": b"1" * 50})
     g2 = hub.register(910002, p2_pub, {"state": s2, "player_brief": b"2" * 45, "other_brief": b"2" * 50})
