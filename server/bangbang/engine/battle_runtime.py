@@ -646,8 +646,19 @@ class BattleArena:
 
 
 class TankActions:
+    SLOT_SKILLS: dict[int, int] = {}
+    HAS_MP_BAR: bool = False
+    MAX_MP: int = 0
+    BORROWABLE_E: bool = True
+    _has_custom_projectile_block: bool = False
+    _has_incoming_damage_hook: bool = False
+    _has_damage_dealt_hook: bool = False
+
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        cls._has_custom_projectile_block = cls.blocks_projectile is not TankActions.blocks_projectile
+        cls._has_incoming_damage_hook = cls.modify_incoming_damage is not TankActions.modify_incoming_damage
+        cls._has_damage_dealt_hook = cls.on_damage_dealt is not TankActions.on_damage_dealt
         if '_speed' in cls.__dict__:
             orig_speed = cls.__dict__['_speed']
             if not getattr(orig_speed, '_bb_speed_clamped', False):
@@ -714,6 +725,42 @@ class TankActions:
         self.heal_window = []  # Rolling 3s actual restored HP entries: [(ts_ms, Decimal), ...].
         self.last_interval = int(self.stats['iFireInterv'])
         self.last_attack = None
+        if self.HAS_MP_BAR:
+            self.mp = int(self.MAX_MP or self.stats.get('iMp', 0))
+
+    def slot_skill_id(self, slot):
+        skill = self.SLOT_SKILLS.get(slot)
+        if skill:
+            return int(skill)
+        col = {0: 'nBullet', 1: 'nSkill1', 2: 'nSkill2', 10: 'nSkill3'}.get(slot)
+        if col is None:
+            return 0
+        try:
+            row = table_row_ro('TankBaseTemplate_table.xml', nTankId=self.info['tank_id'])
+            return int(row.get(col) or 0)
+        except Exception:
+            return 0
+
+    def _cooldown(self, slot, changed=False):
+        skill = self.slot_skill_id(slot)
+        body = props(skill, slot, -1, self.cooldowns.get(slot, 0), 0)
+        return (1579, body) if changed and human(self) else (1572, body + struct.pack('<I', self.id))
+
+    def resume_slot_overrides(self, slot, now):
+        return []
+
+    @classmethod
+    def borrowed_e_overrides(cls):
+        return {}
+
+    def blocks_projectile(self, flight, now):
+        return False
+
+    def modify_incoming_damage(self, source, raw, school, basic, now):
+        return ()
+
+    def on_damage_dealt(self, target, hit, now, *, school, basic, reflected):
+        return []
 
     @property
     def enemy(self):
@@ -918,6 +965,8 @@ class TankActions:
         return val
 
     def projectile_blocked(self, target, now):
+        if target._has_custom_projectile_block and target.blocks_projectile(getattr(self.arena, 'current_flight', None), now):
+            return True
         tid = target.info['tank_id']
         if tid == 10000115 and target.dodge_projectile(now):return True
         if not target.buff_started:return False
@@ -1702,6 +1751,10 @@ class TankActions:
         if bullet_prot_active and not ignore_reductions:
             # V1 Bullet Protection: 80% DR on next 3 basic attacks instead of 100% block.
             reductions.append(D('.8'))
+        if target._has_incoming_damage_hook and resolved_damage is None and not disable_passives and not ignore_reductions:
+            extra_drs = target.modify_incoming_damage(self, raw, school, basic, now)
+            if extra_drs:
+                reductions.extend(D(str(x)) for x in extra_drs)
         source_penalties = self.indomitable_aura_penalty(target, now)
         universal_reductions = target.indomitable_universal_dr(now)
         outgoing_bonus = D('.15') if map_buffs_on and self.has_buff(MAP_BUFF_FURY, now) else _ZERO
@@ -1817,6 +1870,8 @@ class TankActions:
             packets.extend(target.on_basic_damage(self,hit,now))
         if not basic and hit.potential_damage>0:
             packets.extend(target.on_skill_damage(self,hit,now))
+        if self._has_damage_dealt_hook and not no_proc:
+            packets.extend(self.on_damage_dealt(target, hit, now, school=school, basic=basic, reflected=reflected))
         for actor in self.arena.actors.values():
             if actor.info['tank_id']==10000073:
                 packets.extend(actor._emergency(now))

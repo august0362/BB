@@ -29,6 +29,10 @@ def executor_class(tank):
                 dict(_donor=donor, **overrides(tank)))
 
 
+from bangbang.gameplay.tanks.registry import REGISTRY as _TANK_REGISTRY
+_TANK_REGISTRY.subscribe(executor_class.cache_clear)
+
+
 def executor(host, serial):
     cached = host.__dict__.setdefault('_borrow_views', {})
     if serial in cached: return cached[serial]

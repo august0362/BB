@@ -17,10 +17,11 @@ from bangbang.engine.viewers import human, private
 from bangbang.native.accel import encode_checkpoint_graph
 
 VERSION = 1
-STATIC = {'arena','state','clock','stats','skills','buffs','effects','dash_effect','_borrow_views','_checkpoint_defaults','_buff_cache','_crystal_cache','_actor_buffs_cache','_speed_cache','_interval_cache','_guild_passives_cache'}
+STATIC = {'arena','state','clock','stats','skills','buffs','effects','dash_effect','_borrow_views','_checkpoint_defaults','_buff_cache','_crystal_cache','_actor_buffs_cache','_speed_cache','_interval_cache','_guild_passives_cache','_abilities','_ability_by_slot'}
 TIMES = {'forced_until','e_second_until','r_next_charge','e_next_charge','combo_until',
          'begin','finish','previous','began','end','passive_ready_at','counter_ready_at','next_tick_at','rage_until','space_next_charge','next_stack_at','phase_end','phase_gap',
-         'portal_safe_until','dora_next_tick','used_at','copied_at'}
+         'portal_safe_until','dora_next_tick','used_at','copied_at',
+         'next_charge_at','gap_until','windup_until','channel_until'}
 TIMES.update(('pk_safe_until','notice_at','observed_at','repath_at'))
 TIMES.update(('respawn_at','hit_at','kill_at','repair_ready_at'))
 TIMES.update(('match_started_at','round_reset_at','collapse_at','collapse_tick_at'))
@@ -217,40 +218,11 @@ def restore_arena(state, text, clock=None):
         if ident not in arena.actors and fields['info'].get('base_robot'):
             from bangbang.gameplay.modes.pvp.base_mode import BaseRobot
             arena.actors[ident]=BaseRobot(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==20003:
-            from bangbang.gameplay.tanks.kakashi import KakashiWood
-            arena.actors[ident]=KakashiWood(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==329303:
-            from bangbang.gameplay.tanks.noel import NoelBox
-            arena.actors[ident]=NoelBox(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==389401:
-            from bangbang.gameplay.tanks.timegoddess import TimeGuardian
-            arena.actors[ident] = TimeGuardian(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==20017:
-            from bangbang.gameplay.tanks.hulu import HuluTurret
-            # Construction initializes HP metadata; never mutate saved fields.
-            arena.actors[ident] = HuluTurret(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==451401:
-            from bangbang.gameplay.tanks.joker import JokerClone
-            arena.actors[ident] = JokerClone(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==20006:
-            from bangbang.gameplay.tanks.minion import MinionTurret
-            arena.actors[ident] = MinionTurret(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==368402:
-            from bangbang.gameplay.tanks.sasuke import SasukeShadow
-            arena.actors[ident] = SasukeShadow(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==20001:
-            from bangbang.gameplay.tanks.pumpkin import PumpkinGhost
-            arena.actors[ident] = PumpkinGhost(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==370402:
-            from bangbang.gameplay.tanks.kurumi import KurumiClone
-            arena.actors[ident] = KurumiClone(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==357201:
-            from bangbang.gameplay.tanks.strange import StrangeShadow
-            arena.actors[ident] = StrangeShadow(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
-        if ident not in arena.actors and fields['info'].get('npc_template')==373201:
-            from bangbang.gameplay.tanks.simayi import SimaOrb
-            arena.actors[ident] = SimaOrb(arena,ident,dict(fields['info']),fields['camp'],fields['spawn'])
+        if ident not in arena.actors and fields['info'].get('npc_template') is not None:
+            from bangbang.gameplay.tanks.registry import REGISTRY
+            summon_cls = REGISTRY.summon_class(fields['info']['npc_template'])
+            if summon_cls is not None:
+                arena.actors[ident] = summon_cls(arena, ident, dict(fields['info']), fields['camp'], fields['spawn'])
         vars(arena.actors[ident]).update(fields)
         # Older checkpoints stored guns as inert MapObjects; preserve their
         # HP/death state while enabling the newly approved shooting behavior.
@@ -402,6 +374,10 @@ def resume_packets(arena, viewer=None):
                 packets.append(actor._cooldown(slot,True))
             if actor.id==player.id and actor.info['tank_id'] in (10000092,10000093,10000087,10000084,10000109,10000110,10000114,10000083,10000098,10000106,10000054,10000057,10000080,10000091,10000115,10000055):
                 packets.append(actor._cooldown(slot,True))
+            if actor.id==player.id:
+                extra_slot_pkts = actor.resume_slot_overrides(slot, now)
+                if extra_slot_pkts:
+                    packets.extend(extra_slot_pkts)
         beam = getattr(actor,'channel',None) if not human(actor) and actor.info['tank_id']==10000001 else None
         if beam:
             # Set the saved bearing before buff 363301 enables slow rotation;
@@ -422,7 +398,7 @@ def resume_packets(arena, viewer=None):
         if not actor.info.get('npc_template'):
             packets.append((1560,struct.pack('<IBi',actor.info['acct_id'],1,actor._speed(now))))
             packets.append((1560,struct.pack('<IBi',actor.info['acct_id'],4,actor.fire_interval(now))))
-        if not actor.info.get('npc_template') and actor.info['tank_id'] in (10000033,10000008,10000112,10000073,10000085,10000058,10000104,10000066,10000075,10000078,10000102,10000064,10000081,10000060,10000062,10000044,10000093,10000084,10000108,10000110,10000114,10000111,10000055,10000113):
+        if not actor.info.get('npc_template') and (getattr(actor, 'HAS_MP_BAR', False) or actor.info['tank_id'] in (10000033,10000008,10000112,10000073,10000085,10000058,10000104,10000066,10000075,10000078,10000102,10000064,10000081,10000060,10000062,10000044,10000093,10000084,10000108,10000110,10000114,10000111,10000055,10000113)):
             packets.append(scene(mp=(struct.pack('<Ii',actor.id,math.ceil(actor.mp)),)))
         if actor.motion and actor.motion[3]>now:
             start = actor.position_at(now)

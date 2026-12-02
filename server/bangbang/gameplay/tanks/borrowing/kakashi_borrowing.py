@@ -83,9 +83,11 @@ class BorrowedKits:
         stealth=self.stealth_versions(now)
         if view is None:
             target=self.arena.actors.get(target_id)
+            donor_cls = tank_action_classes().get(target.info['tank_id']) if target else None
             if (now<self.cooldowns[1] or self.mp<10 or not target or not target.alive
                     or target.is_untargetable() or target.info.get('npc_template')
-                    or target.info['tank_id']==10000055 or target.info['tank_id'] not in tank_action_classes()
+                    or target.info['tank_id']==10000055 or donor_cls is None
+                    or not getattr(donor_cls, 'BORROWABLE_E', True)
                     or math.dist(start,target.position_at(now))>960):return []
             if target.camp!=self.camp:
                 from bangbang.ai.legacy_policy import team_visible

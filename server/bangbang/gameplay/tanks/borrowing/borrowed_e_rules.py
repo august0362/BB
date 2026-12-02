@@ -185,4 +185,10 @@ def overrides(tank):
         104:dict(cast=falcon_cast),97:dict(_skill_hit=magneto_hit),
     }
     result.update(custom.get(tank-10000000,{}))
+    from bangbang.engine.battle_runtime import tank_action_classes
+    donor_cls = tank_action_classes().get(tank)
+    if donor_cls is not None and hasattr(donor_cls, 'borrowed_e_overrides'):
+        extra = donor_cls.borrowed_e_overrides()
+        if extra:
+            result.update(extra)
     return result
