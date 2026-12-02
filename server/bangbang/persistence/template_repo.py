@@ -9,16 +9,66 @@ from __future__ import annotations
 
 from functools import lru_cache
 import json
+from typing import Any, Callable, Mapping, Sequence
 from bangbang.persistence.storage import template_rows, database_path
 
 _OVERLAY_KEYS = {
-    'GuildSkillTemplate_table.xml': ('nGuildSkillId', 'nLevel'),
+    'TankBaseTemplate_table.xml': ('nTankId',),
+    'TankUpTemplate_table.xml': ('nTankId', 'nLevel'),
+    'TankStrengthenTemplate_table.xml': ('nTankId', 'nTankLevel', 'nLevel'),
     'SkillTemplate_table.xml': ('nId',),
+    'EffectTemplate_table.xml': ('nId',),
     'BuffTemplate_table.xml': ('nBuffId',),
+    'BulletExhibit_table.xml': ('nBulletId',),
+    'TankExternalTemplate_table.xml': ('nId',),
+    'CrystalTankRmdTemplate_table.xml': ('nTankId',),
+    'ItemTemplate_table.xml': ('nItemId',),
+    'GuildSkillTemplate_table.xml': ('nGuildSkillId', 'nLevel'),
     'SceneItem_Templet.xml': ('nItemId',),
     'PropsTemplate_table.xml': ('nTemplateId',),
 }
 _OVERLAY_FILES = ('supplementary_skills.json', 'map_buffs_v1.json')
+_CUSTOM_OVERLAYS: dict[str, dict[str, list[dict[str, str]]]] = {}
+_CACHE_LISTENERS: list[Callable[[], None]] = []
+
+
+def add_cache_listener(callback: Callable[[], None]) -> None:
+    if callback not in _CACHE_LISTENERS:
+        _CACHE_LISTENERS.append(callback)
+
+
+def clear_template_caches() -> None:
+    """Invalidate merged template caches and dependent module caches."""
+    _rows.cache_clear()
+    _matching_row.cache_clear()
+    for cb in list(_CACHE_LISTENERS):
+        cb()
+
+
+def register_custom_overlays(
+    source_id: str,
+    tables: Mapping[str, Sequence[Mapping[str, Any]]],
+) -> None:
+    """Register read-only in-memory template rows for a custom tank or extension."""
+    cleaned: dict[str, list[dict[str, str]]] = {}
+    for filename, entries in tables.items():
+        if filename not in _OVERLAY_KEYS:
+            raise ValueError(f'Unsupported overlay template table: {filename}')
+        if not entries:
+            continue
+        cleaned[filename] = [{k: str(v) for k, v in entry.items() if v is not None} for entry in entries]
+    _CUSTOM_OVERLAYS[str(source_id)] = cleaned
+    clear_template_caches()
+
+
+def unregister_custom_overlays(source_id: str) -> None:
+    """Remove previously registered custom template overlays for *source_id*."""
+    if _CUSTOM_OVERLAYS.pop(str(source_id), None) is not None:
+        clear_template_caches()
+
+
+def custom_overlay_sources() -> tuple[str, ...]:
+    return tuple(_CUSTOM_OVERLAYS.keys())
 
 
 @lru_cache(maxsize=4)
@@ -28,13 +78,17 @@ def _load_overlay_json(name: str) -> dict:
 
 
 def _merge_m10a_overlays(filename: str, rows: tuple[dict[str, str], ...]) -> tuple[dict[str, str], ...]:
-    """Apply read-only in-memory M10A Balance V1 additions without mutating SQLite."""
+    """Apply read-only in-memory M10A Balance V1 and custom overlays without mutating SQLite."""
     key_fields = _OVERLAY_KEYS.get(filename)
     if key_fields is None:
         return rows
     additions = []
     for name in _OVERLAY_FILES:
         entries = _load_overlay_json(name).get('template_overlays', {}).get(filename)
+        if entries:
+            additions.extend(entries)
+    for overlay_tables in _CUSTOM_OVERLAYS.values():
+        entries = overlay_tables.get(filename)
         if entries:
             additions.extend(entries)
     if not additions:
@@ -48,6 +102,12 @@ def _merge_m10a_overlays(filename: str, rows: tuple[dict[str, str], ...]) -> tup
             result.append(row)
             existing.add(key)
     return tuple(result)
+
+
+def merge_overlay_rows(filename: str, base_rows: Sequence[Mapping[str, Any]]) -> tuple[dict[str, str], ...]:
+    """Merge M10A + custom in-memory overlays onto caller-supplied rows."""
+    normalized = tuple({k: str(v) for k, v in row.items() if v is not None} for row in base_rows)
+    return _merge_m10a_overlays(filename, normalized)
 
 
 class _TableRows(tuple):

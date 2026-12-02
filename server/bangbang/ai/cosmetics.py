@@ -32,6 +32,9 @@ def roll(bot,rng=None,*,skin_only=False):
     rng=rng or random.SystemRandom()
     pool=catalog()
     choices=pool['skins'].get(str(bot['tank_id']))
+    if not choices:
+        from bangbang.gameplay.tanks.registry import REGISTRY
+        choices=list(REGISTRY.cosmetic_externals(bot['tank_id']))
     if not choices:raise ValueError('Bot tank has no verified cosmetic pool')
     bot['tank_ext']=rng.choice(choices)
     bot['cosmetics_tank_id']=bot['tank_id']

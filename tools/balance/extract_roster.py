@@ -243,10 +243,11 @@ def _level_record(row: dict[str, str]) -> dict[str, Any]:
 
 
 def build_roster() -> dict[str, Any]:
-    base_rows = storage.template_rows("TankBaseTemplate_table.xml")
-    up_rows = storage.template_rows("TankUpTemplate_table.xml")
-    skill_rows = {int(r["nId"]): r for r in storage.template_rows("SkillTemplate_table.xml")}
-    exhibit_rows = {int(r["nBulletId"]): r for r in storage.template_rows("BulletExhibit_table.xml")}
+    from bangbang.persistence import template_repo
+    base_rows = template_repo.table_rows_merged("TankBaseTemplate_table.xml")
+    up_rows = template_repo.table_rows_merged("TankUpTemplate_table.xml")
+    skill_rows = {int(r["nId"]): r for r in template_repo.table_rows_merged("SkillTemplate_table.xml")}
+    exhibit_rows = {int(r["nBulletId"]): r for r in template_repo.table_rows_merged("BulletExhibit_table.xml")}
 
     up_by_tank: dict[int, dict[int, dict[str, str]]] = {}
     for row in up_rows:

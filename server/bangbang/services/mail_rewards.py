@@ -14,7 +14,7 @@ import uuid
 
 from bangbang.services import inventory_service as inventory
 from bangbang.gameplay.modifiers import skin_catalog_overrides
-from bangbang.persistence import storage
+from bangbang.persistence import storage, template_repo
 from bangbang.services import cosmetic_shop_service as cosmetic_shop
 from bangbang.services.display_locale import item_name as display_item_name
 from bangbang.persistence.storage_import import GARAGE_FIELDS, garage_payload, tank_instance_payload
@@ -50,13 +50,14 @@ def _number(value, default=0):
 
 
 def rows(db, filename):
-    """Read shared static tables on the caller's connection/snapshot."""
+    """Read shared static tables on the caller's connection/snapshot, merging active overlays."""
     source = db.execute('SELECT sql_table FROM template_sources WHERE filename=?',
                         (filename,)).fetchone()
     if source is None:
         raise RewardError('catalog_missing', 'Thiếu bảng dữ liệu gốc: ' + filename)
-    return [dict(row) for row in db.execute('SELECT * FROM ' + storage.quote(source[0])
-                                           + ' ORDER BY _ordinal')]
+    base_rows = [dict(row) for row in db.execute('SELECT * FROM ' + storage.quote(source[0])
+                                                 + ' ORDER BY _ordinal')]
+    return [dict(r) for r in template_repo.merge_overlay_rows(filename, base_rows)]
 
 
 def _setting(db, name, default):

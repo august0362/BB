@@ -5,7 +5,7 @@ import json
 import struct
 import time
 
-from bangbang.persistence import storage
+from bangbang.persistence import storage, template_repo
 
 SETTING = 'inventory'
 FIELDS = ('template_id', 'life_time', 'ext_flag', 'count', 'level', 'up_level',
@@ -76,7 +76,7 @@ def upgrade_material_ids():
     owned = {r['tank_id'] for r in storage.garage()}
     ids = set()
     for filename in ('TankUpTemplate_table.xml', 'TankStrengthenTemplate_table.xml'):
-        for row in storage.template_rows(filename):
+        for row in template_repo.table_rows_merged(filename):
             if int(row['nTankId']) in owned:
                 ids.update(int(row[f'nItemId{i}']) for i in range(1, 6)
                            if int(row.get(f'nItemId{i}', 0)) > 0
@@ -89,7 +89,7 @@ def grant_upgrade_materials(count=500_000):
     if not 0 < count < 2**31:
         raise ValueError('Invalid item count')
     wanted = upgrade_material_ids()
-    templates = {int(r['nItemId']): r for r in storage.template_rows('ItemTemplate_table.xml')}
+    templates = {int(r['nItemId']): r for r in template_repo.table_rows_merged('ItemTemplate_table.xml')}
     for item_id in wanted:
         row = templates[item_id]
         if int(row.get('nAutoUse', 0)) or int(row['nContType']) not in (2, 3):

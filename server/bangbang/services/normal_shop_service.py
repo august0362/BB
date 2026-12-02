@@ -23,7 +23,7 @@ from bangbang.services import economy_service as economy_actions
 from bangbang.services import inventory_service as inventory
 from bangbang.services import mail_rewards
 from bangbang.services import shop_boxes
-from bangbang.persistence import storage
+from bangbang.persistence import storage, template_repo
 from bangbang.persistence.roster_policy import is_retired_tank, retired_skin_item_ids
 from bangbang.services.crystal_service import bag_updates
 from bangbang.services.mail_rewards import RewardError
@@ -182,7 +182,7 @@ def _public_box(box, available):
 
 
 def _retired_skin_ids(db=None):
-    rows = mail_rewards.rows(db, 'ItemTemplate_table.xml') if db is not None else storage.template_rows('ItemTemplate_table.xml')
+    rows = mail_rewards.rows(db, 'ItemTemplate_table.xml') if db is not None else template_repo.table_rows_merged('ItemTemplate_table.xml')
     return retired_skin_item_ids(rows)
 
 

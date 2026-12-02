@@ -6,7 +6,7 @@ Catalog construction happens in the lobby; combat only reads the frozen build.
 from copy import deepcopy
 from functools import lru_cache
 
-from bangbang.persistence import storage
+from bangbang.persistence import storage, template_repo
 
 # These two tanks have no native level-five recommendation row. Reuse the
 # corresponding native archetype's recommendation, explicitly recorded below.
@@ -30,9 +30,9 @@ def _catalog(database):
     from bangbang.services import guild_service as guilds
     from bangbang.persistence.template_repo import tank_stats
     _, gems, positions, _, attrs, _ = crystals.catalog()
-    base = {int(r['nTankId']): r for r in storage.template_rows('TankBaseTemplate_table.xml')}
+    base = {int(r['nTankId']): r for r in template_repo.table_rows_merged('TankBaseTemplate_table.xml')}
     recommendations = {int(r['nTankId']): [int(v) for v in r['szRmdCrystal'].split('|')]
-                       for r in storage.template_rows('CrystalTankRmdTemplate_table.xml')
+                       for r in template_repo.table_rows_merged('CrystalTankRmdTemplate_table.xml')
                        if int(r['nCrystalLevel']) == 5}
     max_guild = {}
     for (group, level), row in guilds.config()[0].items():
@@ -59,7 +59,14 @@ def _catalog(database):
     for tank, row in base.items():
         source = RECOMMEND_FALLBACKS.get(tank, tank)
         if source not in recommendations:
-            continue
+            from bangbang.gameplay.tanks.registry import REGISTRY
+            defn = REGISTRY.get(tank)
+            if defn is None or defn.origin == 'legacy':
+                continue
+            fallback_by_school = 10000039 if defn.school == 'energy' else 10000019
+            source = fallback_by_school if fallback_by_school in recommendations else next(iter(recommendations), None)
+            if source is None:
+                continue
         selected = [level_five(i) for i in recommendations[source]]
         by_color = {int(gems[i]['iReuseA']): i for i in selected}
         if len(by_color) != 3 or set(positions) != set(range(1, 31)):
@@ -89,6 +96,9 @@ def _catalog(database):
             recommendation=dict(tank=source, native=source == tank, sourceItems=recommendations[source],
                                 levelFiveItems=selected))
     return builds, {str(g): v['level'] for g, v in max_guild.items()}
+
+
+template_repo.add_cache_listener(_catalog.cache_clear)
 
 
 def catalog():

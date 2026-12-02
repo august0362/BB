@@ -4,40 +4,28 @@ import random
 from bangbang.ai import cosmetics as bot_cosmetics
 from bangbang.ai import loadouts as bot_loadouts
 
+from bangbang.gameplay.tanks.registry import REGISTRY
 from bangbang.persistence.roster_policy import RETIRED_TANKS, is_retired_tank
 from bangbang.persistence.storage import connection, setting_key
 
 SETTING = 'pk_bot_setup'
-ALL_AI_TANKS = {10000019:'Gundam',10000001:'Iron Man',10000056:'Quan Vũ',
-            10000031:'Captain',10000065:'Tiên Cá',10000003:'Panda',
-            10000029:'Chopper',10000032:'Teddy Bear',10000041:'Legolas',10000063:'Thạch Sanh',
-            10000002:'Groot',10000037:'Hồ Lô',10000073:'Baymax',10000085:'Athena',
-            10000039:'Thor',10000047:'Pikachu',10000043:'Thánh Gióng',
-            10000069:'Bò Cạp Độc',10000089:'Star Lord',
-            10000034:'Hulk',10000036:'Ngộ Không',10000046:'Luffy',
-            10000066:'Edwina Knight',10000103:'Ngưu Ma Vương',
-            10000067:'Triệu Vân',10000075:'Lữ Bố',10000077:'Zoro',
-            10000081:'Kiếm Thần',10000096:'Kirito',10000099:'Hoa Mộc Lan',
-            10000045:'Bọt Biển',10000074:'Điêu Thuyền',10000107:'Hikari',
-            10000086:'Cửu Vĩ Hồ',10000106:'Elsa',10000079:'Thủy Tinh',
-            10000105:'Hỏa Thần',10000112:'Chu Du',10000058:'Medusa',
-            10000088:'Gilgamesh',10000098:'Tư Mã Ý',
-            10000008:'Spider Man',10000100:'Black Panther',10000078:'Mikasa',
-            10000110:'Aquaman',10000111:'Tsubasa',
-            10000048:'Sát thủ',10000030:'Dark Knight',10000071:'Joker',
-            10000114:'Night Wing',10000108:'Shadowblade',
-            10000038:'Ghost Rider',10000059:'Phượng Hoàng Lửa',10000070:'Deadpool',10000076:'Kaneki - Ghoul',
-            10000051:'Sơn Tinh',10000042:'Songoku',10000064:'Ichigo',10000062:'Optimus Prime',10000082:'Na Tra',
-            10000061:'Thiên Thần',10000092:'Hades',10000044:'Naruto',10000093:'Sasuke',
-            10000049:'Transformer',10000053:'Superman',10000090:'Natsu',10000104:'Falcon',10000102:'Saitama',
-            10000033:'Pea Shooter',10000101:'Sniper',10000052:'Bí Ngô Vương',10000060:'Minion',10000095:'Kurumi',
-            10000035:'Pegasus',10000040:'Người Sói',10000072:'Apocalypse',10000087:'Dương Tiễn',
-            10000050:'Thợ Săn Thời Gian',10000109:'Thạch Thần',10000083:'Doctor Strange',10000080:'Doraemon',
-            10000054:'Ông già Noel',10000057:'Dracula',10000091:'Tào Tháo',10000115:'Daredevil',10000084:'Gia Cát Lượng',10000055:'Kakashi',10000094:'Lạc Long Quân',10000097:'Magneto',10000113:'Nữ Thần Thời Gian'}
-AI_TANKS = {k: v for k, v in ALL_AI_TANKS.items() if k not in RETIRED_TANKS}
+ALL_AI_TANKS = REGISTRY.all_bot_tanks()
+AI_TANKS = REGISTRY.bot_tanks()
 # Same verified fallback approved for the playable base tank on 28/09.
 # It changes presentation only; the default 452 still has missing body/cannon.
-AI_EXTERNALS = {10000063:453,10000002:833,10000103:825,10000096:782,10000107:866,10000105:872,10000098:869,10000111:887,10000082:642,10000090:723,10000060:10507,10000109:882,10000084:662}
+AI_EXTERNALS = REGISTRY.default_externals()
+
+
+def _sync_bot_pools() -> None:
+    ALL_AI_TANKS.clear()
+    ALL_AI_TANKS.update(REGISTRY.all_bot_tanks())
+    AI_TANKS.clear()
+    AI_TANKS.update(REGISTRY.bot_tanks())
+    AI_EXTERNALS.clear()
+    AI_EXTERNALS.update(REGISTRY.default_externals())
+
+
+REGISTRY.subscribe(_sync_bot_pools)
 PK_MAPS=(1,4,17,18,19,20,21,34,35,36)
 BOT_MAPS=(70,30,40,7,9,10,12,14,37,50,169,170,*PK_MAPS)
 TEAM_SIZES=(1,3,5)

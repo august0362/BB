@@ -63,152 +63,26 @@ def _buff_row(template):
         raise
 from bangbang.network.combat_codecs import move_event, skill_event, scene, stop_move
 from bangbang.engine.viewers import human, private, other_viewers
+from bangbang.gameplay.tanks.registry import REGISTRY
 from bangbang.persistence.roster_policy import RETIRED_TANKS
 
-ALL_SUPPORTED_TANKS = frozenset({10000094, 10000097, 10000113, 10000056, 10000019, 10000001, 10000003, 10000029, 10000032, 10000033,
-                   10000031, 10000002, 10000008, 10000038, 10000039, 10000047, 10000041, 10000043,
-                   10000048, 10000051, 10000063, 10000100, 10000045, 10000069, 10000089, 10000090,
-                   10000065, 10000103, 10000107, 10000105, 10000112,10000037,10000073,10000085,
-                   10000034,10000035,10000050,10000059,10000074,10000079,
-                   10000049,10000053,10000058,10000071,10000086,10000104,
-                   10000036,10000046,10000066,10000067,10000075,10000077,
-                   10000078,10000088,10000096,10000099,10000101,10000102,
-                   10000042,10000064,10000081,10000060,10000062,10000082,
-                   10000044,10000061,10000070,10000076,10000092,10000093,
-                   10000052,10000084,10000087,10000095,10000030,10000040,10000108,
-                   10000109,10000110,10000114,10000072,10000083,10000098,10000106,10000111,
-                   10000054,10000057,10000080,10000091,10000115,10000055})
-SUPPORTED_TANKS = set(ALL_SUPPORTED_TANKS - RETIRED_TANKS)
+ALL_SUPPORTED_TANKS = REGISTRY.all_tank_ids()
+SUPPORTED_TANKS = set(REGISTRY.active_tank_ids())
 DIRECTIONS = ((-1,-1), (0,-1), (1,-1), (1,0), (1,1), (0,1), (-1,1), (-1,0), (0,0))
 
 
-from functools import lru_cache
+def _sync_runtime_tank_pools() -> None:
+    global ALL_SUPPORTED_TANKS
+    ALL_SUPPORTED_TANKS = REGISTRY.all_tank_ids()
+    SUPPORTED_TANKS.clear()
+    SUPPORTED_TANKS.update(REGISTRY.active_tank_ids())
 
-@lru_cache(maxsize=1)
+
+REGISTRY.subscribe(_sync_runtime_tank_pools)
+
+
 def tank_action_classes():
-    from bangbang.gameplay.tanks.laclongquan import LacLongQuanActions
-    from bangbang.gameplay.tanks.magneto import MagnetoActions
-    from bangbang.gameplay.tanks.timegoddess import TimeGoddessActions
-    from bangbang.gameplay.tanks.quanvu import QuanVuActions
-    from bangbang.gameplay.tanks.gundam import GundamActions
-    from bangbang.gameplay.tanks.ironman import IronManActions
-    from bangbang.gameplay.tanks.panda import PandaActions
-    from bangbang.gameplay.tanks.chopper import ChopperActions
-    from bangbang.gameplay.tanks.teddy import TeddyActions
-    from bangbang.gameplay.tanks.pea import PeaActions
-    from bangbang.gameplay.tanks.captain import CaptainActions
-    from bangbang.gameplay.tanks.groot import GrootActions
-    from bangbang.gameplay.tanks.spider import SpiderActions
-    from bangbang.gameplay.tanks.ghost import GhostActions
-    from bangbang.gameplay.tanks.thor import ThorActions
-    from bangbang.gameplay.tanks.pikachu import PikachuActions
-    from bangbang.gameplay.tanks.legolas import LegolasActions
-    from bangbang.gameplay.tanks.giong import GiongActions
-    from bangbang.gameplay.tanks.assassin import AssassinActions
-    from bangbang.gameplay.tanks.sontinh import SonTinhActions
-    from bangbang.gameplay.tanks.thachsanh import ThachSanhActions
-    from bangbang.gameplay.tanks.panther import PantherActions
-    from bangbang.gameplay.tanks.sponge import SpongeActions
-    from bangbang.gameplay.tanks.scorpion import ScorpionActions
-    from bangbang.gameplay.tanks.starlord import StarLordActions
-    from bangbang.gameplay.tanks.natsu import NatsuActions
-    from bangbang.gameplay.tanks.mermaid import MermaidActions
-    from bangbang.gameplay.tanks.ox import OxActions
-    from bangbang.gameplay.tanks.hikari import HikariActions
-    from bangbang.gameplay.tanks.firegod import FireGodActions
-    from bangbang.gameplay.tanks.chudu import ChuDuActions
-    from bangbang.gameplay.tanks.hulu import HuluActions
-    from bangbang.gameplay.tanks.baymax import BaymaxActions
-    from bangbang.gameplay.tanks.athena import AthenaActions
-    from bangbang.gameplay.tanks.hulk import HulkActions
-    from bangbang.gameplay.tanks.timehunter import TimeHunterActions
-    from bangbang.gameplay.tanks.pegasus import PegasusActions
-    from bangbang.gameplay.tanks.phoenix import PhoenixActions
-    from bangbang.gameplay.tanks.diaochan import DiaoChanActions
-    from bangbang.gameplay.tanks.thuytinh import ThuyTinhActions
-    from bangbang.gameplay.tanks.transformer import TransformerActions
-    from bangbang.gameplay.tanks.superman import SupermanActions
-    from bangbang.gameplay.tanks.medusa import MedusaActions
-    from bangbang.gameplay.tanks.joker import JokerActions
-    from bangbang.gameplay.tanks.fox import FoxActions
-    from bangbang.gameplay.tanks.falcon import FalconActions
-    from bangbang.gameplay.tanks.wukong import WukongActions
-    from bangbang.gameplay.tanks.luffy import LuffyActions
-    from bangbang.gameplay.tanks.edwina import EdwinaActions
-    from bangbang.gameplay.tanks.zhaoyun import ZhaoYunActions
-    from bangbang.gameplay.tanks.lubu import LuBuActions
-    from bangbang.gameplay.tanks.zoro import ZoroActions
-    from bangbang.gameplay.tanks.mikasa import MikasaActions
-    from bangbang.gameplay.tanks.gilgamesh import GilgameshActions
-    from bangbang.gameplay.tanks.kirito import KiritoActions
-    from bangbang.gameplay.tanks.mulan import MulanActions
-    from bangbang.gameplay.tanks.sniper import SniperActions
-    from bangbang.gameplay.tanks.saitama import SaitamaActions
-    from bangbang.gameplay.tanks.songoku import SongokuActions
-    from bangbang.gameplay.tanks.ichigo import IchigoActions
-    from bangbang.gameplay.tanks.swordgod import SwordGodActions
-    from bangbang.gameplay.tanks.minion import MinionActions
-    from bangbang.gameplay.tanks.optimus import OptimusActions
-    from bangbang.gameplay.tanks.nezha import NezhaActions
-    from bangbang.gameplay.tanks.naruto import NarutoActions
-    from bangbang.gameplay.tanks.angel import AngelActions
-    from bangbang.gameplay.tanks.deadpool import DeadpoolActions
-    from bangbang.gameplay.tanks.kaneki import KanekiActions
-    from bangbang.gameplay.tanks.hades import HadesActions
-    from bangbang.gameplay.tanks.sasuke import SasukeActions
-    from bangbang.gameplay.tanks.pumpkin import PumpkinActions
-    from bangbang.gameplay.tanks.kurumi import KurumiActions
-    from bangbang.gameplay.tanks.darkknight import DarkKnightActions
-    from bangbang.gameplay.tanks.wolf import WolfActions
-    from bangbang.gameplay.tanks.shadowblade import ShadowbladeActions
-    from bangbang.gameplay.tanks.stonegod import StoneGodActions
-    from bangbang.gameplay.tanks.aquaman import AquamanActions
-    from bangbang.gameplay.tanks.nightwing import NightWingActions
-    from bangbang.gameplay.tanks.apocalypse import ApocalypseActions
-    from bangbang.gameplay.tanks.strange import StrangeActions
-    from bangbang.gameplay.tanks.simayi import SimayiActions
-    from bangbang.gameplay.tanks.elsa import ElsaActions
-    from bangbang.gameplay.tanks.tsubasa import TsubasaActions
-    from bangbang.gameplay.tanks.kakashi import KakashiActions
-    from bangbang.gameplay.tanks.caocao import CaoCaoActions
-    from bangbang.gameplay.tanks.daredevil import DaredevilActions
-    from bangbang.gameplay.tanks.noel import NoelActions
-    from bangbang.gameplay.tanks.dracula import DraculaActions
-    from bangbang.gameplay.tanks.doraemon import DoraemonActions
-    from bangbang.gameplay.tanks.zhuge import ZhugeActions
-    from bangbang.gameplay.tanks.erlang import ErlangActions
-    return {10000094:LacLongQuanActions,10000097:MagnetoActions,10000113:TimeGoddessActions,
-               10000056: QuanVuActions, 10000019: GundamActions,
-               10000001: IronManActions, 10000003: PandaActions,
-               10000029: ChopperActions, 10000032: TeddyActions, 10000033: PeaActions,
-               10000031: CaptainActions, 10000002: GrootActions, 10000008: SpiderActions,
-               10000038: GhostActions, 10000039: ThorActions, 10000047: PikachuActions,
-               10000041: LegolasActions, 10000043: GiongActions,
-               10000048: AssassinActions, 10000051: SonTinhActions,
-               10000063: ThachSanhActions, 10000100: PantherActions,
-               10000045: SpongeActions, 10000069: ScorpionActions,
-               10000089: StarLordActions, 10000090: NatsuActions,
-               10000065: MermaidActions, 10000103: OxActions, 10000107: HikariActions,
-               10000105: FireGodActions, 10000112: ChuDuActions,
-               10000037:HuluActions,10000073:BaymaxActions,10000085:AthenaActions,
-               10000034:HulkActions,10000050:TimeHunterActions,10000035:PegasusActions,
-               10000059:PhoenixActions,10000074:DiaoChanActions,10000079:ThuyTinhActions,
-               10000049:TransformerActions,10000053:SupermanActions,10000058:MedusaActions,
-               10000071:JokerActions,10000086:FoxActions,10000104:FalconActions,
-               10000036:WukongActions,10000046:LuffyActions,10000066:EdwinaActions,
-               10000067:ZhaoYunActions,10000075:LuBuActions,10000077:ZoroActions,
-               10000078:MikasaActions,10000088:GilgameshActions,10000096:KiritoActions,
-               10000099:MulanActions,10000101:SniperActions,10000102:SaitamaActions,
-               10000042:SongokuActions,10000064:IchigoActions,10000081:SwordGodActions,
-               10000060:MinionActions,10000062:OptimusActions,10000082:NezhaActions,
-               10000044:NarutoActions,10000061:AngelActions,10000070:DeadpoolActions,
-               10000076:KanekiActions,10000092:HadesActions,10000093:SasukeActions,
-               10000052:PumpkinActions,10000084:ZhugeActions,10000087:ErlangActions,10000095:KurumiActions,
-               10000030:DarkKnightActions,10000040:WolfActions,10000108:ShadowbladeActions,
-               10000109:StoneGodActions,10000110:AquamanActions,10000114:NightWingActions,
-               10000072:ApocalypseActions,10000083:StrangeActions,
-               10000098:SimayiActions,10000106:ElsaActions,10000111:TsubasaActions,
-               10000054:NoelActions,10000057:DraculaActions,10000080:DoraemonActions,10000091:CaoCaoActions,10000115:DaredevilActions,10000055:KakashiActions}
+    return REGISTRY.action_classes()
 
 
 class BattleArena:

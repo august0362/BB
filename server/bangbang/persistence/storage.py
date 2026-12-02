@@ -202,9 +202,12 @@ def lobby_frames():
 
 def garage():
     with connection() as db:
-        return [json.loads(data) for tank_id,data in db.execute(
+        rows = [json.loads(data) for tank_id, data in db.execute(
             'SELECT tank_id,data FROM garage WHERE profile_id=? ORDER BY ordinal', (profile_id(),))
                 if tank_id not in DEFERRED_TANKS]
+    from bangbang.gameplay.tanks.registry import REGISTRY
+    rows.extend(REGISTRY.custom_garage_records(owned_ids=(r['tank_id'] for r in rows)))
+    return rows
 
 
 def load_world():

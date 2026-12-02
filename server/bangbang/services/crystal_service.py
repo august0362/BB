@@ -10,7 +10,7 @@ import struct
 import time
 import uuid
 
-from bangbang.persistence import storage
+from bangbang.persistence import storage, template_repo
 from bangbang.services import inventory_service as inventory
 from bangbang.services import cosmetic_shop_service as shop
 from bangbang.persistence.storage_import import tank_instance_payload
@@ -27,7 +27,7 @@ CAPACITY = {'3': 135, '10': 100}  # Native ITEM_SLOT_DIVIDE, zero-based.
 
 @lru_cache(maxsize=8)
 def _catalog(database):
-    items = {int(r['nItemId']): r for r in storage.template_rows('ItemTemplate_table.xml')}
+    items = {int(r['nItemId']): r for r in template_repo.table_rows_merged('ItemTemplate_table.xml')}
     crystals = {i: r for i, r in items.items() if int(r.get('nType', 0)) == 56 and i % 10000 >= 100}
     if len(crystals) != 53:
         raise ValueError('Expected the approved 53 modern crystals')
@@ -56,6 +56,9 @@ def _catalog(database):
 
 def catalog():
     return _catalog(str(storage.database_path()))
+
+
+template_repo.add_cache_listener(_catalog.cache_clear)
 
 
 def initialize():

@@ -198,6 +198,10 @@ def _basic_profile(actor, now):
         return (370100, 1.5, 0.0) if actor._basic(now) == 370100 else (0, 1.0, 0.0)
     if module == 'sniper' and not actor.special:
         return (376151 if actor.has_buff(376142, now) else 376100, 1.0, 0.0)
+    from bangbang.gameplay.tanks.registry import REGISTRY
+    defn = REGISTRY.get(actor.info['tank_id'])
+    if defn is not None and defn.origin != 'legacy' and defn.basic_skill_id:
+        return (defn.basic_skill_id, float(defn.basic_shot_speed_mult or 1.0), 0.0)
     return None
 
 

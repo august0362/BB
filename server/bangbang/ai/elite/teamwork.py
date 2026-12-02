@@ -54,6 +54,10 @@ def role_for(actor):
         return 'artillery'
     if tank in _SKIRMISHER:
         return 'skirmisher'
+    from bangbang.gameplay.tanks.registry import REGISTRY
+    defn = REGISTRY.get(tank)
+    if defn is not None and defn.role in ('support', 'frontline', 'artillery', 'skirmisher', 'fighter'):
+        return defn.role
     return 'fighter'
 
 
