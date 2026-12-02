@@ -256,6 +256,33 @@ class Handler(SimpleHTTPRequestHandler):
                     return v
         return None
 
+    def _serve_custom_tank_asset(self, path: str) -> None:
+        rel = path[len("/custom-tanks/"):]
+        parts = [p for p in rel.split("/") if p]
+        if len(parts) != 3 or parts[1] != "assets" or any(p in (".", "..") or "\\" in p for p in parts):
+            self.send_error(404)
+            return
+        slug, _, filename = parts
+        from bangbang.gameplay.tanks.registry import REGISTRY
+        defn = next((d for d in REGISTRY.custom_definitions() if d.slug == slug and d.package_dir), None)
+        if defn is None or defn.package_dir is None:
+            self.send_error(404)
+            return
+        assets_root = (defn.package_dir / "assets").resolve()
+        target = (assets_root / filename).resolve()
+        allowed_ext = {".png", ".jpg", ".jpeg", ".webp", ".wav", ".ogg", ".mp3"}
+        if not target.is_relative_to(assets_root) or not target.is_file() or target.suffix.lower() not in allowed_ext:
+            self.send_error(404)
+            return
+        data = target.read_bytes()
+        ctype = self.guess_type(str(target))
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "public, max-age=300")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def _serve_static_optimized(self, path: str) -> bool:
         if self.headers.get("Range") or admin_buff.page_path(path):
             return False
@@ -331,6 +358,14 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/roster_policy":
             from bangbang.persistence.roster_policy import policy_payload
             return self._json(200, policy_payload())
+        if path in ("/api/custom_tanks/battle_catalog.json", "/api/custom_tanks/ui_catalog.json"):
+            from bangbang.gameplay.tanks.custom_assets import build_custom_catalogs
+            from bangbang.gameplay.tanks.registry import REGISTRY
+            pkg_dirs = [d.package_dir for d in REGISTRY.custom_definitions() if d.package_dir]
+            battle_cat, ui_cat = build_custom_catalogs(pkg_dirs)
+            return self._json(200, battle_cat if path.endswith("battle_catalog.json") else ui_cat)
+        if path.startswith("/custom-tanks/"):
+            return self._serve_custom_tank_asset(path)
         if path.startswith("/capi") or path == "/goodsshopquery.php" or path.lstrip('/').lower() in _CAPI_ROUTES:
             hit = capi_handle(self.path)
             if hit is None:

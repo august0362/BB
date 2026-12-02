@@ -16,6 +16,7 @@ import {loadM81335Skins,mergeM81335Battle} from './loaders/skin_pack_3.js';
 import {loadM81336TimegoddessFx,mergeM81336TimegoddessFx} from './loaders/timegoddess_fx.js';
 import {loadM81336MagnetoFx,mergeM81336MagnetoFx} from './loaders/magneto_fx.js';
 import {loadM81338LevelLooks,mergeM81338LevelLooksBattle,m81338VisualExternal} from './loaders/level_looks.js';
+import {loadCustomBattleCatalog,mergeCustomBattleCatalog} from './loaders/custom_tanks.js';
 
 /** Restore shared descriptors without copying atlas frame arrays per consumer. */
 export function hydrateM6Catalog(catalog) {
@@ -231,6 +232,8 @@ export class M6Assets extends BattleAssets {
         }
         if(pve)await loadLocalPveSupport(catalog,{
           'm6_asset_catalog.json':sha256,'m81314_assets_catalog.json':pve.sha256});
+        const customBattle = await loadCustomBattleCatalog();
+        mergeCustomBattleCatalog(catalog, customBattle);
         Object.defineProperty(catalog, 'm6Hydrated', {value: true});
         if (generation === this.catalogGeneration) {
           this.catalog = catalog; this.catalogSha256 = sha256; this.catalogBytes = bytes;

@@ -26,8 +26,36 @@ const selectionTypes = new Map(Object.entries(SOURCE_TYPES).flatMap(([type, ids]
 // was missing. This does not grant tanks or permit unported event skins.
 export const NATIVE_TANK_IDS=Object.freeze([...INHERITED_NATIVE_TANK_IDS,10000094,10000097,10000113].sort((a,b)=>a-b));
 const nativeTanks = new Set(NATIVE_TANK_IDS);
+const customNativeTanks = new Set();
+const customSelectionTypes = new Map();
+const customStunIds = new Set();
+const nonBorrowableCustomTanks = new Set();
 const serverSelection = new Set([0, 2, 4, 5, 6, 7, 8, 9, 12, 13]);
 const pointSelection = new Set([1, 10, 11, 14]);
+
+export function registerCustomTankContract(contract) {
+  if (!contract || !Number.isInteger(Number(contract.tankId))) return false;
+  const tid = Number(contract.tankId);
+  customNativeTanks.add(tid);
+  if (contract.borrowableE === false) nonBorrowableCustomTanks.add(tid);
+  else nonBorrowableCustomTanks.delete(tid);
+  for (const [sid, stype] of Object.entries(contract.skillSelectionTypes || {})) {
+    const idNum = Number(sid), typeNum = Number(stype);
+    if (Number.isInteger(idNum) && Number.isInteger(typeNum)) customSelectionTypes.set(idNum, typeNum);
+  }
+  for (const sid of contract.stunSkillIds || []) {
+    const idNum = Number(sid);
+    if (Number.isInteger(idNum)) customStunIds.add(idNum);
+  }
+  return true;
+}
+
+export function clearCustomTankContracts() {
+  customNativeTanks.clear();
+  customSelectionTypes.clear();
+  customStunIds.clear();
+  nonBorrowableCustomTanks.clear();
+}
 
 /** SKILL_TARGET_TYPE + BattleSkillManager.selectOrUseSkill. A valid enum on a
  * different template is still invalid metadata. Actual S1550/S1572/S1579 slots
@@ -35,8 +63,8 @@ const pointSelection = new Set([1, 10, 11, 14]);
  */
 export function selectionMode(skill, actualId = skill?.nId) {
   const id = Number(actualId), type = Number(skill?.iSType ?? 0);
-  if (!skill || Number(skill.nId) !== id || !selectionTypes.has(id)
-      || selectionTypes.get(id) !== type) return null;
+  const expectedType = selectionTypes.has(id) ? selectionTypes.get(id) : customSelectionTypes.get(id);
+  if (!skill || Number(skill.nId) !== id || expectedType == null || expectedType !== type) return null;
   if (serverSelection.has(type)) return 'server';
   if (type === 3) return 'selected';
   return pointSelection.has(type) ? 'point' : null;
@@ -67,10 +95,12 @@ export function nativeTemplateId(kind, id, actor, catalog) {
 }
 
 export function isNativeCopyTarget(actor) {
-  // KakashiBorrowing.cast_borrowed: regular current native tank, excluding
-  // Kakashi itself and all npc_template actors. No numbered-ID range guessing.
-  return !!actor && (actor.objectId >>> 26) === 0 && nativeTanks.has(Number(actor.tankId))
-    && Number(actor.tankId) !== 10000055 && !actor.templateId;
+  // KakashiBorrowing.cast_borrowed: regular current native or borrowable custom tank,
+  // excluding Kakashi itself and all npc_template actors.
+  if (!actor || (actor.objectId >>> 26) !== 0 || actor.templateId) return false;
+  const tid = Number(actor.tankId);
+  if (tid === 10000055 || nonBorrowableCustomTanks.has(tid)) return false;
+  return nativeTanks.has(tid) || customNativeTanks.has(tid);
 }
 
 export function canCastOnSelf(skill) {
@@ -108,7 +138,7 @@ export function castPolicy(skill, slot, self, catalog) {
   const guildRecovery = slot === 4 && GUILD_RECOVERY_IDS.has(id);
   // The host checks blocked()/ready before any borrowed E executor. It does
   // not inherit the donor's ability to cleanse/ignore CC.
-  const useInStun = !borrowed && id !== 309211 && SOURCE_STUN_IDS.has(Number(skill.nId))
+  const useInStun = !borrowed && id !== 309211 && (SOURCE_STUN_IDS.has(Number(skill.nId)) || customStunIds.has(Number(skill.nId)))
     && Number(skill.iUseInStun) === 1;
   return Object.freeze({nativeSkillId: id, borrowed,
     ignoreCC: !borrowed && (useInStun || !!special?.ignoreCC),
