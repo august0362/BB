@@ -17,7 +17,6 @@ __pycache__/
 /client/node_modules/
 /client/dist/
 /flash/
-/AGENTS.md
 /protocol_*.json
 /data/*test*.sqlite3
 /tests/*.sqlite3*

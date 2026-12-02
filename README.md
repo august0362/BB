@@ -148,4 +148,11 @@ Hiện hãy dùng mục 3 để chơi trên một máy. Phần LAN này giải t
 
 ## Thành phần đi kèm
 
-Gói gồm mã nguồn chạy game, database mẫu, tài nguyên và Python 3.13.15 x64. Giấy phép của Python và thư viện đi kèm được giữ trong các thư mục tương ứng.
+Gói gồm mã nguồn chạy game, database mẫu, tài nguyên và Python 3.13.15 x64. Giấy phép của Python và thư viện đi kèm được giữ trong các thư mục tương ứng. Hiện tại bản local vận hành với danh sách **81 tank khả dụng** (`10` tank đã được tạm ngừng trong M10; xem [`docs/ROSTER_RETIREMENT.md`](docs/ROSTER_RETIREMENT.md)).
+
+## Tài liệu kỹ thuật & Lộ trình
+
+- Kiến trúc hiện tại & hướng dẫn phát triển tank: [`DEVELOPMENT.md`](DEVELOPMENT.md)
+- Trạng thái các cột mốc & kế hoạch M11+: [`ROADMAP.md`](ROADMAP.md)
+- Đánh giá bản quyền & tính sẵn sàng thương mại: [`docs/ip/IP_AUDIT.md`](docs/ip/IP_AUDIT.md)
+- Triển khai Incus/Linux staging: [`deployment/incus/DEPLOY.md`](deployment/incus/DEPLOY.md)

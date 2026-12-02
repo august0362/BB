@@ -166,4 +166,4 @@ Gear 1 is a convenience label for ordinary Luffy, not a formal anime transformat
 4. Haki cooldown/duration, advanced damage coefficients, combat-state edges and passive survival tuning.
 5. Exact art assets available in the original/migrated repository; new art/animation only if needed.
 
-**User-approved direction:** Rework only Songoku and Luffy in Batch 01; both must visibly change effects as they upgrade. Retain Teddy Bear, Bọt Biển and Superman as-is for now. The earlier proposed additions for those three are superseded. Numerical balance follows simulation and human playtests.
+**User-approved direction:** Rework only Songoku and Luffy in Batch 01; both must visibly change effects as they upgrade. Teddy Bear (`10000032`), Superman (`10000053`), Iron Man (`10000001`), and Apocalypse / Strike (`10000072`) were retired in M10 and their reworks cancelled; Bọt Biển (`10000045`) stays as-is. Numerical balance follows simulation and human playtests.

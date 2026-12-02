@@ -1,7 +1,10 @@
 # M10A Phase 1 Combat & Progression Audit
 
-Date: 2026-12-01  
+Date: 2026-12-01 *(Resolution status updated post-`7fd8cc1` / M10)*  
 Scope: M7–M9 verification + read-only audit of all combat, progression, XML template, server runtime, client presentation, and bot/headless simulation systems.
+
+> [!NOTE]
+> **Post-`7fd8cc1` / M10 Status:** P0 `extra_shots()`, Phase 2 cosmetic PvP skins, Phase 4 global caps (`combat_math.py` + `battle_runtime.py`), Phase 5 Guild #16 Indomitable (`3400`), and Phase 6 map pickups `494–496` + 5s warning have been implemented. Map `14/21/35` air-drop asymmetry and Kaggle Stage 2 full B/S/P calibration remain open, and the repository currently runs with the 81-tank active roster (`10` retired in M10 Task 1). §2.3A intentional reset tables remain load-bearing.
 
 ---
 
@@ -145,12 +148,12 @@ Scope: M7–M9 verification + read-only audit of all combat, progression, XML te
 
 ## 3. Confirmed Issues & Recommended Changes (Action Summary)
 
-| Priority | Area | Confirmed Issue | Affected Module(s) |
+| Priority | Area | Audit Finding & Status (`7fd8cc1` / M10) | Affected Module(s) |
 |---|---|---|---|
-| **P0 (Bug)** | Guild Active 1800 / 1900 | `extra_shots()` checks only `510301`/`510401`, breaking Liên Xạ & Tán Xạ at Lv2–Lv9 (players + marksman bots) | `server/bangbang/gameplay/modifiers/guild_combat.py:253,260` |
-| **P1 (Gap)** | Skin Stat Bonuses | `OwnedSkin`/`skin_bonuses` exist in `combat_math.py` and UI displays skin stats, but live combat never applies them | `battle_runtime.py`, `battle_levels.py`, `skin_effects.py` |
-| **P1 (Math)** | CDR & Attack Speed Caps | `crystal_combat.cooldown()` omits 50% CDR cap; `battle_runtime.fire_interval()` omits `[0.25, 3.0]` clamp; `_speed()` has no floor/cap (60 subclasses override `_speed`) | `crystal_combat.py:44-55`, `battle_runtime.py:840-863, 952-1015` |
-| **P2 (Fairness)** | PvP `air_drops` Symmetry | Maps `14` (`+116.5`), `21` (`+75.9`), `35` (`c1=0, c2=2`) favor Camp 2 | Map geometry data for maps `14, 21, 35` |
-| **Phase 4 Guard** | Cooldown Resets | Preserve all 15 intentional full-reset tank kits listed in §2.3A when normalizing cooldown rules | `server/bangbang/gameplay/tanks/*.py` |
-| **Phase 5 Plan** | Guild Active #16 Indomitable | Use `nGuildSkillId=3400`, `SkillTemplate=511601..511609`, `BuffTemplate=511601..511609`; no codec changes needed | XML tables, `guild_combat.py` |
-| **Phase 6 Plan** | Map Pickups (Fury/Prot/Haste) | Use pickup IDs `494, 495, 496` (must add to **both** `SceneItem_Templet` and `PropsTemplate_table`) + buff IDs `30111, 30112, 30113` | XML tables, `map_objects.py`, `battle_runtime.py` |
+| **P0 (Resolved in `7fd8cc1`)** | Guild Active 1800 / 1900 | `extra_shots()` fixed to check `510301..510309` and `510401..510409` across Lv1–Lv9. | `server/bangbang/gameplay/modifiers/guild_combat.py` |
+| **P1 (Resolved in `7fd8cc1`)** | Skin Stat Bonuses | PvP ruleset (`pvp_competitive`) keeps skins cosmetic-only and surfaces UI notices (`selection_info.js`, `garage.js`). | `ruleset.py`, `battle_runtime.py`, `skin_effects.py` |
+| **P1 (Resolved in `7fd8cc1`)** | CDR & Attack Speed Caps | Global caps unified via `combat_math.py`, `battle_runtime.py`, and `TankActions.__init_subclass__` (`_speed` `[30%, 180%]`). | `combat_math.py`, `crystal_combat.py`, `battle_runtime.py` |
+| **P2 (Open)** | PvP `air_drops` Symmetry | Maps `14` (`+116.5`), `21` (`+75.9`), `35` (`c1=0, c2=2`) favor Camp 2; unadjusted. | Map geometry data for maps `14, 21, 35` |
+| **Phase 4 Guard (Active)** | Cooldown Resets | Preserve all 15 intentional full-reset tank kits listed in §2.3A (`apocalypse` / `stonegod` retired in M10). | `server/bangbang/gameplay/tanks/*.py` |
+| **Phase 5 (Resolved in `7fd8cc1`)** | Guild Active #16 Indomitable | Implemented with `nGuildSkillId=3400`, `SkillTemplate=511601..511609`, `BuffTemplate=511601..511609` via overlays. | `template_repo.py`, `guild_combat.py`, `m10a_combat_overlay.js` |
+| **Phase 6 (Resolved in `7fd8cc1`)** | Map Pickups (Fury/Prot/Haste) | Implemented with pickup IDs `494, 495, 496` + buff IDs `30111, 30112, 30113` + 5s `S1501(0, 3996)` warning. | `map_objects.py`, `battle_runtime.py`, `scene_items.js` |
