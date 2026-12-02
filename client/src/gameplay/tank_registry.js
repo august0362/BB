@@ -63,7 +63,9 @@ export function clearCustomTankContracts() {
  */
 export function selectionMode(skill, actualId = skill?.nId) {
   const id = Number(actualId), type = Number(skill?.iSType ?? 0);
-  const expectedType = selectionTypes.has(id) ? selectionTypes.get(id) : customSelectionTypes.get(id);
+  const expectedType = skill?.songokuV2 && (id === 316301 || id === 316401)
+    ? (id === 316301 ? 1 : 0)
+    : selectionTypes.has(id) ? selectionTypes.get(id) : customSelectionTypes.get(id);
   if (!skill || Number(skill.nId) !== id || expectedType == null || expectedType !== type) return null;
   if (serverSelection.has(type)) return 'server';
   if (type === 3) return 'selected';

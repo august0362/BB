@@ -4,6 +4,7 @@ import math
 from bangbang.ai.legacy.tanks.bot_ai01 import ratio,aim_in_range
 from bangbang.ai.legacy.tanks.bot_ai04 import mobility,mobility_goal_ok,near
 from bangbang.gameplay.tanks._melee_common import in_strip
+from bangbang.gameplay.tanks.songoku_data import FORMS
 
 TANKS=frozenset((10000051,10000042,10000064,10000062,10000082))
 LAST_STAND={10000051:(2,10),10000042:(1,2),10000064:(2,10),10000062:(1,10),10000082:(2,10)}
@@ -71,15 +72,13 @@ def ally_escape(actor,allies,seen,brain,now):
 def support_choices(actor,allies,seen,now,brain=None,recovering=False):
     brain=brain or {};tank=actor.info['tank_id'];pos=actor.position_at(now);hp=ratio(actor)
     if getattr(actor,'ready',None) or getattr(actor,'vanish',None):return []
+    if tank==10000042 and actor.evolution_available(now):
+        return [(10,pos,0)]
     if tank==10000064 and not actor.has_buff(339308,now):
         if actor.blocked('attack',now) or actor.mp<70 and near(pos,seen,600):return [(2,pos,actor.id)]
     if tank in (10000042,10000064) and (recovering or hp<.3) and near(pos,seen,600):
         choice=ally_escape(actor,allies,seen,brain,now)
         if choice:return [choice]
-    if tank==10000042 and actor._form(now) is None:
-        close=[s for s in seen if s.get('ai11_tank') and math.dist(pos,s['pos'])<=432]
-        if len(close)>=2 or close and (hp<.55 or near(pos,close,170)):
-            return [(2,pos,actor.id)]
     return []
 
 
@@ -105,9 +104,8 @@ def sword_endpoint(actor,dest,now):
 def structure_choices(actor,brain,target,seen,dest,now):
     tank=actor.info['tank_id'];pos=actor.position_at(now)
     if tank==10000051 and not actor.rage_until:return [(1,dest,target['id'])]
-    # Normal attacks remain the primary siege tool; these existing forms buff
-    # them. The melee form must first be within its real 216-unit reach.
-    if tank==10000042 and actor._form(now) is None:return [(2,pos,actor.id)]
+    if tank==10000042 and math.dist(pos,target['pos'])<=FORMS[actor.stage][3]:
+        return [(2,dest,target['id'])]
     if tank==10000062 and not actor.form and actor.mp>=100 and math.dist(pos,target['pos'])<=216:
         return [(2,pos,actor.id)]
     return []
@@ -128,7 +126,8 @@ def choices(actor,brain,target,seen,dest,retreat,blocked,now):
         if not retreat and not actor.teleport and 144<distance<=432:
             end=actor.blink_destination(pos,target['pos'])
             if safe_endpoint(actor,brain,seen,end,now):result.append((1,dest,ident))
-        if actor._form(now) is None and distance<=432:result.append((2,pos,actor.id))
+        if not actor.teleport and distance<=FORMS[actor.stage][3] and actor.arena.geometry.wall_contact(pos,dest) is None:
+            result.append((2,dest,ident))
     elif tank==10000064:
         if not retreat and recast(actor,2,now):
             choice=airborne_choice(actor,brain,seen,now)

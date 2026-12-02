@@ -647,6 +647,7 @@ class BattleArena:
 
 class TankActions:
     SLOT_SKILLS: dict[int, int] = {}
+    PERSISTENT_PRESENTATION_BUFFS: frozenset[int] = frozenset()
     HAS_MP_BAR: bool = False
     MAX_MP: int = 0
     BORROWABLE_E: bool = True
@@ -1518,8 +1519,8 @@ class TankActions:
             self.position, self.motion = self.position_at(now), None
             packets.extend(self.interrupt(now))
             removed_any = False
-            for key,(ident,_) in list(self.active_buffs.items()):
-                if key[0] == self.id:
+            for key,(ident,end) in list(self.active_buffs.items()):
+                if key[0] == self.id and not (end == 2**63 - 1 and key[1] in self.PERSISTENT_PRESENTATION_BUFFS):
                     packets.append((1559,struct.pack('<II',self.id,ident)))
                     del self.active_buffs[key]
                     removed_any = True
@@ -1960,7 +1961,8 @@ class TankActions:
     def shoot(self, template, start, dest, now, raw, *, school, basic=False,
               target=None, speed_multiplier=1, proc=False, power=None, lifesteal=0, reflected=False,
               hit_ids=(), range_multiplier=1, through_walls=False, shared_hits=None, context=None, attack_key=None,
-              fixed_destination=False, critical_display=False, damage_scale=None, proc_extra=False, no_proc=False):
+              fixed_destination=False, critical_display=False, damage_scale=None, proc_extra=False, no_proc=False,
+              projectile_radius=0):
         row = table_row('SkillTemplate_table.xml',nId=template)
         duration = int(row['iLifeTime'])
         launch_speed_factor = max(.01,float(1+self.attr_bonus((23 if basic else 37,),now)))
@@ -1996,6 +1998,8 @@ class TankActions:
                       through_walls=through_walls)
         if damage_scale is not None:
             flight['damage_scale'] = D(str(damage_scale))
+        if projectile_radius:
+            flight['projectile_radius'] = projectile_radius
         if proc_extra:
             flight['proc_extra'] = True
         if no_proc:
@@ -2054,9 +2058,11 @@ class TankActions:
         else:
             start = point_at(flight['start'],flight['end'],(previous-begin)/(finish-begin))
             end = point_at(flight['start'],flight['end'],min(1,(now-begin)/(finish-begin)))
+        projectile_radius = flight.get('projectile_radius', 0)
+        radius = 36 + projectile_radius
         if homing:
             contacts = [(h,homing.id,homing) for a in (homing,) if a.alive
-                        if (h:=actor_contact(start,end,a,previous,now)) is not None
+                        if (h:=actor_contact(start,end,a,previous,now,radius)) is not None
                         and self.projectile_targetable(flight,a,now)]
         else:
             non_map, _, _, _, map_rect_bins = self.arena._actor_partitions()
@@ -2072,12 +2078,17 @@ class TankActions:
                 if a.camp != my_camp and a.alive:
                     if a.motion is None and not hasattr(a, 'map_rect'):
                         ax, ay = a.position
-                        if ax + 36 < min_x or ax - 36 > max_x or ay + 36 < min_y or ay - 36 > max_y:
+                        if ax + radius < min_x or ax - radius > max_x or ay + radius < min_y or ay - radius > max_y:
                             continue
-                    h = actor_contact(start,end,a,previous,now)
+                    h = actor_contact(start,end,a,previous,now,radius)
                     if h is not None and self.projectile_targetable(flight,a,now):
                         contacts.append((h,a.id,a))
             if map_rect_bins:
+                if projectile_radius:
+                    min_x -= projectile_radius
+                    max_x += projectile_radius
+                    min_y -= projectile_radius
+                    max_y += projectile_radius
                 bx0 = math.floor(min_x / 192)
                 bx1 = math.floor(max_x / 192)
                 by0 = math.floor(min_y / 192)
@@ -2087,7 +2098,7 @@ class TankActions:
                     if bucket:
                         for a, l, t, r, b in bucket:
                             if a.camp != my_camp and a.alive and r >= min_x and l <= max_x and b >= min_y and t <= max_y:
-                                h = actor_contact(start,end,a,previous,now)
+                                h = actor_contact(start,end,a,previous,now,radius)
                                 if h is not None and self.projectile_targetable(flight,a,now):
                                     contacts.append((h,a.id,a))
                 else:
@@ -2103,7 +2114,7 @@ class TankActions:
                                     if aid in seen_objs:
                                         continue
                                     seen_objs.add(aid)
-                                    h = actor_contact(start,end,a,previous,now)
+                                    h = actor_contact(start,end,a,previous,now,radius)
                                     if h is not None and self.projectile_targetable(flight,a,now):
                                         contacts.append((h,aid,a))
         # A miss has no target callback; don't search/rank every enemy for it.
@@ -2113,7 +2124,7 @@ class TankActions:
         # A stationary map gun fires from its own footprint. Exclude only
         # that rectangle for legacy shots; current map guns use through_walls.
         own_rect = (self.map_rect,) if self.info.get('map_turret') else ()
-        wall = self.arena.geometry.wall_contact(start,end,exclude=own_rect) if flight['kind']=='bullet' and not flight.get('through_walls') else None
+        wall = self.arena.geometry.wall_contact(start,end,padding=projectile_radius,exclude=own_rect) if flight['kind']=='bullet' and not flight.get('through_walls') else None
         contact = hit is not None and (wall is None or hit < wall)
         if contact and flight['kind']=='bullet' and self.projectile_blocked(target,now):
             return packets+[scene(expired_bullets=(struct.pack('<I',flight['id']),))]

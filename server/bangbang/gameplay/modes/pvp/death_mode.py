@@ -97,6 +97,8 @@ def reset_round(arena, now):
     packets.append(scene(removed=tuple(struct.pack('<I',i) for i in sorted(ids))))
     state,clock,rng,ai,serial=arena.state,arena.clock,arena.rng,arena.bot_attacks,arena.serial
     navigation_seed=getattr(arena,'_multiplayer_navigation_seed',None)
+    forms = {ident: actor.info['songoku_stage'] for ident, actor in arena.actors.items()
+             if actor.info.get('songoku_stage')}
     state['bots']=copy.deepcopy(old['initial_bots'])
     # Reconstruct every kit through its existing constructor. This also resets
     # borrowed E sessions, life-saving passives, map collision and summons.
@@ -107,6 +109,10 @@ def reset_round(arena, now):
         install_navigation(arena,navigation_seed)
     for key in ('scores','stats','initial_bots','match_started_at','first_blood'):
         if key in old:arena.pk[key]=old[key]
+    for ident, stage in forms.items():
+        actor = arena.actors.get(ident)
+        if actor is not None and actor.info['tank_id'] == 10000042:
+            actor.info['songoku_stage'] = stage
     arena.pk['round_number']=sum(arena.pk['scores'].values())+1
     if state.get('multiplayer_players'):
         from bangbang.engine.viewers import human, private
@@ -120,6 +126,10 @@ def reset_round(arena, now):
         packets += self_snapshot_packets(state,arena.player)+[
                     (1551,struct.pack('<H',len(others))+b''.join(others))]
     packets += static_packets(arena)+score_packets(arena)
+    for ident in forms:
+        actor = arena.actors.get(ident)
+        if actor is not None and actor.info['tank_id'] == 10000042:
+            packets.extend(actor.evolution_presentation(now))
     if arena.geometry.id==40:
         from bangbang.gameplay.maps.map_portals import snapshot
         packets.append(snapshot(arena))

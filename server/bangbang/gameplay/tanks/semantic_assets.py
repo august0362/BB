@@ -16,6 +16,7 @@ from typing import Any, Mapping
 from bangbang.application.paths import ASSETS_DIR
 from bangbang.gameplay.tanks.custom_assets import read_png_dimensions, sha256_file
 from bangbang.gameplay.tanks.registry import REGISTRY
+from bangbang.gameplay.tanks.songoku_data import kit_payload
 from bangbang.gameplay.tanks.songoku_visuals import build_songoku_visuals
 
 ALLOWED_ORGANIZED_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".wav", ".ogg", ".mp3", ".json"})
@@ -158,6 +159,7 @@ def build_organized_overrides_payload(
             "enabledTanks": [],
             "bySourceUrl": {},
             "byLogical": {},
+            "songokuCombat": kit_payload(),
             "diagnostics": {"overrideCount": 0, "errors": []},
         }
 
@@ -261,6 +263,7 @@ def build_organized_overrides_payload(
         "enabledTanks": sorted(enabled_tank_slugs),
         "bySourceUrl": by_source_url,
         "byLogical": by_logical,
+        "songokuCombat": kit_payload(),
         "diagnostics": {
             "overrideCount": len(by_source_url),
             "errors": errors,

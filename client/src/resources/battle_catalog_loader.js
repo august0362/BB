@@ -237,6 +237,23 @@ export class M6Assets extends BattleAssets {
         const organizedOverrides = await loadOrganizedAssetOverrides(undefined, globalThis.fetch);
         applyOrganizedAssetOverrides(catalog, organizedOverrides, {surface: 'battle'});
         if (organizedOverrides.songokuV2) catalog.songokuV2 = organizedOverrides.songokuV2;
+        const kit = organizedOverrides.songokuCombat;
+        if (kit && catalog.skills[kit.space]) {
+          catalog.songokuCombat = kit;
+          const oldSpace = catalog.skills[kit.space];
+          catalog.skills[kit.space] = {
+            ...oldSpace, iSType: 1, iRange: kit.stages[0].beamRange, iReadyTime: kit.chargeMs,
+            iSRangeType: 1, iSRangeParam: kit.stages[0].beamWidth, songokuV2: true,
+            iSkillEffectId: 0, iSkillEffectId2: 0, iChargeEffectId: 0,
+          };
+          catalog.skills[kit.evolution] = {
+            nId: kit.evolution, iSType: 0, iCoolTime: 1000, iSkillEffectId: oldSpace.iSkillEffectId, songokuV2: true,
+          };
+          for (const id of kit.kiTemplates.slice(1)) catalog.skills[id] = {...catalog.skills[kit.kiTemplates[0]], nId: id};
+          for (const [id, text] of Object.entries(kit.skills)) {
+            if (catalog.skills[id]) Object.assign(catalog.skills[id], {szName: text.name, szDesc: text.description, szDesc2: text.description});
+          }
+        }
         Object.defineProperty(catalog, 'm6Hydrated', {value: true});
         if (generation === this.catalogGeneration) {
           this.catalog = catalog; this.catalogSha256 = sha256; this.catalogBytes = bytes;

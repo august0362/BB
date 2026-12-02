@@ -12,6 +12,8 @@ import {
   resolveAppearanceParts,
   resolveProjectileSequence,
 } from './sprite_renderer.js';
+import {drawSongokuFrame2D} from './songoku_preview.js';
+import {SongokuBeams, songokuAura, songokuKiScale, songokuParts, songokuStage} from '../../rendering/songoku_visuals.js';
 
 // Matches DIRECTIONS in battle_runtime.py and MOVE_DIRECTIONS in combat_state.js.
 function vectorToDirection(dx, dy) {
@@ -29,6 +31,8 @@ function vectorToDirection(dx, dy) {
 export class PracticeController {
   constructor(host, callbacks = {}) {
     this.host = host;
+    this.songokuBeams = new SongokuBeams();
+    this.lastSongokuEvent = 0;
     this.onSnapshot = callbacks.onSnapshot || (() => {});
     this.onError = callbacks.onError || (() => {});
     this.snapshot = null;
@@ -116,6 +120,8 @@ export class PracticeController {
     this.tankDetail = tankDetail;
     this.paused = false;
     this.lastFireByActor.clear();
+    this.songokuBeams.byCaster.clear();
+    this.lastSongokuEvent = 0;
     if (!tankDetail?.tank?.practiceSupported) {
       this.onError(tankDetail?.tank?.practiceNote || 'Practice not supported for disabled custom tank.');
       return null;
@@ -174,7 +180,17 @@ export class PracticeController {
 
   applySnapshot(snap) {
     this.snapshot = snap;
+    const kit = this.host.catalog?.songokuCombat;
     for (const ev of snap.events || []) {
+      if (kit && ev.skillId === kit.space && ev.seq > this.lastSongokuEvent) {
+        this.lastSongokuEvent = ev.seq;
+        if (ev.kind === 'cast_interrupted') this.songokuBeams.stop(ev.actorId);
+        else if (ev.kind === 'skill' && ev.start && ev.dest && ev.songokuStage != null) {
+          const [x, y] = ev.start, [endX, endY] = ev.dest;
+          this.songokuBeams.receive(ev.ownerId, ev.songokuStage, ev.ready,
+            {x, y}, {x: endX, y: endY}, ev.timeMs, kit);
+        }
+      }
       if (ev.kind === 'fire' && ev.ownerId != null) {
         this.lastFireByActor.set(ev.ownerId, ev.timeMs);
       }
@@ -344,10 +360,17 @@ export class PracticeController {
       const scr = worldToScreen(actor.x, actor.y);
       const alpha = actor.alive ? 1 : 0.35;
       const extId = actor.isSelf ? p.activeExternalId : actor.externalId;
-      const parts = actor.isSelf
+      const stage = songokuStage(actor);
+      const evolvedParts = songokuParts(catalog?.songokuV2, extId, stage);
+      const aura = songokuAura(catalog?.songokuV2, stage);
+      const cast = this.songokuBeams.byCaster.get(actor.objectId);
+      const beamAim = cast?.charge
+        ? Math.atan2(cast.geometry.endY - cast.geometry.y, cast.geometry.endX - cast.geometry.x) * 180 / Math.PI + 90
+        : null;
+      const parts = evolvedParts || (actor.isSelf
         ? resolveAppearanceParts(catalog, this.tankDetail, extId)
-        : resolveAppearanceParts(catalog, null, extId);
-      const ang = actor.isSelf ? aimAngleDeg : 180;
+        : resolveAppearanceParts(catalog, null, extId));
+      const ang = beamAim ?? (actor.isSelf ? aimAngleDeg : 180);
       const fireAt = this.lastFireByActor.get(actor.objectId);
       const fireAge = fireAt != null ? snap.timeMs - fireAt : null;
 
@@ -368,6 +391,11 @@ export class PracticeController {
         ctx.arc(scr.x, scr.y, 24 * this.zoom, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+      }
+
+      if (aura && actor.alive) {
+        const frame = Math.floor(snap.timeMs / aura.frameMs) % aura.frames.length;
+        drawSequence2D(ctx, this.host, aura, frame, scr.x, scr.y, 0, this.zoom, alpha, {autoCenter: true});
       }
 
       if (this.overlays.hitboxes) {
@@ -424,7 +452,7 @@ export class PracticeController {
             pScr.x,
             pScr.y,
             Math.atan2(proj.end[0] - proj.start[0], -(proj.end[1] - proj.start[1])),
-            this.zoom,
+            this.zoom * songokuKiScale(catalog?.songokuCombat, proj.templateId),
           )
         : false;
       if (!drawn) {
@@ -438,6 +466,11 @@ export class PracticeController {
     }
 
     // Aim reticle
+    this.songokuBeams.draw(catalog?.songokuV2, catalog?.songokuCombat, snap.timeMs, item => {
+      const point = worldToScreen(item.x, item.y);
+      drawSongokuFrame2D(ctx, this.host, item, point.x, point.y, this.zoom);
+    });
+
     const aimScr = worldToScreen(this.aimWorld.x, this.aimWorld.y);
     ctx.save();
     ctx.strokeStyle = '#38bdf8';

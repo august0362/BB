@@ -227,6 +227,8 @@ def restore_arena(state, text, clock=None):
         # Older checkpoints stored guns as inert MapObjects; preserve their
         # HP/death state while enabling the newly approved shooting behavior.
         actor=arena.actors[ident]
+        if actor.info['tank_id'] == 10000042:
+            actor.cooldowns.setdefault(10, 0)
         if getattr(actor,'ordinary_obstacle',False):actor.camp=0
         from bangbang.gameplay.modifiers.battle_levels import refresh_stats
         refresh_stats(actor)
@@ -425,6 +427,12 @@ def resume_packets(arena, viewer=None):
             cast_id,generation,start,dest,_ = args[1]
             if actor.ready==cast_id and actor.alive and actor.generation==generation:
                 packets.append(scene(skills=(actor._skill_event(302801,start,dest,ready=1),)))
+        if args[0] == 'goku_beam':
+            from bangbang.gameplay.tanks.abilities.base import CastPreparation
+            actor = callback.__self__
+            cast = args[1][0]
+            if CastPreparation.matches_token(actor, cast):
+                packets.append(scene(skills=(actor._skill_event(cast['skill_id'], cast['start'], cast['dest'], ready=1),)))
         if args[0]!='flight':
             continue
         flight = args[1][0]

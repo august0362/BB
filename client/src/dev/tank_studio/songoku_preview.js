@@ -1,8 +1,18 @@
 import {resolveAssetUrl} from '../../core/runtime_paths.ts';
 import {
-  SONGOKU_ID, SONGOKU_LABELS, songokuAura, songokuBeamFrames, songokuMuzzle, songokuParts,
+  SONGOKU_ID, SONGOKU_LABELS, songokuAura, songokuBeamFrames, songokuEvolutionStatus,
+  songokuMuzzle, songokuParts, songokuStage,
 } from '../../rendering/songoku_visuals.js';
 import {drawSequence2D} from './sprite_renderer.js';
+
+export function drawSongokuFrame2D(ctx, host, item, x, y, zoom) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(item.angle);
+  ctx.scale(item.scaleX * zoom, item.scaleY * zoom);
+  drawSequence2D(ctx, host, item.sequence, item.frameIndex, 0, 0);
+  ctx.restore();
+}
 
 export class SongokuPreview {
   constructor(host) {
@@ -27,6 +37,10 @@ export class SongokuPreview {
     this.icons = document.createElement('span');
     this.control.append(this.forms, charge, this.icons);
     document.getElementById('appearance-select').after(this.control);
+    this.arenaStatus = document.createElement('div');
+    this.arenaStatus.className = 'glass-bar';
+    this.arenaStatus.hidden = true;
+    document.getElementById('controls-practice').append(this.arenaStatus);
   }
 
   select(detail) {
@@ -58,6 +72,23 @@ export class SongokuPreview {
     return songokuParts(this.visuals, externalId, this.stage);
   }
 
+  practiceSnapshot(snapshot) {
+    const {songokuCombat, songokuV2} = this.host.catalog || {};
+    const player = snapshot.player;
+    const active = songokuCombat && Number(player?.tankId) === SONGOKU_ID;
+    this.arenaStatus.hidden = !active;
+    if (!active) return snapshot;
+    const stage = songokuStage(player);
+    const evolution = player.slots.find(slot => slot.slot === 10);
+    this.arenaStatus.textContent = songokuEvolutionStatus(songokuCombat, stage, snapshot.mapId,
+      player.alive && evolution && !evolution.sealed && !evolution.readyInMs);
+    const icons = songokuV2?.icons[stage];
+    if (!icons) return snapshot;
+    return {...snapshot, player: {...player, slots: player.slots.map(slot => ({
+      ...slot, iconUrl: icons[slot.slotKey] ? resolveAssetUrl(icons[slot.slotKey].url) : slot.iconUrl,
+    }))}};
+  }
+
   zoom(x, y, externalId, zoom, now) {
     if (this.startedAt === null) return zoom;
     const {beam, dissipate} = this.visuals.beam;
@@ -86,12 +117,7 @@ export class SongokuPreview {
       endY: muzzle.y + beamRange * Math.sin(angle), width: beamWidth,
     };
     for (const item of songokuBeamFrames(this.visuals, this.stage, geometry, now - this.startedAt, 650)) {
-      ctx.save();
-      ctx.translate(x + item.x * zoom, y + item.y * zoom);
-      ctx.rotate(item.angle);
-      ctx.scale(item.scaleX * zoom, item.scaleY * zoom);
-      drawSequence2D(ctx, this.host, item.sequence, item.frameIndex, 0, 0);
-      ctx.restore();
+      drawSongokuFrame2D(ctx, this.host, item, x + item.x * zoom, y + item.y * zoom, zoom);
     }
   }
 }

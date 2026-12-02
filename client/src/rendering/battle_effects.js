@@ -7,6 +7,7 @@ import {NativeEffectClock, isNativeEffectMovie, nativeEffectSample} from './effe
 import {nativeFileFrame} from './file_timeline.js';
 import {isPveMap} from '../network/codecs/pve_companion_protocol.js';
 import {OfflinePveEffects, isOfflineBossCue, isLocalDookuSkill} from './pve_effects.js';
+import {SongokuBeams} from './songoku_visuals.js';
 
 // ProcessManager.normalTick follows the current TankLoader's 24fps stage.
 // This is the source-defined nominal cadence, not a measured Flash runtime FPS.
@@ -77,6 +78,7 @@ export class BattleEffects {
     this.normalClock = new NativeEffectClock();
     this.chargeSkills = new Map(); this.unstableSkills = new Map();
     this.pveMapMovies = new Set();
+    this.songokuBeams = new SongokuBeams();
     this.offlinePve = new OfflinePveEffects();
     this.announcer = new NativeAnnouncerQueue(this.onSound);
   }
@@ -168,6 +170,12 @@ export class BattleEffects {
         }
       } else if (event.kind === 'skill') {
         const packet = event.packet, skill = catalog.skills[String(packet.skillId)];
+        const kit = catalog.songokuCombat;
+        if (kit?.space === packet.skillId && kit.tankId === event.casterTankId) {
+          this.songokuBeams.receive(packet.casterId, event.songokuStage, packet.isReady === 1,
+            event.startPosition, event.endPosition, now, kit);
+          continue;
+        }
         if (!skill) { this.store.recordMissing(`skill:${packet.skillId}`, 'binding_absent'); continue; }
         const charge = packet.isReady === 1;
         // EffectLayer.onNotifyUseSkill only enters the execute branch when
@@ -201,6 +209,7 @@ export class BattleEffects {
         if (execute && skill.iChargeEffectId) this.removeIndexed(this.chargeSkills,
           `${skill.iChargeEffectId}:${packet.casterId}`, now, 'charge-finished');
       } else if (event.kind === 'skillStopped') {
+        if (event.skillId === catalog.songokuCombat?.space) this.songokuBeams.stop(event.casterId);
         // MSG_NOTIFY_SKILL_STOP removes the unstable execute key only. It
         // does not remove a finite charge movie or an impact at the target.
         this.removeIndexed(this.unstableSkills, `${event.skillId}:${event.casterId}`, now, 'server-stop');
@@ -366,6 +375,13 @@ export class BattleEffects {
   }
 
   draw(layer, now, drawSequence) {
+    if (layer === 'above-actors') {
+      const {songokuV2, songokuCombat} = this.store.catalog || {};
+      this.songokuBeams.draw(songokuV2, songokuCombat, now, item => {
+        drawSequence(item.sequence, item.frameIndex, item.x, item.y, item.angle, 1,
+          {scaleX: item.scaleX, scaleY: item.scaleY});
+      });
+    }
     const normalTick = this.normalClock.sample(now);
     this.effects = this.effects.filter(effect => {
       if (effect.layer !== layer) return true;

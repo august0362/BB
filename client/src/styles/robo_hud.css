@@ -96,6 +96,11 @@
 .m7-roster-cd { position:absolute; right:-1px; top:1px; width:26px; height:22px;
   font:14px Tahoma,Arial,sans-serif; text-align:center; color:white; text-shadow:0 0 2px #000; }
 .m7-bottom { position:absolute; left:50%; bottom:0; width:532px; height:76px; margin-left:-266px; }
+.m7-songoku-evolution { position:absolute; bottom:78px; left:50%; transform:translateX(-50%);
+  display:flex; gap:6px; align-items:center; padding:4px 8px; border-radius:4px;
+  white-space:nowrap; background:#171912dc; color:#ffe290; font:12px system-ui,sans-serif; }
+.m7-songoku-evolution[hidden] { display:none; }
+.m7-songoku-evolution img { width:22px; height:22px; }
 .m7-self-info { position:absolute; left:7px; top:10px; width:136px; height:66px; }
 .m7-self-life { position:absolute; left:45px; top:21px; width:87px; height:25px; }
 .m7-self-life img { position:absolute; top:0; width:32px; height:32px; }

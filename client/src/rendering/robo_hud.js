@@ -6,6 +6,8 @@ import {bindNativeSkillTooltip} from '../features/garage/tank_ui.js';
 import {modeScoreView} from './objectives.js';
 import {isDeathMap,deathBannerView} from './death.js';
 import {m81338VisualExternal} from '../resources/loaders/level_looks.js';
+import {resolveAssetUrl} from '../core/runtime_paths.ts';
+import {songokuEvolutionStatus, songokuStage} from './songoku_visuals.js';
 import {
   M10A_ICONS,
   MAP_PICKUP_SPECS,
@@ -246,6 +248,8 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
   const entries = state.skills?.[String(self.objectId)] || {};
   const first = entries[String(SLOT.R)] ? ['R', SLOT.R] : ['P', SLOT.P];
   const q = entries[String(SLOT.Commander)] ? SLOT.Commander : SLOT.Q;
+  const kit = self.tankId === catalog?.songokuCombat?.tankId ? catalog.songokuCombat : null;
+  const formIcons = kit ? catalog.songokuV2?.icons[songokuStage(self)] : null;
   return [first, ['E', SLOT.E], ['Space', SLOT.Space], ['Q', q]].map(([key, slot], index) => {
     const skill = cooldownView(state, self.objectId, slot, now);
     const compSkill = competitiveHudSkillOverride(skill?.skillId, state);
@@ -256,7 +260,9 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
     const icon = hudCatalog?.skills?.[String(skill?.skillId)];
     const path = icon?.logical || (icon?.szIconPath1 || template?.szIconPath1
       ? `zh_CN/icon/skills/${icon?.szIconPath1 || template.szIconPath1}` : '');
-    const resolvedIcon = (path ? roboHudAsset(hudCatalog, path) : null)
+    const formIcon = formIcons?.[({P: 'passive', R: 'r', E: 'e', Space: 'space'})[key]];
+    const resolvedIcon = (formIcon ? {...formIcon, url: resolveAssetUrl(formIcon.url)} : null)
+      || (path ? roboHudAsset(hudCatalog, path) : null)
       || icon?.asset
       || (isIndomitableBuffId(skill?.skillId) ? M10A_ICONS.indomitableSkill : null);
     const availability = key === 'P' ? {ready: false, reason: 'passive'}
@@ -264,15 +270,16 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
     const actionCode=({R:82,E:69,Space:32,Q:81})[key],bound=keyBindings?.[actionCode];
     const remapped=bound!=null&&bound!==actionCode;
     const keyLabel=!remapped?key:bound===1000?'Chuột trái':bound===1001?'Chuột phải':bound===32?'Space':bound>=96&&bound<=105?`Num ${bound-96}`:String.fromCharCode(bound);
-    const tooltip = compSkill
+    const currentText = kit?.skills[skill?.skillId];
+    const tooltip = (currentText ? {...currentText, skillId: skill.skillId, cooldownMs: template?.iCoolTime} : null) || compSkill
       || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]
       || (template ? {skillId: skill.skillId, name: template.szName, description: template.szDesc, cooldownMs: template.iCoolTime, mpCost: template.iMpCost} : null);
     return {key:keyLabel,passive:key==='P',remapped,keycap:remapped&&NATIVE_KEYCAPS[bound]?.pixelVerified?NATIVE_KEYCAPS[bound]:null, slot, x: [150, 211, 272, 333][index], skill, template,
       icon: resolvedIcon, availability,
-      locked: !skill && key !== 'P', cooldownText: availability.cooldownIgnored && availability.ready
+      locked: (!skill && key !== 'P') || (key === 'R' && kit && skill?.count === 0), cooldownText: availability.cooldownIgnored && availability.ready
         ? '' : nativeCooldownText(skill?.remainingMs),
       tooltip,
-      name: compSkill?.name || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]?.name || template?.szName || (key === 'P' ? 'Nội tại' : `${key}: chưa có kỹ năng`)};
+      name: currentText?.name || compSkill?.name || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]?.name || template?.szName || (key === 'P' ? 'Nội tại' : `${key}: chưa có kỹ năng`)};
   });
 }
 
@@ -356,6 +363,10 @@ export class RoboHud {
     this.honorTip = this.make('span', 'm71-honor-tip', this.honor);
     this.honorCurrent = null; this.honorHistory = [];
     this.bottom = this.make('div', 'm7-bottom');
+    this.evolution = this.make('div', 'm7-songoku-evolution', this.bottom);
+    this.evolution.hidden = true;
+    this.evolutionPassive = this.image('', this.evolution);
+    this.evolutionLabel = this.make('span', '', this.evolution);
     this.info = this.make('div', 'm7-self-info', this.bottom);
     this.life = this.make('div', 'm7-self-life', this.info);
     this.hpWord = this.image('m7-hp-word', this.info);
@@ -743,6 +754,18 @@ export class RoboHud {
     }
     this.updateVitals(self); this.skillRows = roboHudSkills(state, catalog, hudCatalog, now, this.castAvailability, this.last?.keyBindings);
     this.skillRows.forEach((row, index) => this.updateSkill(this.skills[index], row, connected && !self.dead && !state.result));
+    const songoku = catalog.songokuCombat;
+    const evolutionSlot = state.skills[String(self.objectId)]?.[String(SLOT.R)];
+    const kit = songoku && self.tankId === songoku.tankId && evolutionSlot?.skillId === songoku.evolution ? songoku : null;
+    this.evolution.hidden = !kit;
+    if (kit) {
+      const stage = songokuStage(self);
+      const icon = catalog.songokuV2?.icons[stage]?.passive;
+      this.bindImage(this.evolutionPassive, icon ? {...icon, url: resolveAssetUrl(icon.url)} : null, false);
+      this.evolutionPassive.title = kit.skills[316101].description;
+      text(this.evolutionLabel, songokuEvolutionStatus(kit, stage, state.mapId,
+        connected && !self.dead && !state.result && this.castAvailability?.(10, now).ready));
+    }
     this.updateBuffs(self, catalog, now, state);
     this.updateSupplyWarning(state, now);
     this.signals.forEach(({kind, button, image}) => {

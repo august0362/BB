@@ -38,6 +38,7 @@ import {isPveMap} from '../network/codecs/pve_companion_protocol.js';
 import {isWorldBossScene,WORLD_BOSS_MAP} from '../network/codecs/world_boss_protocol.js';
 import {drawWorldBossHud} from './worldboss_hud.js';
 import {nativeSequenceAdditive} from './visual_fixes.js';
+import {songokuAura, songokuEvolutionStatus, songokuKiScale, songokuStage} from './songoku_visuals.js';
 import {actorHasIndomitable, INDOMITABLE_RADIUS_UNITS} from '../resources/loaders/m10a_combat_overlay.js';
 
 const $ = id => document.getElementById(id);
@@ -964,6 +965,11 @@ export class BattleView {
       this.positions.get(actor.objectId).cannonAngle = cannon;
       this.positions.get(actor.objectId).nativeCannon = nativeCannon;
     }
+    const charge = actor.readyCast && actor.readyCast.skillId === catalog.songokuCombat?.space && actor.lastSkillAim;
+    if (charge) {
+      cannon = angle(charge.startX, charge.startY, charge.x, charge.y);
+      this.positions.get(actor.objectId).cannonAngle = cannon;
+    }
     const presentation = this.roboActive ? nativeSkillPresentation(actor, catalog.buffs, now,
       {ctank}) : {componentScale: 1, objectScale: 1};
     this.positions.get(actor.objectId).presentation = presentation;
@@ -1016,12 +1022,19 @@ export class BattleView {
   }
 
   drawBuffs(actor, position, facing, cannon, now, bottom, alpha, staticNpc = false) {
+    const stage = songokuStage(actor);
+    const aura = songokuAura(this.prepared.catalog.songokuV2, stage);
+    if (aura && !bottom && !actor.dead) {
+      const index = Math.floor(now / aura.frameMs) % aura.frames.length;
+      this.drawSequence(aura, index, position.x, position.y, 0, alpha, {autoCenter: true});
+    }
     const unique = new Map();
     for (const buff of nativeHaloBuffVector(actor, this.client.combat, this.prepared)) {
       const old = unique.get(buff.templateId);
       if (!old || buff.receivedAt < old.receivedAt) unique.set(buff.templateId, buff);
     }
     for (const buff of unique.values()) {
+      if (aura && (buff.templateId === 316310 + stage || [316131, 316132, 316133].includes(buff.templateId))) continue;
       const row = this.prepared.catalog.buffs[String(buff.templateId)];
       // Both CTank and ordinary AINpcObject route qualifying speed buffs to
       // the native body child. Their generic szBuffSwf branch is not executed.
@@ -1288,7 +1301,8 @@ export class BattleView {
         const travelled = Math.hypot(position.x - bullet.startX, position.y - bullet.startY);
         index = Math.min(sequence.frames.length - 1, Math.floor(total ? travelled / total * (sequence.frames.length - 1) : 0));
       } else index = timelineSample(sequence.frames.length, now - bullet.startedAt, sequence.frameMs, true).index;
-      const drawn = this.drawSequence(sequence, index, position.x, position.y, rotation);
+      const scale = songokuKiScale(this.prepared.catalog.songokuCombat, bullet.templateId);
+      const drawn = this.drawSequence(sequence, index, position.x, position.y, rotation, 1, {scaleX: scale, scaleY: scale});
       this.recordResourceDraw(`bullet:${bullet.bulletId}:${bullet.startedAt}`, sequence, index, now, drawn,
         {kind: 'projectile', objectId: bullet.bulletId, templateId: bullet.templateId,
           casterId: bullet.objectId, nativeReceivedAt: bullet.startedAt});
@@ -1485,6 +1499,11 @@ export class BattleView {
     else if (controls.movementBlocked) flags.push('Đang bị hạn chế di chuyển');
     if (controls.blockedSlots.length) flags.push('Một số kỹ năng đang bị khóa');
     if (controls.unknownTemplates.length) flags.push('Đang chờ đối chiếu buff');
+    const kit = this.prepared.catalog.songokuCombat;
+    if (kit && self.tankId === kit.tankId && state.skills[String(self.objectId)]?.['10']?.skillId === kit.evolution) {
+      flags.push(songokuEvolutionStatus(kit, songokuStage(self), state.mapId,
+        this.input.castAvailability(10, now).ready));
+    }
     $('battle-self-status').textContent = flags.join(' · ');
     for (const [id, slot] of [['skill-e', 1], ['skill-r', 10], ['skill-space', 2]]) {
       const node = $(id), skill = cooldownView(state, self.objectId, slot, now);

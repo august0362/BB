@@ -1,6 +1,7 @@
 import {nativeEventKey,nativeInputOptions,INPUT_ACTION_SLOTS,movementKeyLookup} from './input_options.js';
 import {gameSettingsStore} from '../core/game_settings.ts';
 import {cooldownView, nativeControlFlags, visualPosition} from './combat_state.js';
+import {songokuSkillRange} from '../rendering/songoku_visuals.js';
 import {selectionMode, SELECT, KNOWN_SELECT_MASK, AI_NPC_SHADOW, AI_NPC_TANK,
   nativeTemplateId, isNativeCopyTarget, canCastOnSelf, castPolicy, targetBuffsAllowed,
   cannonAngleTo, turnCannon, projectChannelAim} from './tank_registry.js';
@@ -385,11 +386,11 @@ export class BattleInput {
     if (!current || !ALLOWED_SLOTS.has(slot)) return reject('unavailable', null);
     const {state, self, geometry} = current;
     const entry = state.skills[String(self.objectId)]?.[String(slot)];
-    const skill = geometry.skillCatalog?.[String(entry?.skillId)];
+    const catalog = this.client.sceneAssets?.catalog;
+    const skill = songokuSkillRange(catalog?.songokuCombat, self, geometry.skillCatalog?.[String(entry?.skillId)]);
     if (!entry || !skill) return reject('metadata', 'Chưa có dữ liệu chiêu từ server.');
     const mode = selectionMode(skill, entry.skillId);
     if (!mode) return reject('selection', 'Kiểu chọn đích không khớp source hiện hành.', {entry});
-    const catalog = this.client.sceneAssets?.catalog;
     const policy = castPolicy(skill, slot, self, catalog);
     const originalFlags = nativeControlFlags(self, geometry.buffCatalog ?? {}, now, geometry.skillCatalog ?? {});
     if (originalFlags.hardBlocked) return reject('control', 'Xe đang trong trạng thái khóa của server.', {entry});

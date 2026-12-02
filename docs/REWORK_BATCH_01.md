@@ -1,6 +1,6 @@
 # Bang Bang — Rework Batch 01: Saiyan Evolution & Gear/Haki
 
-**Status:** Design direction approved by user; numerical values are provisional V1 candidates, pending B/S/P calibration and gameplay tests. Not implemented.  
+Songoku V2 is implemented in M12.1 with provisional tuning. Luffy remains at the approved design stage.
 **Scope:** M10B, first rework batch. Preserve existing game engine, 2D renderer, PvP/PvE separation and M10A global combat rules.
 
 ## 1. Decisions and scope
@@ -12,10 +12,10 @@
 | Superman | 10000053 | **Retired in M10 — planned rework cancelled.** |
 | Iron Man | 10000001 | **Retired in M10 — planned rework cancelled.** |
 | Apocalypse / Strike | 10000072 | **Retired in M10 — planned rework cancelled.** |
-| Songoku | 10000042 | Rework specification approved (pending implementation): persistent in-match Saiyan evolution, Kamehameha, stage-dependent visuals. |
+| Songoku | 10000042 | M12.1 implements persistent in-match Saiyan Evolution, Kamehameha, and stage-dependent visuals. |
 | Luffy | 10000046 | Rework specification approved (pending implementation): two-stage E, Gear progression, contextual Haki R, stage-dependent visuals. |
 
-In M10 Task 1, Teddy Bear (`10000032`), Superman (`10000053`), Iron Man (`10000001`), and Apocalypse / Strike (`10000072`) were retired from the active 81-tank roster and all planned reworks for them were cancelled. Sponge (`10000045`) retains its current kit without adding Soap Slide R. The approved Songoku (`10000042`) and Luffy (`10000046`) rework specifications below remain preserved unchanged and unimplemented.
+In M10 Task 1, Teddy Bear (`10000032`), Superman (`10000053`), Iron Man (`10000001`), and Apocalypse / Strike (`10000072`) were retired from the active 81-tank roster and all planned reworks for them were cancelled. Sponge (`10000045`) retains its current kit without adding Soap Slide R.
 
 ## 2. Songoku — Saiyan Evolution
 
@@ -81,6 +81,16 @@ All values provisional. Use ordinary energy armor and damage pipeline. Do not do
 | SSJ4 | Distinct red/black Saiyan-inspired form, red-gold aura | Largest beam, distinctive red/gold outer energy with readable core |
 
 Visual choices are candidate art direction, not claims about existing assets. Use available form sprites if they exist; otherwise create compatible original tank sprites/overlays. Transform animation, aura, charge, projectile, impact, sound, ability icon and HUD should reflect current form. Show truthful beam width and range; no cosmetic size mismatch with hit detection. E teleport can use stage-colored energy trails without changing movement rules.
+
+### 2.6 M12.1 implementation
+
+- **Saiyan Rage** grants 20% attack speed per enemy tank within 432, up to three stacks and subject to the global attack-speed cap. The passive works at every stage.
+- **Ki Blast** uses the original projectile. Base through SSJ4 apply width scales of 1.00, 1.12, 1.25, 1.40, and 1.55 to the visible 28-pixel width and collision. Damage is 100%, 104%, 108%, 112%, and 116% EATK. Evolution grants these basic-attack bonuses independently of E, Space, and R damage.
+- **Instant Transmission** has 432 range, 0.6s preparation, and a 6s base cooldown. Enemy targets take 200% EATK and 1s stun. Allied targets take neither effect.
+- **Kamehameha** uses the table in §2.4, with 0.65s interruptible charge and a 20s base cooldown. The golden beam starts at the selected appearance's muzzle. Its centerline stops at solid and water walls. Combat checks target centers against the resulting strip once, at release.
+- **Saiyan Evolution** uses the thresholds in §2.3. R advances one stage and has a 1s base lockout. The burst deals 75% EATK within 144 and pushes targets by up to 72. The stage lasts through death, round resets, and reconnect within the match. SSJ4 has no further activation.
+
+Install the local artwork with `python tools/tank_sdk/import_songoku_v2.py`. The command verifies the supplied `assets/tanks/New version/songoku_v2.zip` and installs its V2 additions under the existing organized Songoku directory. The private archive and artwork follow the repository's asset provenance rules. `BB_ORGANIZED_ASSETS_MODE=off` disables the V2 artwork override. To roll back the full rework, revert the combat commit and then the asset integration commit.
 
 ## 3. Luffy — Gear & Haki
 

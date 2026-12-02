@@ -6,6 +6,7 @@
  */
 
 import {nativeBodyDirectionForVector} from '../rendering/body_motion.js';
+import {songokuStage} from '../rendering/songoku_visuals.js';
 
 export const MOVE_DIRECTIONS = Object.freeze([
   [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [0, 0],
@@ -543,8 +544,10 @@ function handleFire(state, fire, now) {
       packetOrder: state.presentationOrder ?? 0, objectId: caster.objectId, lifeEpoch: caster.lifeEpoch});
     if (caster.cannonFireHistory.length > 128) caster.cannonFireHistory.splice(0, caster.cannonFireHistory.length - 128);
   }
+  const basicId = state.skills[key(state.selfObjectId)]?.['0']?.skillId;
+  const evolvedKi = basicId === 316100 && fire.templateId >= 316104 && fire.templateId <= 316107;
   if (fire.objectId === state.selfObjectId
-      && state.skills[key(state.selfObjectId)]?.['0']?.skillId === fire.templateId
+      && (basicId === fire.templateId || evolvedKi)
       && state.selfFireRate != null) state.fireReadyAt = now + state.selfFireRate;
   pushEffect(state, 'fire', now, {packet: fire, casterPosition: caster ? visualPosition(caster, now) : null});
 }
@@ -591,7 +594,8 @@ function handleSkill(state, skill, now) {
     targetPosition: target ? visualPosition(target, now) : point(skill.x, skill.y),
     startPosition: point(skill.startX, skill.startY), endPosition: point(skill.x, skill.y),
     casterLifeEpoch: caster?.lifeEpoch ?? null, targetLifeEpoch: target?.lifeEpoch ?? null,
-    casterTankId: caster?.tankId ?? null, casterExternalId: caster?.externalId ?? null});
+    casterTankId: caster?.tankId ?? null, casterExternalId: caster?.externalId ?? null,
+    ...(skill.skillId === 316301 ? {songokuStage: songokuStage(caster)} : {})});
 }
 
 function removeObject(state, objectId, now, reason) {

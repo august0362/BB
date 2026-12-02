@@ -24,9 +24,12 @@ const strengthKey = (tank, strength = tank.strengthenLevel) => `${tank.tankId}:$
 // Skins change native names/icons only; current server keeps base mechanics.
 export function garageSkillDisplay(catalog,tank) {
   const ids=catalog.tanks?.[tank.tankId]?.skills||{},overrides=catalog.skinAttributes?.[tank.externalId]?.skills||{};
+  const rework=tank.tankId===catalog.songokuCombat?.tankId ? catalog.songokuCombat : null;
   return [ids.nSkill4?'nSkill4':'nSkill3','nSkill1','nSkill2'].map(key=>{
     const base=catalog.skills?.[`${ids[key]}:1`],visual=catalog.skills?.[`${overrides[key]}:1`]||base;
-    return base?{...base,name:visual?.name||base.name,icon:visual?.icon||base.icon}:null;
+    const text=rework?.skills[ids[key]];
+    return base?{...base,name:text?.name||visual?.name||base.name,description:text?.description??base.description,
+      icon:visual?.icon||base.icon}:null;
   });
 }
 

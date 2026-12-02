@@ -1,5 +1,6 @@
 import {visualPosition} from '../gameplay/combat_state.js';
 import {resourceSequence} from './battle_effects.js';
+import {songokuMuzzle, songokuSkillRange} from './songoku_visuals.js';
 
 /** SelfTank.showSkillRange; ranges are presentation metadata, never hit tests. */
 export function nativeSkillPreview(skill,from,to) {
@@ -32,7 +33,8 @@ export function drawNativeTargeting(view,state,now) {
   if(!warning&&!hover&&(!input.active||!input.selectedSlot||!input.aim))return;
   const slot=warning?input.rangeFeedback.slot:hover?input.hoveredSkill.slot:input.selectedSlot;
   const entry=slots[String(slot)];
-  const skill=view.prepared.catalog.skills[String(entry?.skillId)];
+  const catalog=view.prepared.catalog;
+  const skill=songokuSkillRange(catalog.songokuCombat,self,catalog.skills[String(entry?.skillId)]);
   const from=visualPosition(self,now);
   let aim=input.aim;
   if(warning||hover){
@@ -43,7 +45,10 @@ export function drawNativeTargeting(view,state,now) {
       aim={x:from.x+Math.sin(angle)*range,y:from.y-Math.cos(angle)*range};
     }
   }
-  const value=nativeSkillPreview(skill,from,aim);
+  const heading=aim&&Math.atan2(aim.y-from.y,aim.x-from.x);
+  const beamOrigin=skill?.songokuV2&&Number(skill.nId)===catalog.songokuCombat?.space&&catalog.songokuV2&&Number.isFinite(heading)
+    ?songokuMuzzle(catalog.songokuV2,self.externalId,heading,from.x,from.y):from;
+  const value=nativeSkillPreview(skill,beamOrigin,aim);
   if(!value)return;
   const c=view.context,origin=view.screenPoint(value.from.x,value.from.y),zoom=view.camera.zoom;
   c.save();c.translate(origin.x,origin.y);c.scale(zoom,zoom);

@@ -31,6 +31,7 @@ from bangbang.engine.ruleset import normalize_actor_info
 from bangbang.gameplay.tanks.custom_assets import read_png_dimensions, sha256_file
 from bangbang.gameplay.tanks.registry import CUSTOM_REGISTRY_FILE, CUSTOM_TANKS_DIR, REGISTRY
 from bangbang.gameplay.tanks.semantic_assets import resolve_organized_asset_path
+from bangbang.gameplay.tanks.songoku_data import BASIC, BEAM, EVOLUTION, PASSIVE, SKILL_TEXT, TANK_ID, TELEPORT, studio_skill_row
 from bangbang.persistence import template_repo
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
@@ -397,6 +398,10 @@ def _inspect_skills_and_stats(tank_id: int, slug: str, *, origin: str, custom_ma
                 mapping.append(("passive", None, sid))
         slot_candidates.extend(mapping)
 
+    if tank_id == TANK_ID:
+        slot_candidates = [("basic", 0, BASIC), ("passive", None, PASSIVE), ("e", 1, TELEPORT),
+                           ("space", 2, BEAM), ("r", 10, EVOLUTION)]
+
     seen_skill_ids: set[int] = {sid for _, _, sid in slot_candidates if sid > 0}
     if organized_manifest and isinstance(organized_manifest.get("skills"), Mapping):
         for s_entry in organized_manifest["skills"].values():
@@ -425,11 +430,14 @@ def _inspect_skills_and_stats(tank_id: int, slug: str, *, origin: str, custom_ma
             if sid > 0 and snum in slot_asset_map:
                 icon_urls_by_skill[sid] = f"/api/dev/tank-studio/custom-asset/{slug}/{slot_asset_map[snum]}"
 
+    if tank_id == TANK_ID and BEAM in icon_urls_by_skill:
+        icon_urls_by_skill[EVOLUTION] = icon_urls_by_skill[BEAM]
+
     skills_out: list[dict[str, Any]] = []
     for slot_label, slot_num, sid in slot_candidates:
         if sid <= 0:
             continue
-        srow = custom_skills.get(sid) or _table_row_safe("SkillTemplate_table.xml", nId=sid) or {}
+        srow = studio_skill_row(sid, custom_skills.get(sid) or _table_row_safe("SkillTemplate_table.xml", nId=sid) or {})
         ab = abilities_map.get(slot_num) if slot_num is not None else None
         cpool = getattr(ab, "charge_pool", None) if ab is not None else None
         stype = _safe_int(srow.get("iSType"), 0)
@@ -900,7 +908,9 @@ class _PracticeSession:
                     }
                     self._push_event("fire", {"ownerId": owner, "templateId": template, "dest": [dx, dy]})
                 for owner, target, skill_id, sx, sy, dx, dy, ready, _ in vec["skills"]:
-                    self._push_event("skill", {"ownerId": owner, "targetId": target, "skillId": skill_id, "ready": bool(ready), "dest": [dx, dy]})
+                    actor = self.arena.actors.get(owner)
+                    form = {"songokuStage": actor.info.get("songoku_stage", 0)} if skill_id == BEAM and actor else {}
+                    self._push_event("skill", {"ownerId": owner, "targetId": target, "skillId": skill_id, "ready": bool(ready), "start": [sx, sy], "dest": [dx, dy], **form})
                 for bid in vec["blown"]:
                     if bid in self.projectiles:
                         p = self.projectiles.pop(bid)
@@ -939,6 +949,7 @@ class _PracticeSession:
         now = self.clock.now
         sid = player.slot_skill_id(slot)
         srow = _table_row_safe("SkillTemplate_table.xml", nId=sid) or {}
+        srow = studio_skill_row(sid, srow, player.info.get("songoku_stage", 0))
         end_ms = int(player.cooldowns.get(slot, 0))
         ready_in = max(0, end_ms - now)
         ab_map = getattr(player, "ABILITIES", None)

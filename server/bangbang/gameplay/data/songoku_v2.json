@@ -1,0 +1,13 @@
+{
+  "template_overlays": {
+    "SkillTemplate_table.xml": [
+      {"nId": 316104, "iBulletEffectId": 490, "iFlyRange": 336, "iLifeTime": 600},
+      {"nId": 316105, "iBulletEffectId": 490, "iFlyRange": 336, "iLifeTime": 600},
+      {"nId": 316106, "iBulletEffectId": 490, "iFlyRange": 336, "iLifeTime": 600},
+      {"nId": 316107, "iBulletEffectId": 490, "iFlyRange": 336, "iLifeTime": 600},
+      {"nId": 316401, "nType": 2, "iStackCount": -1, "iCoolTime": 1000,
+       "iSkillEffectId": 491, "szName": "Saiyan Evolution",
+       "szDesc": "Advance one eligible form for the rest of the match and repel nearby enemies."}
+    ]
+  }
+}

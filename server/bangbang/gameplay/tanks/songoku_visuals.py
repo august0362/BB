@@ -6,13 +6,11 @@ import json
 from pathlib import Path
 
 from bangbang.gameplay.tanks.custom_assets import read_png_dimensions
+from bangbang.gameplay.tanks.songoku_data import MUZZLE_DISTANCE
 
 PACKAGE_MANIFEST = "rework_asset_manifest.json"
 PACKAGE_MANIFEST_SHA256 = "4b7b8a7aef4a9ae65bb8c993626c86973e97d5de8679de0343c8bec9e909da4a"
-APPEARANCES = (273, 274, 275)
 FORMS = ("base", "ssj1", "ssj2", "ssj3", "ssj4")
-# Distance from the original cannon pivot to the muzzle in each appearance.
-MUZZLE_DISTANCE = dict(zip(APPEARANCES, (31, 57, 58)))
 
 
 def verified_manifest(raw: bytes) -> dict:
@@ -40,7 +38,7 @@ def build_songoku_visuals(tank_dir: Path) -> dict | None:
         return {
             "url": f"/organized-assets/tanks/songoku/{path}",
             "sha256": record["sha256"], "bytes": record["bytes"],
-            "width": width, "height": height, "exists": True,
+            "width": width, "height": height, "exists": True, "logical": f"songoku/v2/{path}",
         }
 
     def frames(raw: list[dict], source: dict) -> list[dict]:
@@ -66,7 +64,7 @@ def build_songoku_visuals(tank_dir: Path) -> dict | None:
         derived = meta["derived"]
         source = image(derived["asset"]["url"])
         return {
-            "asset": source, "frames": frames(derived["frames"], source),
+            "asset": source, "source": source, "frames": frames(derived["frames"], source),
             "frameMs": 1000 / derived["headerFps"], "loop": meta["previewLoop"],
             "derived": {"autoCenterOffset": derived["autoCenterOffset"]},
         }

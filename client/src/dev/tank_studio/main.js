@@ -22,7 +22,7 @@ const $ = (id) => document.getElementById(id);
 const host = new StudioAssetHost();
 const songokuPreview = new SongokuPreview(host);
 const practice = new PracticeController(host, {
-  onSnapshot: renderPracticeHud,
+  onSnapshot: (snapshot) => renderPracticeHud(songokuPreview.practiceSnapshot(snapshot)),
   onError: (msg) => showOverlayMsg(msg),
 });
 
