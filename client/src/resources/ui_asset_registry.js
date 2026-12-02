@@ -22,7 +22,7 @@ import {loadM81334Skins,mergeM81334Menus} from './loaders/skin_pack_2.js';
 import {loadM81335Skins,mergeM81335Menus} from './loaders/skin_pack_3.js';
 import {loadM81335Icons,mergeM81335IconsMenus} from './loaders/skin_icons.js';
 import {loadM81338LevelLooks,mergeM81338LevelLooksMenus,m81338VisualExternal} from './loaders/level_looks.js';
-import {loadCustomUiCatalog,mergeCustomUiCatalog} from './loaders/custom_tanks.js';
+import {loadCustomUiCatalog,mergeCustomUiCatalog,loadOrganizedAssetOverrides,applyOrganizedAssetOverrides,resolveOrganizedIconDescriptor} from './loaders/custom_tanks.js';
 import {getRetiredTankIds, syncRosterPolicy} from '../gameplay/roster_policy.js';
 
 /** Counts completed native hash-verified reads during the inherited asset gate.
@@ -182,6 +182,8 @@ export class M8UIAssets {
     await syncRosterPolicy();
     const customUi = await loadCustomUiCatalog();
     mergeCustomUiCatalog(this, customUi);
+    this.organizedAssetOverrides = await loadOrganizedAssetOverrides();
+    applyOrganizedAssetOverrides(this, this.organizedAssetOverrides, {surface: 'ui'});
     // M10 post-chain overlay: exclude retired tanks from selection/upgrade/recommendation UI
     // while keeping baseline SHA-256 catalogs and battle assets untouched.
     for(const retiredId of getRetiredTankIds()){
@@ -202,6 +204,10 @@ export class M8UIAssets {
     return this;
   }
   get(logical) {return this.resources.get(logical)||null;}
+  resolveShopOfferIcon(offer) {
+    if (!offer?.icon) return offer?.icon || null;
+    return resolveOrganizedIconDescriptor(offer.icon, this.organizedAssetOverrides);
+  }
   preloadImages(keys) {
     return Promise.all(keys.filter(Boolean).map(key=>{
       const asset=typeof key==='string'?this.get(key):key,rawUrl=asset?.stillUrl||asset?.url;

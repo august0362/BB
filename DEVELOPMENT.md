@@ -33,8 +33,8 @@ This guide documents the current repository architecture, active design decision
 
 ### 1.3 Common Development & Verification Commands (Windows PowerShell)
 - **Frontend build:** `npm --prefix client run build`
-- **Targeted tests:** `pytest tests/test_m11_tank_extensibility.py tests/test_tank_sdk_cli.py tests/test_m10_roster_retirement.py tests/test_m8_headless_rl.py tests/test_portable_launcher.py -p no:cacheprovider -q`
-- **Client Node tests:** `node tests/test_m11_frontend_custom_assets.mjs; node tests/test_m10a_frontend.mjs; node tests/test_m9_assets.mjs; node tests/test_m9_maps_client.mjs; node tests/test_m9_settings.mjs`
+- **Targeted tests:** `pytest tests/test_m115_asset_organization.py tests/test_m115_runtime_assets.py tests/test_m11_tank_extensibility.py tests/test_tank_sdk_cli.py tests/test_m10_roster_retirement.py tests/test_m8_headless_rl.py tests/test_portable_launcher.py -p no:cacheprovider -q`
+- **Client Node tests:** `node tests/test_m115_frontend_organized_assets.mjs; node tests/test_m11_frontend_custom_assets.mjs; node tests/test_m10a_frontend.mjs; node tests/test_m9_assets.mjs; node tests/test_m9_maps_client.mjs; node tests/test_m9_settings.mjs`
 - **Full regression suite:** `python tests/regression_suite.py --mode verify` *(Compares `1v1_legacy`, `5v5_legacy`, and `5v5_elite` digests against `tests/golden_combat_baseline.json`; use `--skip-golden-hash` only when explicitly skipping comparison.)*
 - **Precompress JSON catalogs:** `python tools/precompress_catalogs.py`
 - **Refresh Graphify knowledge graph (no LLM calls):** `graphify update .` (and `graphify cluster-only . --no-label --no-viz` if report refresh is needed)
@@ -70,6 +70,18 @@ This guide documents the current repository architecture, active design decision
 - **Offline Tripo / Blender-to-2D Workflow:** Generate or model an original 3D chassis/turret in Tripo Studio or Blender -> render 8 orthographic body angles + separate top-down cannon frames in Blender (`15°` orthographic rig or zenith camera) -> pack/verify strips into a tank package (`tools/tank_sdk/cli.py build-assets <slug>`) so `asset_manifest.json` records exact dimensions and `sha256` digests without touching baseline legacy assets.
 - **Post-Chain Client Loading:** [`custom_assets.py`](server/bangbang/gameplay/tanks/custom_assets.py) compiles validated battle and UI catalogs served at `/api/custom_tanks/battle_catalog.json`, `/api/custom_tanks/ui_catalog.json`, and traversal-checked `/custom-tanks/<slug>/assets/<file>` (`http_server.py`). On the client, [`custom_tanks.js`](client/src/resources/loaders/custom_tanks.js) runs strictly **after** all SHA-256-pinned baseline catalogs in `battle_catalog_loader.js` and `ui_asset_registry.js`, rejecting `.swf`/Ruffle, missing hashes, or legacy tank ID overwrites and registering contracts via `registerCustomTankContract()` in [`tank_registry.js`](client/src/gameplay/tank_registry.js).
 
+### 2.4 M11.5 Semantic Asset Organization & Safe Replacement Workflow
+- **Normalized Workspace:** [`tools/tank_sdk/asset_organizer.py`](tools/tank_sdk/asset_organizer.py) organizes all `91` legacy tanks (`81` active, `10` retired) under `assets/tanks/<slug>/` (`body/`, `portraits/`, `appearances/{skin_*,level_look_*,transform_*}/`, `skills/<slot_slug>/`, `buffs/`, `summons/`, `scene_items/`, `audio/`, `manifest.json`) and deduplicates multi-tank resources into `assets/shared/{effects,projectiles,buffs,audio,icons,portraits,appearances}/` without touching `data/bangbang.sqlite3`, `assets/rez/`, or `assets/html5/`.
+- **Post-Chain Runtime Resolution:** [`semantic_assets.py`](server/bangbang/gameplay/tanks/semantic_assets.py) serves scoped, SHA-256-verified overrides via `GET /api/organized_assets/overrides.json` and `GET /organized-assets/<rel>` (`BB_ORGANIZED_ASSETS_MODE=off|overrides|all`, `BB_ORGANIZED_ASSETS_TANKS=<slug,...>`, or `assets/tanks/overrides.json`), applied post-chain in [`custom_tanks.js`](client/src/resources/loaders/custom_tanks.js) across battle, HUD, UI, and shop catalogs (`shop_ui.js`).
+- **Safe 7-Step Artwork Replacement Workflow:**
+  1. **Find a tank's assets:** Inspect `assets/tanks/index.json` or `assets/tanks/<slug>/manifest.json`.
+  2. **Find a skill's assets:** Look under `assets/tanks/<slug>/skills/<slot_slug>/` (`basic_attack`, `e_*`, `r_*`, `space_*`, `passive_*`).
+  3. **Inspect animation metadata:** Read `<asset>.meta.json` beside the sprite sheet for `grid`, `offsetX`/`offsetY`, `directionLayout`, `frames`, and timing.
+  4. **Replace artwork safely:** Edit or overwrite only files inside `assets/tanks/<slug>/...` (matching PNG sheet/frame dimensions or updating `.meta.json`); never edit `assets/rez/` or baseline `assets/html5/` catalogs.
+  5. **Update hashes & enable scoped override:** `python tools/tank_sdk/cli.py update-organized-hashes <slug> --semantic-key <key> --enable-override` *(sets `artworkOverride: true` and writes `assets/tanks/overrides.json`)*.
+  6. **Validate changes:** `python tools/tank_sdk/cli.py validate-organized --tanks <slug>` and `pytest tests/test_m115_runtime_assets.py -p no:cacheprovider -q`.
+  7. **Revert safely:** `python tools/tank_sdk/cli.py revert-organized <slug> [--semantic-key <key>]` *(restores original bytes from `sourceUrl` and clears override state)*.
+
 ---
 
 ## 3. Tank Development CLI & Step-by-Step Authoring Guide
@@ -79,6 +91,8 @@ Run via `python tools/tank_sdk/cli.py <cmd>` (or `python -m tools.tank_sdk <cmd>
 - `allocate-ids [--json]` — Scan `data/bangbang.sqlite3` (read-only) and existing custom packages to allocate a collision-free block (`tankId`, `externalId`, `bodyId`, `cannonId`, 5 `skillIds`, `buffIds`, `effectIds`, `bulletIds`, `itemId`).
 - `scaffold <slug> --name "<Name>" [--role fighter|frontline|skirmisher|artillery|support] [--school physical|energy] [--dev-only] [--primary R,G,B] [--accent R,G,B]` — Create `server/bangbang/gameplay/tanks/custom/<slug>/` with `__init__.py`, `tank_manifest.json`, `actions.py`, procedural placeholder `assets/*`, deterministic `asset_manifest.json`, and `test_<slug>.py`.
 - `build-assets [<slug>|--all]` — Recompute `asset_manifest.json` dimensions & `sha256` digests and verify non-SWF compliance and catalog compilation.
+- `organize-assets [--tanks <slug,...>|--all] [--clean]` / `validate-organized` / `contact-sheet <slug> --out <png>` — Audit and organize legacy tank assets into `assets/tanks/<slug>/` + `assets/shared/`, verify hashes/dimensions, and render PNG inspection sheets.
+- `update-organized-hashes <slug> [--semantic-key <key>] [--enable-override]` / `revert-organized <slug> [--semantic-key <key>]` — Safely update SHA-256 digests and opt in or revert scoped artwork overrides without touching legacy catalogs.
 - `validate [<slug>|--all]` — Verify manifest schema, DB/custom ID uniqueness, `TankActions` inheritance, and asset integrity.
 - `register <slug> [--enable|--dev-only]` — Register the validated package in `server/bangbang/gameplay/tanks/custom/registry.json`.
 - `test [<slug>|--all]` — Run package pytest suites with the custom tank enabled.

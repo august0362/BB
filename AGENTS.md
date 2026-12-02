@@ -7,7 +7,8 @@ Bang Bang Tank Online workspace: authoritative Python server (`server/bangbang/`
 - `data/bangbang.sqlite3` is the immutable reference template database; runtime additions or competitive overrides live in in-memory overlays (`template_repo.py`, `tanks/registry.py`), never DB writes.
 - `REGISTRY` (`server/bangbang/gameplay/tanks/registry.py`) is the single authoritative source for active (`81`), retired (`10`), and opt-in custom/dev-only tanks (`BB_ENABLE_DEV_FIXTURES=1`).
 - Match combat rulesets (`pvp_competitive` vs `pve_progression`) resolve once at match start from the arena/mode and never switch mid-match; bots and headless simulations run the same combat engine (`server/bangbang/engine/`).
-- `tools/balance/` and `tools/tank_sdk/cli.py` are offline tooling and are never imported by production `server/` or `client/` code.
+- `tools/balance/` and `tools/tank_sdk/` (`cli.py`, `asset_organizer.py`) are offline tooling and are never imported by production `server/` or `client/` code.
+- Semantic tank assets (`assets/tanks/<slug>/`, `assets/shared/`) stay read-only to baseline `assets/html5/` catalogs and apply runtime overrides strictly post-chain via `semantic_assets.py` and `/api/organized_assets/overrides.json`.
 
 ## Key Rules
 - Never mutate `data/bangbang.sqlite3`; run tests on isolated temporary SQLite copies.

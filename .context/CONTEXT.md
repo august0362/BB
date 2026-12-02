@@ -2,10 +2,10 @@
 
 ## Architecture & Key Paths
 - **Server Combat & Simulation**: `server/bangbang/engine/ruleset.py`, `combat_math.py`, `battle_runtime.py`, `headless.py`.
-- **Server Gameplay & Tank Extensibility**: `server/bangbang/gameplay/tanks/registry.py` (`REGISTRY`), `tanks/abilities/` (`ComposableTankActions`, `Ability.clone`, 5 primitives, `ChargePool`, `ResourcePool`, `CastPreparation`), `tanks/custom_assets.py`, `crystal_service.py`, `crystal_combat.py`, `guild_service.py`, `battle_entry.py`, `multiplayer_battle.py`, `server/bangbang/gameplay/data/competitive_crystals.json`, `server/bangbang/persistence/template_repo.py`, `storage.py` (`template_rows`).
+- **Server Gameplay & Tank Extensibility**: `server/bangbang/gameplay/tanks/registry.py` (`REGISTRY`), `tanks/abilities/` (`ComposableTankActions`, `Ability.clone`, 5 primitives, `ChargePool`, `ResourcePool`, `CastPreparation`), `tanks/custom_assets.py`, `tanks/semantic_assets.py`, `crystal_service.py`, `crystal_combat.py`, `guild_service.py`, `battle_entry.py`, `multiplayer_battle.py`, `server/bangbang/gameplay/data/competitive_crystals.json`, `server/bangbang/persistence/template_repo.py`, `storage.py` (`template_rows`).
 - **AI & Bots**: `server/bangbang/ai/loadouts.py`, `cosmetics.py`, `elite/`.
 - **Client UI & Custom Assets**: `client/src/gameplay/tank_registry.js`, `roster_policy.js`, `client/src/resources/loaders/custom_tanks.js`, `client/src/features/crystals/`, `features/battle/`, `features/guild/` (built with `npm --prefix client run build`).
-- **Offline Tooling**: `tools/tank_sdk/cli.py` (tank scaffold/ID/validate/asset/test CLI), `tools/balance/` (never imported by production `server/` or `client/`).
+- **Offline Tooling**: `tools/tank_sdk/cli.py` (tank scaffold/ID/validate/asset/test CLI), `tools/tank_sdk/asset_organizer.py` (semantic asset audit/dedup/override hashes), `tools/balance/` (never imported by production `server/` or `client/`).
 
 ## Core Contracts
 - **Template Access & Overlays**: Read SQLite template tables via `bangbang.persistence.storage.template_rows` (not `template_repo.table_rows`); apply runtime competitive extensions via in-memory overlays without modifying `data/bangbang.sqlite3`.
@@ -14,10 +14,10 @@
 - **Protocol Reuse**: Reuse existing packet codecs (e.g., `C322`/`S1350`/`S1045`, `S1501`) rather than changing binary framing unnecessarily.
 
 ## Verification Commands (Windows PowerShell)
-- Targeted Python tests: `pytest tests/test_m11_tank_extensibility.py tests/test_tank_sdk_cli.py tests/test_m8_headless_rl.py tests/test_portable_launcher.py -p no:cacheprovider -q`
+- Targeted Python tests: `pytest tests/test_m115_asset_organization.py tests/test_m115_runtime_assets.py tests/test_m11_tank_extensibility.py tests/test_tank_sdk_cli.py tests/test_m8_headless_rl.py tests/test_portable_launcher.py -p no:cacheprovider -q`
 - Tank SDK CLI checks: `python tools/tank_sdk/cli.py validate --all` and `python tools/tank_sdk/cli.py test --all`
 - Regression suite: `python tests/regression_suite.py --mode verify` (enforces `tests/golden_combat_baseline.json`)
-- Frontend build & Node tests: `npm --prefix client run build` and `node tests/test_m11_frontend_custom_assets.mjs; node tests/test_m10a_frontend.mjs; node tests/test_m9_assets.mjs`
+- Frontend build & Node tests: `npm --prefix client run build` and `node tests/test_m115_frontend_organized_assets.mjs; node tests/test_m11_frontend_custom_assets.mjs; node tests/test_m10a_frontend.mjs; node tests/test_m9_assets.mjs`
 - Code graph refresh: `graphify update .`
 
 ## Concrete Pitfalls

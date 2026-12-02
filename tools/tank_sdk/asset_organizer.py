@@ -1629,3 +1629,123 @@ def generate_contact_sheet(slug: str, out_path: Path, *, max_tiles: int = 48) ->
     out_path.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out_path, format="PNG")
     return out_path
+
+
+def _load_overrides_doc(path: Path) -> dict[str, Any]:
+    if path.is_file():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            data.setdefault("schemaVersion", 1)
+            data.setdefault("overrides", {})
+            return data
+    return {"schemaVersion": 1, "enabledTanks": [], "includeShared": False, "overrides": {}}
+
+
+def update_organized_hashes(
+    slug: str,
+    *,
+    semantic_key: str | None = None,
+    enable_override: bool = False,
+    tanks_dir: Path | None = None,
+    overrides_path: Path | None = None,
+) -> dict[str, Any]:
+    """Recompute sha256/bytes/dimensions in <slug>/manifest.json and optionally opt-in override."""
+    t_root = (tanks_dir or ORGANIZED_TANKS_DIR).resolve()
+    tank_dir = (t_root / slug).resolve()
+    mpath = tank_dir / "manifest.json"
+    if not mpath.is_file():
+        raise FileNotFoundError(f"Organized manifest not found for {slug}: {mpath}")
+    manifest = _load_json(mpath)
+    assets = manifest.get("assets") or {}
+    targets = [semantic_key] if semantic_key else [k for k, v in assets.items() if not v.get("shared")]
+    updated: list[str] = []
+
+    ov_path = overrides_path or (t_root / "overrides.json")
+    ov_doc = _load_overrides_doc(ov_path)
+    tank_ov = ov_doc.setdefault("overrides", {}).setdefault(slug, {}) if enable_override else None
+
+    for key in targets:
+        if key not in assets:
+            raise KeyError(f"Unknown semanticKey {key!r} for tank {slug}")
+        entry = assets[key]
+        fpath = (tank_dir / entry["path"]).resolve()
+        if not fpath.is_file():
+            raise FileNotFoundError(f"Missing organized asset file: {fpath}")
+        new_sha = sha256_file(fpath)
+        new_bytes = int(fpath.stat().st_size)
+        entry["sha256"] = new_sha
+        entry["bytes"] = new_bytes
+        if fpath.suffix.lower() in IMAGE_EXTS:
+            dims = image_dimensions(fpath)
+            if dims is None:
+                raise ValueError(f"Invalid image file: {fpath}")
+            entry["width"], entry["height"] = dims
+        if enable_override:
+            is_changed = new_sha != entry.get("originalSha256")
+            entry["overrideEnabled"] = True
+            if is_changed:
+                entry["artworkOverride"] = True
+            tank_ov[key] = {"enabled": True, "artworkOverride": bool(is_changed)}
+        updated.append(key)
+
+    mpath.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if enable_override:
+        ov_path.parent.mkdir(parents=True, exist_ok=True)
+        ov_path.write_text(json.dumps(ov_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"slug": slug, "updatedKeys": updated, "overrideEnabled": enable_override}
+
+
+def revert_organized_asset(
+    slug: str,
+    *,
+    semantic_key: str | None = None,
+    tanks_dir: Path | None = None,
+    overrides_path: Path | None = None,
+) -> dict[str, Any]:
+    """Restore original file bytes from legacy sourceUrl and disable overrides cleanly."""
+    t_root = (tanks_dir or ORGANIZED_TANKS_DIR).resolve()
+    tank_dir = (t_root / slug).resolve()
+    mpath = tank_dir / "manifest.json"
+    if not mpath.is_file():
+        raise FileNotFoundError(f"Organized manifest not found for {slug}: {mpath}")
+    manifest = _load_json(mpath)
+    assets = manifest.get("assets") or {}
+    targets = [semantic_key] if semantic_key else [
+        k for k, v in assets.items()
+        if not v.get("shared") and (v.get("overrideEnabled") or v.get("artworkOverride") or v.get("sha256") != v.get("originalSha256"))
+    ]
+    reverted: list[str] = []
+
+    ov_path = overrides_path or (t_root / "overrides.json")
+    ov_doc = _load_overrides_doc(ov_path) if ov_path.is_file() else None
+
+    for key in targets:
+        if key not in assets:
+            raise KeyError(f"Unknown semanticKey {key!r} for tank {slug}")
+        entry = assets[key]
+        if not entry.get("shared") and entry.get("sourceUrl"):
+            legacy_src = url_to_disk(entry["sourceUrl"])
+            if legacy_src is None or not legacy_src.is_file():
+                raise FileNotFoundError(f"Legacy source missing for {slug}.{key}: {entry['sourceUrl']}")
+            dst = (tank_dir / entry["path"]).resolve()
+            shutil.copy2(legacy_src, dst)
+            entry["sha256"] = sha256_file(dst)
+            entry["bytes"] = int(dst.stat().st_size)
+            if dst.suffix.lower() in IMAGE_EXTS:
+                dims = image_dimensions(dst)
+                if dims:
+                    entry["width"], entry["height"] = dims
+        entry["overrideEnabled"] = False
+        entry.pop("artworkOverride", None)
+        if ov_doc is not None and slug in ov_doc.get("overrides", {}):
+            ov_doc["overrides"][slug].pop(key, None)
+            if not ov_doc["overrides"][slug]:
+                ov_doc["overrides"].pop(slug, None)
+        reverted.append(key)
+
+    mpath.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if ov_doc is not None:
+        if semantic_key is None and slug in (ov_doc.get("enabledTanks") or ()):
+            ov_doc["enabledTanks"] = [s for s in ov_doc["enabledTanks"] if s != slug]
+        ov_path.write_text(json.dumps(ov_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"slug": slug, "revertedKeys": reverted}

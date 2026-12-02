@@ -13,6 +13,7 @@ import {loadM81333LacSkin,mergeM81333LacHud} from './loaders/lac_skin.js';
 import {loadM81334Skins,mergeM81334Hud} from './loaders/skin_pack_2.js';
 import {loadM81335Skins,mergeM81335Hud} from './loaders/skin_pack_3.js';
 import {loadM81338LevelLooks,mergeM81338LevelLooksHud,m81338VisualExternal} from './loaders/level_looks.js';
+import {loadOrganizedAssetOverrides,applyOrganizedAssetOverrides} from './loaders/custom_tanks.js';
 
 const LEGACY_HIT_LOGICAL = 'zh_CN/sound/tank/hitbody.mp3';
 const NATIVE_HIT_LOGICAL = 'zh_CN/sound/death/hitbody.mp3';
@@ -138,6 +139,8 @@ export class M7Assets extends M6Assets {
       await mergeM81338LevelLooksHud(this.roboCatalog,levelLooks.catalog,{
         'm7_robo_ui_catalog.json':this.roboCatalogSha256,'m81319_tanks_catalog.json':tanks.sha256,
         'm81335_skins_catalog.json':skins35.sha256});
+      const organizedOverrides=await loadOrganizedAssetOverrides(undefined,globalThis.fetch);
+      applyOrganizedAssetOverrides(this.roboCatalog,organizedOverrides,{surface:'hud'});
       const inspect = value => {
         if (!value || typeof value !== 'object') return;
         if (value.lazyPages) for (const page of value.pages || []) this.roboLazyPages.add(page.url);

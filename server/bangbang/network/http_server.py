@@ -145,6 +145,8 @@ class Handler(SimpleHTTPRequestHandler):
         if admin_buff.page_path(path):
             if not admin_buff.protect_page(self):
                 return
+        if path.startswith("/organized-assets/"):
+            return self._serve_organized_asset(path, head_only=True)
         super().do_HEAD()
 
     def log_message(self, fmt: str, *args) -> None:
@@ -283,6 +285,44 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _serve_organized_asset(self, path: str, *, head_only: bool = False) -> None:
+        from bangbang.gameplay.tanks.semantic_assets import resolve_organized_asset_path
+
+        rel = unquote(path[len("/organized-assets/"):])
+        target = resolve_organized_asset_path(rel)
+        if target is None:
+            self.send_error(404)
+            return
+        try:
+            st = target.stat()
+        except OSError:
+            self.send_error(404)
+            return
+        etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        inm = self.headers.get("If-None-Match")
+        if inm and (inm.strip() == etag or etag in {t.strip() for t in inm.split(",")}):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        data = b"" if head_only else target.read_bytes()
+        ctype = self.guess_type(str(target))
+        qs = parse_qs(urlparse(self.path).query)
+        v_param = qs.get("v", [""])[0]
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("ETag", etag)
+        self.send_header("Last-Modified", self.date_time_string(st.st_mtime))
+        if len(v_param) >= 8:
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        else:
+            self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(st.st_size))
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(data)
+
     def _serve_static_optimized(self, path: str) -> bool:
         if self.headers.get("Range") or admin_buff.page_path(path):
             return False
@@ -364,6 +404,11 @@ class Handler(SimpleHTTPRequestHandler):
             pkg_dirs = [d.package_dir for d in REGISTRY.custom_definitions() if d.package_dir]
             battle_cat, ui_cat = build_custom_catalogs(pkg_dirs)
             return self._json(200, battle_cat if path.endswith("battle_catalog.json") else ui_cat)
+        if path == "/api/organized_assets/overrides.json":
+            from bangbang.gameplay.tanks.semantic_assets import build_organized_overrides_payload
+            return self._json(200, build_organized_overrides_payload())
+        if path.startswith("/organized-assets/"):
+            return self._serve_organized_asset(path)
         if path.startswith("/custom-tanks/"):
             return self._serve_custom_tank_asset(path)
         if path.startswith("/capi") or path == "/goodsshopquery.php" or path.lstrip('/').lower() in _CAPI_ROUTES:
