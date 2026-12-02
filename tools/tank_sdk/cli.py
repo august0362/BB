@@ -430,12 +430,10 @@ SERVER_DIR = PKG_DIR.parents[4]
 if SERVER_DIR.name == "server" and str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
-from bangbang.engine.battle_runtime import BattleArena
+from bangbang.engine.headless import HeadlessMatchConfig, SimulationWorld
 from bangbang.gameplay.tanks.custom_assets import build_custom_catalogs, validate_asset_manifest
 from bangbang.gameplay.tanks.registry import REGISTRY
 from bangbang.persistence import battle_persistence
-
-PKG_DIR = Path(__file__).resolve().parent
 
 
 def test_{slug}_manifest_and_assets(monkeypatch) -> None:
@@ -445,7 +443,6 @@ def test_{slug}_manifest_and_assets(monkeypatch) -> None:
     try:
         defn = REGISTRY.get({tid})
         assert defn is not None and defn.name == "{name}"
-        import json
         tm = json.loads((PKG_DIR / "tank_manifest.json").read_text(encoding="utf-8"))
         am = json.loads((PKG_DIR / "asset_manifest.json").read_text(encoding="utf-8"))
         assert validate_asset_manifest(PKG_DIR, tm, am) == []
@@ -462,23 +459,31 @@ def test_{slug}_combat_and_checkpoint(monkeypatch) -> None:
     monkeypatch.setenv("BB_ENABLE_DEV_FIXTURES", "1")
     REGISTRY.reload_custom_tanks()
     try:
-        now = [1000]
-        state = {{
-            "map_id": 19,
-            "player": {{"acct_id": 1, "name": "P1", "tank_id": {tid}, "level": 6, "external_id": 0}},
-            "bot": {{"acct_id": 2, "name": "Bot", "tank_id": 10000019, "level": 6, "external_id": 0}},
-        }}
-        arena = BattleArena(state, lambda: now[0], bot_attacks=False)
-        assert arena.player.info["tank_id"] == {tid}
-        pkts = arena.player.cast(1, arena.player.position, arena.bot.position, arena.bot.id, now[0])
+        world = SimulationWorld()
+        world.reset(
+            HeadlessMatchConfig(
+                map_id=14,
+                team_size=1,
+                rl_actors_camp1=1,
+                rl_actors_camp2=1,
+                camp1_tanks=({tid},),
+                camp2_tanks=(10000019,),
+                ruleset="pvp_competitive",
+            ),
+            seed=42,
+        )
+        arena = world.arena
+        player = arena.actors[1]
+        bot = arena.actors[2]
+        assert player.info["tank_id"] == {tid}
+        pkts = player.cast(1, player.position, bot.position, bot.id, arena.clock())
         assert pkts
-        now[0] += 120
-        arena.tick(now[0])
-        saved = battle_persistence.save_arena(arena)
-        restored = battle_persistence.restore_arena(state, saved, lambda: now[0])
-        assert restored.player.info["tank_id"] == {tid}
-        resumed = battle_persistence.resume_packets(restored)
-        assert resumed
+        for _ in range(10):
+            world.step(None)
+        saved = battle_persistence.dump_arena(arena)
+        restored = battle_persistence.restore_arena(arena.state, saved, arena.clock)
+        assert restored.actors[1].info["tank_id"] == {tid}
+        assert battle_persistence.resume_packets(restored)
     finally:
         monkeypatch.delenv("BB_ENABLE_CUSTOM_TANKS", raising=False)
         monkeypatch.delenv("BB_ENABLE_DEV_FIXTURES", raising=False)

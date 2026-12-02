@@ -95,16 +95,6 @@ class ProjectileAttackAbility(Ability):
             params=merged_params,
         )
 
-    def clone(self, **overrides: Any) -> ProjectileAttackAbility:
-        cloned = super().clone(**overrides)
-        p = cloned.params
-        max_c = int(p.get("max_charges", 0))
-        rec_ms = int(p.get("recharge_ms", 0))
-        gap_ms = int(p.get("use_gap_ms", 0))
-        pool = ChargePool(cloned.slot, max_c, rec_ms, gap_ms) if max_c > 1 and rec_ms > 0 else None
-        object.__setattr__(cloned, "charge_pool", pool)
-        return cloned
-
     def cast(self, actor: Any, start: tuple[int, int], dest: tuple[int, int], target_id: int, now: int) -> list[tuple[int, bytes]]:
         if not self.can_cast(actor, start, dest, target_id, now):
             return []
@@ -172,7 +162,7 @@ class ProjectileAttackAbility(Ability):
                 school=p["school"],
                 basic=basic,
                 speed_multiplier=float(p.get("speed_multiplier", 1.0)),
-                range_multiplier=float(p.get("range_multiplier", 1.0)),
+                range_multiplier=str(p.get("range_multiplier", "1")),
                 through_walls=bool(p.get("through_walls", False)),
                 shared_hits=shared_hits,
                 lifesteal=D(str(p.get("lifesteal", "0"))),
@@ -278,7 +268,17 @@ class DashBlinkAbility(Ability):
         mode = p.get("mode", "dash")
 
         if mode == "blink":
-            final_pos = actor.blink_destination(origin, end, bool(p.get("through_walls", False)), now)
+            if bool(p.get("through_walls", False)):
+                final_pos = (
+                    origin
+                    if actor.effect_blocked()
+                    else (
+                        actor.arena.free_position(actor.arena.geometry.clamp_tank_position(end), now)
+                        or actor.blink_destination(origin, end)
+                    )
+                )
+            else:
+                final_pos = actor.blink_destination(origin, end)
             actor.position, actor.motion = final_pos, None
             packets.append(scene(skills=(actor._skill_event(self.skill_id, origin, final_pos, 0),)))
             packets.append(scene(moves=(actor._move_event(final_pos, 0, 5),)))
@@ -317,8 +317,7 @@ class DashBlinkAbility(Ability):
         if (ratio > 0 or flat > 0) and sbuff:
             dur = int(p.get("shield_duration_ms", 3000))
             amount = actor.max_hp * ratio + flat
-            packets.extend(actor._buff(sbuff, now, actor.id, duration=dur))
-            packets.extend(actor.add_shield(sbuff, amount, now + dur, now))
+            packets.extend(actor.add_shield(sbuff, amount, now, caster=actor, duration=dur))
         dmg_ratio = D(str(p.get("damage_ratio", "0")))
         dmg_flat = D(str(p.get("flat_damage", "0")))
         if dmg_ratio > 0 or dmg_flat > 0:
@@ -479,8 +478,7 @@ class AreaTargetAbility(Ability):
                         if heal_ratio > 0:
                             packets.extend(ally.restore_hp(ally.max_hp * heal_ratio, now))
                         if shield_ratio > 0 and sbuff:
-                            packets.extend(actor._buff(sbuff, now, ally.id, duration=dur))
-                            packets.extend(ally.add_shield(sbuff, ally.max_hp * shield_ratio, now + dur, now))
+                            packets.extend(ally.add_shield(sbuff, ally.max_hp * shield_ratio, now, caster=actor, duration=dur))
         return packets
 
 
@@ -546,8 +544,7 @@ class ShieldHealAbility(Ability):
         shield_amt = recipient.max_hp * D(str(p.get("shield_max_hp_ratio", "0"))) + D(str(p.get("shield_flat", "0")))
         if sbuff and shield_amt > 0:
             dur = int(p.get("shield_duration_ms", 4000))
-            packets.extend(actor._buff(sbuff, now, recipient.id, duration=dur))
-            packets.extend(recipient.add_shield(sbuff, shield_amt, now + dur, now))
+            packets.extend(recipient.add_shield(sbuff, shield_amt, now, caster=actor, duration=dur))
         if p.get("buff_id"):
             packets.extend(actor._buff(int(p["buff_id"]), now, recipient.id, duration=int(p.get("buff_duration_ms", -1))))
         return packets + [self.cooldown_packet(actor, self.slot)]

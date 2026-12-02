@@ -115,9 +115,29 @@ class Ability:
                 field_updates[k] = v
             else:
                 param_updates[k] = v
-        if param_updates != self.params:
-            field_updates["params"] = param_updates
-        return replace(self, **field_updates)
+
+        new_slot = int(field_updates.get("slot", self.slot))
+        pool = field_updates.get("charge_pool", self.charge_pool)
+        if "charge_pool" not in field_updates:
+            if "max_charges" in param_updates or "recharge_ms" in param_updates:
+                from bangbang.gameplay.tanks.abilities.charges import ChargePool
+                max_c = int(param_updates.get("max_charges", 0))
+                rec_ms = int(param_updates.get("recharge_ms", 0))
+                gap_ms = int(param_updates.get("use_gap_ms", 0))
+                pool = ChargePool(new_slot, max_c, rec_ms, gap_ms) if max_c > 1 and rec_ms > 0 else None
+            elif pool is not None and new_slot != self.slot:
+                from bangbang.gameplay.tanks.abilities.charges import ChargePool
+                pool = ChargePool(new_slot, pool.maximum, pool.recharge_ms, pool.use_gap_ms)
+
+        copy_obj = object.__new__(type(self))
+        object.__setattr__(copy_obj, "skill_id", int(field_updates.get("skill_id", self.skill_id)))
+        object.__setattr__(copy_obj, "slot", new_slot)
+        object.__setattr__(copy_obj, "cooldown_ms", int(field_updates.get("cooldown_ms", self.cooldown_ms)))
+        object.__setattr__(copy_obj, "cost", int(field_updates.get("cost", self.cost)))
+        object.__setattr__(copy_obj, "charge_pool", pool)
+        object.__setattr__(copy_obj, "extra_skill_ids", tuple(field_updates.get("extra_skill_ids", self.extra_skill_ids)))
+        object.__setattr__(copy_obj, "params", param_updates)
+        return copy_obj
 
     def initial_state(self) -> dict[str, Any]:
         if self.charge_pool is not None:
