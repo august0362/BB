@@ -184,7 +184,10 @@ export class M8UIAssets {
     mergeCustomUiCatalog(this, customUi);
     this.organizedAssetOverrides = await loadOrganizedAssetOverrides();
     applyOrganizedAssetOverrides(this, this.organizedAssetOverrides, {surface: 'ui'});
-    if (this.organizedAssetOverrides.songokuCombat) this.garage.songokuCombat = this.organizedAssetOverrides.songokuCombat;
+    if (this.organizedAssetOverrides.songokuCombat) {
+      this.garage.songokuCombat = this.organizedAssetOverrides.songokuCombat;
+      this.garage.songokuBaseIcons = this.organizedAssetOverrides.songokuV2?.icons?.[0];
+    }
     // M10 post-chain overlay: exclude retired tanks from selection/upgrade/recommendation UI
     // while keeping baseline SHA-256 catalogs and battle assets untouched.
     for(const retiredId of getRetiredTankIds()){

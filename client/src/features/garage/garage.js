@@ -25,12 +25,22 @@ const strengthKey = (tank, strength = tank.strengthenLevel) => `${tank.tankId}:$
 export function garageSkillDisplay(catalog,tank) {
   const ids=catalog.tanks?.[tank.tankId]?.skills||{},overrides=catalog.skinAttributes?.[tank.externalId]?.skills||{};
   const rework=tank.tankId===catalog.songokuCombat?.tankId ? catalog.songokuCombat : null;
-  return [ids.nSkill4?'nSkill4':'nSkill3','nSkill1','nSkill2'].map(key=>{
-    const base=catalog.skills?.[`${ids[key]}:1`],visual=catalog.skills?.[`${overrides[key]}:1`]||base;
-    const text=rework?.skills[ids[key]];
-    return base?{...base,name:text?.name||visual?.name||base.name,description:text?.description??base.description,
-      icon:visual?.icon||base.icon}:null;
+  const slots = [
+    {field: ids.nSkill4 ? 'nSkill4' : 'nSkill3', key: 'P', icon: 'passive'},
+    {field: 'nSkill1', key: 'E', icon: 'e'},
+    {field: 'nSkill2', key: 'Space', icon: 'space'},
+  ];
+  const skills = slots.map(({field, key, icon}) => {
+    const base=catalog.skills?.[`${ids[field]}:1`],visual=catalog.skills?.[`${overrides[field]}:1`]||base;
+    if (!base) return null;
+    const text=rework?.skills[ids[field]];
+    return {...base, name: text?.name || visual?.name || base.name, description: text?.description ?? base.description,
+      icon: visual?.icon || base.icon,
+      ...(rework ? {key, iconAsset: catalog.songokuBaseIcons?.[icon]} : {})};
   });
+  if (rework) skills.push({...rework.skills[rework.evolution], key: 'R',
+    iconAsset: catalog.songokuBaseIcons?.r, icon: skills[2]?.icon});
+  return skills;
 }
 
 export function nativeUpgradeProgressFrame(strength, maximum, frameCount = 102) {
@@ -396,10 +406,13 @@ export class M8Garage {
       () => this.perform(() => this.client.setPrimaryTank(tank.uuid), 'Đã đổi tank xuất chiến.'),
       { disabled: !this.canMutate(), testId: 'garage-primary' }), 467, 371.5));
 
-    garageSkillDisplay(this.catalog,tank).forEach((skill, index) => {
-      const x = [415, 475, 534][index], y = index === 0 ? 409 : 410;
+    const skills = garageSkillDisplay(this.catalog,tank);
+    const skillPositions = skills.length === 4 ? [386, 445, 504, 563] : [415, 475, 534];
+    skills.forEach((skill, index) => {
+      const x = skillPositions[index], y = (index === 0 ? 409 : 410) - (skill?.key ? 4 : 0);
       if (skill) {
-        const img = assetImage(this.assets.get(skill.icon), skill.name);
+        const label = skill.key ? `${skill.key} — ${skill.name}` : skill.name;
+        const img = assetImage(skill.iconAsset || this.assets.get(skill.icon), label);
         img.tabIndex = 0;
         img.dataset.testid=`garage-skill-${index}`;
         stage.append(positioned(img, x, y, 50, 50));
@@ -409,6 +422,13 @@ export class M8Garage {
       frame.classList.add('m810-garage-skill-frame');
       frame.style.pointerEvents='none';
       stage.append(frame);
+      if (skill?.key) {
+        const width = skill.key === 'Space' ? 32 : 15;
+        stage.append(textBlock(skill.key, x + 47 - width, y + 3, width, {
+          fontSize: '10px', fontWeight: '700', textAlign: 'center', borderRadius: '2px',
+          backgroundColor: '#111c29c9', pointerEvents: 'none',
+        }));
+      }
     });
     stage.append(positioned(this.image('garage.experienceStage'), 354, 447));
     if(tank.containerType===0)stage.append(textBlock(this.assets.presentation.texts.achievedLevel.replace('@num1@',String(tank.level)),370,510,260,
