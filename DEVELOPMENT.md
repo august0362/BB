@@ -33,8 +33,8 @@ This guide documents the current repository architecture, active design decision
 
 ### 1.3 Common Development & Verification Commands (Windows PowerShell)
 - **Frontend build:** `npm --prefix client run build`
-- **Targeted tests:** `pytest tests/test_m115_asset_organization.py tests/test_m115_runtime_assets.py tests/test_m11_tank_extensibility.py tests/test_tank_sdk_cli.py tests/test_m10_roster_retirement.py tests/test_m8_headless_rl.py tests/test_portable_launcher.py -p no:cacheprovider -q`
-- **Client Node tests:** `node tests/test_m115_frontend_organized_assets.mjs; node tests/test_m11_frontend_custom_assets.mjs; node tests/test_m10a_frontend.mjs; node tests/test_m9_assets.mjs; node tests/test_m9_maps_client.mjs; node tests/test_m9_settings.mjs`
+- **Targeted tests:** `pytest tests/test_m115_tank_studio.py tests/test_m115_asset_organization.py tests/test_m115_runtime_assets.py tests/test_m11_tank_extensibility.py tests/test_tank_sdk_cli.py tests/test_m10_roster_retirement.py tests/test_m8_headless_rl.py tests/test_portable_launcher.py -p no:cacheprovider -q`
+- **Client Node tests:** `node tests/test_m115_tank_studio_frontend.mjs; node tests/test_m115_frontend_organized_assets.mjs; node tests/test_m11_frontend_custom_assets.mjs; node tests/test_m10a_frontend.mjs; node tests/test_m9_assets.mjs; node tests/test_m9_maps_client.mjs; node tests/test_m9_settings.mjs`
 - **Full regression suite:** `python tests/regression_suite.py --mode verify` *(Compares `1v1_legacy`, `5v5_legacy`, and `5v5_elite` digests against `tests/golden_combat_baseline.json`; use `--skip-golden-hash` only when explicitly skipping comparison.)*
 - **Precompress JSON catalogs:** `python tools/precompress_catalogs.py`
 - **Refresh Graphify knowledge graph (no LLM calls):** `graphify update .` (and `graphify cluster-only . --no-label --no-viz` if report refresh is needed)
@@ -81,6 +81,7 @@ This guide documents the current repository architecture, active design decision
   5. **Update hashes & enable scoped override:** `python tools/tank_sdk/cli.py update-organized-hashes <slug> --semantic-key <key> --enable-override` *(sets `artworkOverride: true` and writes `assets/tanks/overrides.json`)*.
   6. **Validate changes:** `python tools/tank_sdk/cli.py validate-organized --tanks <slug>` and `pytest tests/test_m115_runtime_assets.py -p no:cacheprovider -q`.
   7. **Revert safely:** `python tools/tank_sdk/cli.py revert-organized <slug> [--semantic-key <key>]` *(restores original bytes from `sourceUrl` and clears override state)*.
+- **Developer Tank Studio (`/dev/tank-studio/`, disabled by default):** Launch `python -m bangbang.network.http_server --enable-tank-studio` (or set `BB_ENABLE_TANK_STUDIO=1`, plus optional `BB_ENABLE_DEV_FIXTURES=1` for dev fixture practice) to inspect all 91 legacy + M11 custom tanks, 8-dir body + 360° cannon rotation, `.meta.json` animations/effects, Copy Path asset diagnostics, and isolated Map 7 `tank_test` practice sessions (`server/bangbang/services/tank_studio.py`, `tank_studio_routes.py`, `client/src/dev/tank_studio/`). Loopback-only with `404` when disabled.
 
 ---
 

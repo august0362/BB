@@ -1,0 +1,569 @@
+/**
+ * Shared Tank Studio renderer & effect inspector built on top of M8BattleAssets
+ * and existing client sprite/effect sequence utilities (no duplicate engine).
+ */
+import {
+  NORMAL_TICK_MS,
+  resourceSequence,
+  bulletExhibit,
+} from '../../rendering/battle_effects.js';
+import { M8BattleAssets } from '../../resources/ui_asset_registry.js';
+import { nativeCannonFrame } from '../../rendering/battle_timeline.js';
+import { nativeSequenceAdditive } from '../../rendering/visual_fixes.js';
+import { resolveAssetUrl } from '../../core/runtime_paths.ts';
+
+const radians = (deg) => (deg * Math.PI) / 180;
+
+export function buildPngSheetFromMeta(asset) {
+  if (!asset?.url || !asset?.animationMeta || !Array.isArray(asset.animationMeta.frames)) {
+    return null;
+  }
+  const meta = asset.animationMeta;
+  const ticks = Number(meta.animation?.ticksPerFrame) || 1;
+  const nominal = Number(meta.animation?.nominalTickMs) || NORMAL_TICK_MS;
+  return {
+    asset: {
+      url: resolveAssetUrl(asset.url),
+      sha256: asset.sha256,
+      bytes: asset.bytes,
+      width: asset.width,
+      height: asset.height,
+      logical: asset.logical,
+      exists: true,
+    },
+    source: {
+      url: resolveAssetUrl(asset.url),
+      sha256: asset.sha256,
+      bytes: asset.bytes,
+      width: asset.width,
+      height: asset.height,
+      logical: asset.logical,
+      exists: true,
+    },
+    frames: meta.frames.map((f) => ({ ...f })),
+    frameMs: nominal * ticks,
+    directionLayout: meta.directionLayout || null,
+    animation: meta.animation || null,
+  };
+}
+
+export class StudioAssetHost {
+  constructor() {
+    this.assets = new M8BattleAssets();
+    // Pre-mark sceneGeneration so M8BattleAssets.loadImage accepts lazy requests without throwing stale scene errors.
+    this.assets.sceneGeneration = 1;
+    this.catalog = null;
+    this.catalogPromise = null;
+    this.extraImages = new Map();
+    this.extraTasks = new Map();
+  }
+
+  async ensureCatalog({ refresh = false } = {}) {
+    if (this.catalog && !refresh) return this.catalog;
+    if (!this.catalogPromise || refresh) {
+      this.catalogPromise = this.assets
+        .loadCatalog({ refresh })
+        .then((cat) => {
+          this.catalog = cat;
+          return cat;
+        })
+        .catch((err) => {
+          this.catalogPromise = null;
+          throw err;
+        });
+    }
+    return this.catalogPromise;
+  }
+
+  getCachedImage(asset) {
+    if (!asset?.url) return null;
+    const url = resolveAssetUrl(asset.url);
+    return this.assets.images.get(url) || this.extraImages.get(url) || null;
+  }
+
+  requestImage(asset) {
+    if (!asset?.url) return null;
+    const url = resolveAssetUrl(asset.url);
+    const cached = this.getCachedImage(asset);
+    if (cached) return cached;
+
+    if (asset.sha256 && /^[a-f0-9]{64}$/i.test(asset.sha256) && asset.url.startsWith('/')) {
+      const normalized = { ...asset, url, exists: true };
+      this.assets.loadImage(normalized).catch(() => null);
+      return null;
+    }
+
+    if (this.extraTasks.has(url)) return null;
+    const task = new Promise((resolve) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        this.extraImages.set(url, img);
+        resolve(img);
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+    this.extraTasks.set(url, task);
+    return null;
+  }
+
+  async preloadTankAppearance(externalId, detail) {
+    const cat = await this.ensureCatalog().catch(() => null);
+    const app = cat?.appearances?.[String(externalId)];
+    if (app) {
+      for (const part of [app.body, app.cannon, app.engine]) {
+        if (!part) continue;
+        this.assets.loadPart(part).catch(() => null);
+      }
+    }
+    if (detail?.assets) {
+      for (const item of detail.assets) {
+        if (item.mediaKind === 'image' && (item.group === 'body_cannon' || item.group === 'portraits' || item.group === 'appearances')) {
+          this.requestImage(item);
+        }
+      }
+    }
+  }
+}
+
+export function drawBackdrop(ctx, width, height, mode = 'grid') {
+  ctx.clearRect(0, 0, width, height);
+  if (mode === 'transparent') {
+    const cell = 16;
+    for (let y = 0; y < height; y += cell) {
+      for (let x = 0; x < width; x += cell) {
+        ctx.fillStyle = ((x / cell + y / cell) & 1) === 0 ? '#18202c' : '#10161f';
+        ctx.fillRect(x, y, cell, cell);
+      }
+    }
+    return;
+  }
+  ctx.fillStyle = mode === 'neutral' ? '#19222d' : '#0b1017';
+  ctx.fillRect(0, 0, width, height);
+  if (mode === 'grid') {
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+    ctx.lineWidth = 1;
+    const step = 32;
+    for (let x = 0; x <= width; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, height);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= height; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(width, y + 0.5);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+    ctx.beginPath();
+    ctx.moveTo(width / 2, 0);
+    ctx.lineTo(width / 2, height);
+    ctx.moveTo(0, height / 2);
+    ctx.lineTo(width, height / 2);
+    ctx.stroke();
+  }
+}
+
+export function drawFrame2D(ctx, host, asset, frame, cx, cy, rotation = 0, zoom = 1, alpha = 1, placement = null, additive = false) {
+  if (!asset || !frame || frame.empty) return false;
+  const img = host.getCachedImage(asset);
+  if (!img) {
+    host.requestImage(asset);
+    return false;
+  }
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (additive) ctx.globalCompositeOperation = 'lighter';
+  ctx.translate(cx, cy);
+  ctx.scale(zoom, zoom);
+  if (rotation) ctx.rotate(rotation);
+  if (placement?.preserveMatrix) {
+    const { a = 1, b = 0, c = 0, d = 1, x = 0, y = 0 } = placement;
+    ctx.transform(a, b, c, d, x, y);
+  }
+  const ox = frame.offsetX || 0;
+  const oy = frame.offsetY || 0;
+  ctx.drawImage(img, frame.sx || 0, frame.sy || 0, frame.w, frame.h, ox, oy, frame.w, frame.h);
+  ctx.restore();
+  return true;
+}
+
+export function drawTankPart(ctx, host, part, cx, cy, angleDeg, nowMs, {
+  moving = false,
+  fireAgeMs = null,
+  zoom = 1,
+  alpha = 1,
+} = {}) {
+  if (!part) return { drawn: false, w: 0, h: 0, frameIndex: 0 };
+  const rotRad = radians(angleDeg);
+
+  if (part.format === 'png-sheet') {
+    const animation = part.animation || {};
+    const layout = part.directionLayout || {};
+    let index = 0;
+    let residual = rotRad;
+    if (layout.mode === 'eight-groups') {
+      const group = ((Math.round(angleDeg / 45) % 8) + 8) % 8;
+      const count = layout.framesPerDirection || 1;
+      const tickMs = (animation.nominalTickMs || NORMAL_TICK_MS) * (animation.ticksPerFrame || 1);
+      const frame = moving || animation.idleAnimated
+        ? Math.floor(nowMs / tickMs) % count
+        : 0;
+      index = group * count + frame;
+      residual = rotRad - Math.round(rotRad / (Math.PI / 4)) * (Math.PI / 4);
+    } else if (part.kind === 'cannon' && fireAgeMs != null && fireAgeMs >= 0) {
+      const seq = animation.fireFrames || [0];
+      const tickMs = (animation.nominalTickMs || NORMAL_TICK_MS) * (animation.ticksPerFrame || 1);
+      const f = Math.floor(fireAgeMs / tickMs);
+      index = f < seq.length ? seq[f] : (animation.idleFrame || 0);
+    } else if (animation.idleAnimated && part.frames?.length) {
+      const tickMs = (animation.nominalTickMs || NORMAL_TICK_MS) * (animation.ticksPerFrame || 1);
+      index = Math.floor(nowMs / tickMs) % part.frames.length;
+    }
+    if (Number(layout.fixedAngle)) residual = radians(layout.fixedAngle);
+    const frame = part.frames?.[index];
+    if (!frame) return { drawn: false, w: 0, h: 0, frameIndex: index };
+    const asset = part.atlasFrames
+      ? frame.asset || part.derived?.assets?.[frame.assetIndex]
+      : part.source;
+    const drawn = drawFrame2D(ctx, host, asset, frame, cx, cy, residual, zoom, alpha);
+    return { drawn, w: frame.w || 0, h: frame.h || 0, frameIndex: index, ox: frame.offsetX || 0, oy: frame.offsetY || 0 };
+  }
+
+  const derived = part.derived;
+  if (!derived) return { drawn: false, w: 0, h: 0, frameIndex: 0 };
+
+  if (derived.mode === 'm81335-cannon-clips') {
+    const tickMs = (derived.timing?.nominalTickMs || NORMAL_TICK_MS) * (derived.animation?.ticksPerFrame || 1);
+    const fIdx = fireAgeMs == null ? -1 : Math.floor(fireAgeMs / tickMs);
+    const firing = fIdx >= 0 && fIdx < (derived.clips?.fire?.frames?.length || 0);
+    const clip = firing ? derived.clips.fire : derived.clips.idle;
+    const phase = firing ? fIdx : Math.floor(nowMs / tickMs) % Math.max(1, clip.frames.length);
+    const idx = clip.frames[phase];
+    const frame = derived.frames?.[idx];
+    const asset = frame?.asset || derived.assets?.[frame?.assetIndex] || derived.asset;
+    const drawn = drawFrame2D(ctx, host, asset, frame, cx, cy, rotRad, zoom, alpha, clip.placement);
+    return { drawn, w: frame?.w || 0, h: frame?.h || 0, frameIndex: idx };
+  }
+
+  const layers = derived.layers?.length ? derived.layers : [{ ...derived, name: part.kind }];
+  let maxW = 0;
+  let maxH = 0;
+  let anyDrawn = false;
+  let chosenIdx = 0;
+  for (const layer of layers) {
+    const anim = layer.animation || derived.animation || part.animation || {};
+    const frameMs = (derived.timing?.nominalTickMs || NORMAL_TICK_MS) * (anim.ticksPerFrame || 1);
+    const frames = layer.frames || derived.frames || [];
+    if (!frames.length) continue;
+    let index = 0;
+    if (part.kind === 'cannon' && anim.idleFrames?.length) {
+      index = nativeCannonFrame(anim, nowMs, fireAgeMs, frameMs);
+    } else if (anim.idleAnimated !== false || moving || part.kind === 'cannon') {
+      index = Math.floor(nowMs / frameMs) % frames.length;
+    }
+    const frame = frames[index];
+    const asset = frame?.asset || (frame?.assetIndex != null ? layer.assets?.[frame.assetIndex] || derived.assets?.[frame.assetIndex] : null) || layer.asset || derived.asset;
+    const drawn = drawFrame2D(ctx, host, asset, frame, cx, cy, rotRad, zoom, alpha, layer.placement);
+    if (drawn) anyDrawn = true;
+    maxW = Math.max(maxW, frame?.w || 0);
+    maxH = Math.max(maxH, frame?.h || 0);
+    chosenIdx = index;
+  }
+  return { drawn: anyDrawn, w: maxW, h: maxH, frameIndex: chosenIdx };
+}
+
+/** Resolve appearance part descriptors from catalog or fallback custom/organized assets. */
+export function resolveAppearanceParts(catalog, detail, externalId) {
+  const extKey = String(externalId || detail?.appearances?.default || '');
+  const catApp = catalog?.appearances?.[extKey];
+  if (catApp?.body || catApp?.cannon) {
+    return { body: catApp.body || null, cannon: catApp.cannon || null, source: 'catalog' };
+  }
+  const assets = detail?.assets || [];
+  let bodyAsset = null;
+  let cannonAsset = null;
+  for (const item of assets) {
+    if (item.mediaKind !== 'image') continue;
+    if (item.semanticKey === 'body.default' || item.semanticKey === 'body' || (item.associatedAppearance === extKey && item.semanticKey.endsWith('.body'))) {
+      bodyAsset = item;
+    }
+    if (item.semanticKey === 'body.cannon' || item.semanticKey === 'cannon' || (item.associatedAppearance === extKey && item.semanticKey.endsWith('.cannon'))) {
+      cannonAsset = item;
+    }
+  }
+  const makePart = (item, kind) => {
+    if (!item?.url || !item.width || !item.height) return null;
+    const url = resolveAssetUrl(item.url);
+    const meta = item.animationMeta || {};
+    const gridW = meta.grid?.width || 200;
+    const gridH = meta.grid?.height || 200;
+    const cols = Math.max(1, Math.floor(item.width / gridW));
+    const rows = kind === 'body' ? Math.max(1, Math.floor(item.height / gridH)) : 1;
+    const frames = [];
+    if (Array.isArray(meta.frames) && meta.frames.length) {
+      for (const f of meta.frames) frames.push({ ...f });
+    } else {
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          frames.push({
+            sx: c * gridW,
+            sy: r * gridH,
+            w: gridW,
+            h: gridH,
+            offsetX: -Math.trunc(gridW / 2),
+            offsetY: -Math.trunc(gridH / 2),
+          });
+        }
+      }
+    }
+    return {
+      kind,
+      format: 'png-sheet',
+      source: { url, sha256: item.sha256, bytes: item.bytes, width: item.width, height: item.height, logical: item.logical, exists: true },
+      directionLayout: meta.directionLayout || (kind === 'body' ? { mode: 'eight-groups', groups: 8, framesPerDirection: cols } : { mode: 'rotate', framesPerDirection: cols }),
+      animation: meta.animation || { ticksPerFrame: 2, nominalTickMs: NORMAL_TICK_MS },
+      frames,
+    };
+  };
+  return {
+    body: makePart(bodyAsset, 'body'),
+    cannon: makePart(cannonAsset, 'cannon'),
+    source: 'manifest',
+  };
+}
+
+/** Build inspectable Animation & Effect entries automatically for any selected tank. */
+export function buildTankEffectItems(detail, catalog, externalId) {
+  const items = [];
+  const seenKeys = new Set();
+  const pushItem = (entry) => {
+    if (!entry?.id || seenKeys.has(entry.id)) return;
+    seenKeys.add(entry.id);
+    items.push(entry);
+  };
+
+  const parts = resolveAppearanceParts(catalog, detail, externalId);
+  if (parts.body) {
+    pushItem({
+      id: `part:body:${externalId}`,
+      label: `[Body] Tank Movement & Idle (${externalId})`,
+      category: 'body',
+      kind: 'part',
+      part: parts.body,
+      supported: true,
+      note: `Format: ${parts.body.format} · Layout: ${parts.body.directionLayout?.mode || 'derived'}`,
+    });
+  }
+  if (parts.cannon) {
+    pushItem({
+      id: `part:cannon:${externalId}`,
+      label: `[Cannon] Fire & Idle Strip (${externalId})`,
+      category: 'cannon',
+      kind: 'part',
+      part: parts.cannon,
+      supported: true,
+      note: `Format: ${parts.cannon.format} · Layout: ${parts.cannon.directionLayout?.mode || 'rotate'}`,
+    });
+  }
+
+  for (const item of detail?.assets || []) {
+    if (item.mediaKind === 'audio') {
+      pushItem({
+        id: `audio:${item.semanticKey}`,
+        label: `[Audio] ${item.filename} (${item.semanticKey})`,
+        category: 'audio',
+        kind: 'audio',
+        url: resolveAssetUrl(item.url),
+        asset: item,
+        supported: Boolean(item.url),
+        note: `Relative: ${item.relativePath}`,
+      });
+      continue;
+    }
+    if (item.mediaKind !== 'image') continue;
+    if (['body_cannon', 'portraits'].includes(item.group) && !item.semanticKey.includes('effect')) continue;
+
+    // Try catalog resourceSequence first for rich multi-frame / derived timeline fidelity.
+    let seq = null;
+    const catRes = item.logical && catalog?.assets?.[item.logical] ? catalog.assets[item.logical] : null;
+    if (catRes) {
+      const targetParts = String(item.runtimeTarget || '').split(':');
+      const exId = targetParts[0] === 'exhibit' ? targetParts[1] : null;
+      const exRow = exId ? catalog?.exhibits?.[exId] : null;
+      const seqKind = item.category === 'projectiles' || item.filename.includes('bullet')
+        ? 'bullet'
+        : item.filename.includes('explode') || item.filename.includes('impact')
+          ? 'explode'
+          : 'movie';
+      seq = resourceSequence(
+        { source: () => catRes, derived: () => catRes.derived, recordMissing: () => {} },
+        catRes,
+        { kind: seqKind, exhibit: exRow },
+      );
+    }
+
+    if (!seq) {
+      seq = buildPngSheetFromMeta(item);
+    }
+    if (!seq && item.url && item.width && item.height) {
+      const cols = item.semanticKey === 'explode' ? 2 : 1;
+      const fw = Math.max(1, Math.floor(item.width / cols));
+      seq = {
+        asset: { url: resolveAssetUrl(item.url), sha256: item.sha256, bytes: item.bytes, width: item.width, height: item.height, logical: item.logical, exists: true },
+        source: { url: resolveAssetUrl(item.url), sha256: item.sha256, bytes: item.bytes, width: item.width, height: item.height, logical: item.logical, exists: true },
+        frames: Array.from({ length: cols }, (_, idx) => ({
+          sx: idx * fw,
+          sy: 0,
+          w: fw,
+          h: item.height,
+          offsetX: -Math.trunc(fw / 2),
+          offsetY: -Math.trunc(item.height / 2),
+        })),
+        frameMs: NORMAL_TICK_MS,
+      };
+    }
+
+    pushItem({
+      id: `asset:${item.semanticKey}`,
+      label: `[${item.group}] ${item.filename} (${item.semanticKey})`,
+      category: item.group,
+      kind: 'sequence',
+      sequence: seq,
+      asset: item,
+      supported: Boolean(seq && seq.frames?.length),
+      note: seq
+        ? `${seq.frames.length} frame(s) · ${Math.round(seq.frameMs || NORMAL_TICK_MS)} ms/frame · ${item.width || '?'}x${item.height || '?'}`
+        : `Unsupported / unconverted SWF or missing metadata (${item.logical || item.filename})`,
+    });
+  }
+
+  for (const unres of detail?.unresolved || []) {
+    pushItem({
+      id: `unresolved:${unres.semanticKey || unres.logical || items.length}`,
+      label: `[Missing] ${unres.semanticKey || unres.logical || 'Resource'}`,
+      category: 'missing',
+      kind: 'missing',
+      supported: false,
+      note: `Unresolved resource: ${unres.reason || 'missing upstream'}`,
+    });
+  }
+
+  return items;
+}
+
+export function effectTotalFrames(item) {
+  if (!item || !item.supported) return 0;
+  if (item.kind === 'sequence') return item.sequence?.frames?.length || 0;
+  if (item.kind === 'part') {
+    if (item.part.format === 'png-sheet') return item.part.frames?.length || 0;
+    const layers = item.part.derived?.layers?.length ? item.part.derived.layers : [item.part.derived];
+    return layers[0]?.frames?.length || 0;
+  }
+  return 0;
+}
+
+export function renderEffectStage(ctx, host, w, h, item, frameIndex, {
+  backdrop = 'grid',
+  zoom = 1.5,
+  showPivot = true,
+  showBbox = false,
+} = {}) {
+  drawBackdrop(ctx, w, h, backdrop);
+  const cx = w / 2;
+  const cy = h / 2;
+  let lastBox = null;
+
+  if (item?.supported && item.kind === 'sequence' && item.sequence?.frames?.length) {
+    const seq = item.sequence;
+    const idx = ((frameIndex % seq.frames.length) + seq.frames.length) % seq.frames.length;
+    const frame = seq.frames[idx];
+    const additive = nativeSequenceAdditive(seq);
+    if (frame?.nativeLayers) {
+      for (const layer of frame.nativeLayers) {
+        if (layer.empty || layer.nativeAlpha === 0) continue;
+        const asset = layer.asset || (layer.assetIndex != null ? seq.assets?.[layer.assetIndex] : null) || seq.asset;
+        drawFrame2D(ctx, host, asset, layer, cx, cy, 0, zoom, layer.nativeAlpha ?? 1, null, additive);
+      }
+      lastBox = { w: 120, h: 120, ox: -60, oy: -60 };
+    } else if (frame) {
+      const asset = frame.asset || (frame.assetIndex != null ? seq.assets?.[frame.assetIndex] : null) || seq.asset;
+      drawFrame2D(ctx, host, asset, frame, cx, cy, 0, zoom, 1, null, additive);
+      lastBox = { w: frame.w, h: frame.h, ox: frame.offsetX || 0, oy: frame.offsetY || 0 };
+    }
+  } else if (item?.supported && item.kind === 'part') {
+    const part = item.part;
+    if (part.format === 'png-sheet' && part.frames?.length) {
+      const idx = ((frameIndex % part.frames.length) + part.frames.length) % part.frames.length;
+      const frame = part.frames[idx];
+      const asset = part.atlasFrames ? frame?.asset || part.derived?.assets?.[frame?.assetIndex] : part.source;
+      drawFrame2D(ctx, host, asset, frame, cx, cy, 0, zoom, 1);
+      lastBox = { w: frame.w, h: frame.h, ox: frame.offsetX || 0, oy: frame.offsetY || 0 };
+    } else if (part.derived) {
+      const derived = part.derived;
+      const layers = derived.layers?.length ? derived.layers : [derived];
+      for (const layer of layers) {
+        const frames = layer.frames || [];
+        if (!frames.length) continue;
+        const idx = ((frameIndex % frames.length) + frames.length) % frames.length;
+        const frame = frames[idx];
+        const asset = frame?.asset || (frame?.assetIndex != null ? layer.assets?.[frame.assetIndex] || derived.assets?.[frame.assetIndex] : null) || layer.asset || derived.asset;
+        drawFrame2D(ctx, host, asset, frame, cx, cy, 0, zoom, 1, layer.placement);
+        lastBox = { w: frame?.w || 0, h: frame?.h || 0, ox: frame?.offsetX || 0, oy: frame?.offsetY || 0 };
+      }
+    }
+  }
+
+  if (showBbox && lastBox && lastBox.w > 0 && lastBox.h > 0) {
+    ctx.save();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(cx + lastBox.ox * zoom, cy + lastBox.oy * zoom, lastBox.w * zoom, lastBox.h * zoom);
+    ctx.restore();
+  }
+  if (showPivot) {
+    drawPivotCrosshair(ctx, cx, cy);
+  }
+}
+
+export function drawPivotCrosshair(ctx, cx, cy) {
+  ctx.save();
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(cx - 10, cy);
+  ctx.lineTo(cx + 10, cy);
+  ctx.moveTo(cx, cy - 10);
+  ctx.lineTo(cx, cy + 10);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawCollisionCircle(ctx, cx, cy, radius = 36, zoom = 1) {
+  ctx.save();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * zoom, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function resolveProjectileSequence(host, catalog, bulletTemplateId, casterExternalId) {
+  if (!catalog) return null;
+  const exhibit = bulletExhibit(catalog, { templateId: bulletTemplateId, casterExternalId });
+  if (exhibit?.bullet) {
+    return resourceSequence(host.assets, exhibit.bullet, { kind: 'bullet', exhibit });
+  }
+  const skill = catalog.skills?.[String(bulletTemplateId)];
+  const skillEx = skill?.iBulletEffectId ? catalog.exhibits?.[String(skill.iBulletEffectId)] : null;
+  if (skillEx?.bullet) {
+    return resourceSequence(host.assets, skillEx.bullet, { kind: 'bullet', exhibit: skillEx });
+  }
+  return null;
+}

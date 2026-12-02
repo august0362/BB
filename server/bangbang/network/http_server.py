@@ -45,6 +45,7 @@ if str(SERVER_DIR) not in sys.path:
 
 
 from bangbang.network import admin_routes as admin_buff
+from bangbang.network import tank_studio_routes
 from bangbang.services.auth_service import Store
 from bangbang.network.capi_routes import handle as capi_handle
 from bangbang.network.character_capi import HTTP_ROUTES as CHARACTER_ROUTES
@@ -142,6 +143,9 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith('/api/admin/'):
             return admin_buff.handle(self)
+        if tank_studio_routes.is_studio_path(path):
+            if tank_studio_routes.handle(self, head_only=True):
+                return
         if admin_buff.page_path(path):
             if not admin_buff.protect_page(self):
                 return
@@ -383,6 +387,9 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith('/api/admin/'):
             return admin_buff.handle(self)
+        if tank_studio_routes.is_studio_path(path):
+            if tank_studio_routes.handle(self):
+                return
         if admin_buff.page_path(path):
             if not admin_buff.protect_page(self):
                 return
@@ -443,6 +450,9 @@ class Handler(SimpleHTTPRequestHandler):
             path = urlparse(self.path).path
             if path.startswith('/api/admin/'):
                 return admin_buff.handle(self)
+            if tank_studio_routes.is_studio_path(path):
+                if tank_studio_routes.handle(self):
+                    return
             if path in ('/api/bots/get', '/api/bots/save'):
                 session = STORE.session_from_cookie(self._cookie())
                 if not session:
@@ -553,6 +563,8 @@ def main() -> None:
     parser.add_argument("--bind", default="0.0.0.0")
     parser.add_argument('--enable-admin-buff', action='store_true',
                         help='Explicitly enable loopback-only gift-mail admin; never grants on startup')
+    parser.add_argument('--enable-tank-studio', action='store_true',
+                        help='Explicitly enable loopback-only developer Tank Studio at /dev/tank-studio/')
     parser.add_argument('--admin-key-file', type=Path,
                         help='Private key file outside www; contents are never printed or logged')
     parser.add_argument("--auto-login-user", default="",
@@ -581,6 +593,10 @@ def main() -> None:
         key_path = admin_buff.enable(args.admin_key_file)
         print('[admin] Local gift-mail admin: http://127.0.0.1:' + str(args.port) + '/admin/buff/')
         print('[admin] Operator key file (open locally, never share): ' + str(key_path))
+    if args.enable_tank_studio:
+        from bangbang.services import tank_studio
+        tank_studio.set_cli_enabled(True)
+        print('[dev] Tank Studio enabled (loopback-only): http://127.0.0.1:' + str(args.port) + '/dev/tank-studio/')
     start_side_servers(args.html5_local, args.native_port)
     if not args.html5_local:
         start_https(args.bind, args.https_port)

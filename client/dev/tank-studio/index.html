@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Bang Bang · Tank Studio (Dev Only)</title>
+  <link rel="stylesheet" href="../../src/dev/tank_studio/tank_studio.css">
+</head>
+<body>
+  <div id="studio-app" class="studio-shell">
+    <header class="studio-header">
+      <div class="studio-title-wrap">
+        <span class="dev-pill">DEV ONLY</span>
+        <h1>Bang Bang Tank Studio</h1>
+        <span id="studio-summary" class="studio-summary">Loading roster…</span>
+      </div>
+      <div class="studio-header-actions">
+        <span id="studio-catalog-status" class="status-pill">Catalog: lazy</span>
+        <button id="btn-refresh-roster" type="button" class="btn-secondary">Reload Roster</button>
+      </div>
+    </header>
+
+    <main class="studio-grid">
+      <!-- Left Panel: Tank Browser -->
+      <aside class="panel panel-browser" aria-label="Tank Browser">
+        <div class="panel-header">
+          <h2>Tank Browser</h2>
+          <span id="browser-count" class="muted-count">0</span>
+        </div>
+        <div class="browser-filters">
+          <input id="tank-search" type="search" placeholder="Search name, slug, or ID…" autocomplete="off">
+          <div class="filter-row">
+            <select id="role-filter" aria-label="Filter by role">
+              <option value="all">All Roles</option>
+              <option value="fighter">Fighter</option>
+              <option value="frontline">Frontline</option>
+              <option value="skirmisher">Skirmisher</option>
+              <option value="artillery">Artillery</option>
+              <option value="support">Support</option>
+            </select>
+            <select id="status-filter" aria-label="Filter by status">
+              <option value="all">All Status</option>
+              <option value="active">Active (81)</option>
+              <option value="retired">Retired (10)</option>
+              <option value="custom">Custom M11</option>
+            </select>
+          </div>
+        </div>
+        <div id="tank-list" class="tank-list" role="listbox" aria-label="Tanks"></div>
+      </aside>
+
+      <!-- Center Panel: Interactive Preview -->
+      <section class="panel panel-center" aria-label="Interactive Preview">
+        <div class="center-topbar">
+          <div class="selected-banner">
+            <img id="selected-portrait" class="selected-portrait" alt="" src="">
+            <div>
+              <div class="selected-name-row">
+                <h2 id="selected-name">Select a tank</h2>
+                <span id="selected-badge" class="badge-chip"></span>
+              </div>
+              <div id="selected-meta" class="selected-meta">—</div>
+            </div>
+          </div>
+          <div class="mode-tabs" role="tablist" aria-label="Preview Modes">
+            <button type="button" class="mode-tab active" data-mode="sprite" role="tab" aria-selected="true">Sprite &amp; Rotation</button>
+            <button type="button" class="mode-tab" data-mode="effects" role="tab" aria-selected="false">Animation &amp; Effects</button>
+            <button type="button" class="mode-tab" data-mode="practice" role="tab" aria-selected="false">Live Practice Arena</button>
+          </div>
+        </div>
+
+        <!-- Mode: Sprite & Rotation Controls -->
+        <div id="controls-sprite" class="mode-controls">
+          <div class="ctrl-group">
+            <label>Appearance
+              <select id="appearance-select"></select>
+            </label>
+            <label>Layer
+              <select id="part-filter">
+                <option value="combined">Combined</option>
+                <option value="body">Body Only</option>
+                <option value="cannon">Cannon Only</option>
+              </select>
+            </label>
+            <label>State
+              <select id="motion-state">
+                <option value="idle">Idle</option>
+                <option value="move">Move</option>
+                <option value="fire">Cannon Fire</option>
+              </select>
+            </label>
+            <label>Backdrop
+              <select id="backdrop-select">
+                <option value="grid">Tech Grid</option>
+                <option value="neutral">Neutral Dark</option>
+                <option value="transparent">Transparent Checker</option>
+              </select>
+            </label>
+          </div>
+          <div class="ctrl-group ctrl-sliders">
+            <label>Body <span id="body-angle-val">0°</span>
+              <input id="body-angle" type="range" min="0" max="359" value="0">
+            </label>
+            <label>Cannon <span id="cannon-angle-val">0°</span>
+              <input id="cannon-angle" type="range" min="0" max="359" value="0">
+            </label>
+            <label>Zoom <span id="zoom-val">1.25x</span>
+              <input id="zoom-slider" type="range" min="50" max="400" step="5" value="125">
+            </label>
+            <div class="check-row">
+              <label class="chk"><input id="chk-auto-rotate" type="checkbox"> Auto-Rotate</label>
+              <label class="chk"><input id="chk-mouse-aim" type="checkbox" checked> Mouse Aim</label>
+              <label class="chk"><input id="chk-pivot" type="checkbox" checked> Pivot</label>
+              <label class="chk"><input id="chk-collision" type="checkbox" checked> Collision (36px)</label>
+              <label class="chk"><input id="chk-bbox" type="checkbox"> BBox</label>
+              <button id="btn-reset-view" type="button" class="btn-mini">Reset</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode: Animation & Effect Viewer Controls -->
+        <div id="controls-effects" class="mode-controls hidden">
+          <div class="ctrl-group">
+            <label class="grow-label">Animation / Effect
+              <select id="effect-select"></select>
+            </label>
+            <label>Speed
+              <select id="effect-speed">
+                <option value="0.25">0.25x</option>
+                <option value="0.5">0.5x</option>
+                <option value="1" selected>1x</option>
+                <option value="2">2x</option>
+              </select>
+            </label>
+          </div>
+          <div class="ctrl-group effect-transport">
+            <button id="btn-fx-play" type="button" class="btn-mini">Pause</button>
+            <button id="btn-fx-restart" type="button" class="btn-mini">Restart</button>
+            <button id="btn-fx-prev" type="button" class="btn-mini">Prev Frame</button>
+            <button id="btn-fx-next" type="button" class="btn-mini">Next Frame</button>
+            <label class="chk"><input id="chk-fx-loop" type="checkbox" checked> Loop</label>
+            <span id="fx-frame-readout" class="frame-readout">Frame 0 / 0</span>
+            <audio id="fx-audio-player" controls class="hidden"></audio>
+          </div>
+          <div id="fx-status-note" class="fx-note"></div>
+        </div>
+
+        <!-- Mode: Live Practice Arena Controls -->
+        <div id="controls-practice" class="mode-controls hidden">
+          <div class="ctrl-group">
+            <button id="btn-practice-start" type="button" class="btn-primary-mini">Start / Restart Session</button>
+            <button id="btn-spawn-enemy" type="button" class="btn-mini">+ Enemy Dummy</button>
+            <button id="btn-spawn-ally" type="button" class="btn-mini">+ Ally Dummy</button>
+            <button id="btn-clear-dummies" type="button" class="btn-mini">Clear Extras</button>
+            <button id="btn-practice-pause" type="button" class="btn-mini">Pause</button>
+          </div>
+          <div class="ctrl-group check-row">
+            <label class="chk"><input id="chk-ov-range" type="checkbox" checked> Skill Range</label>
+            <label class="chk"><input id="chk-ov-aoe" type="checkbox" checked> AoE Preview</label>
+            <label class="chk"><input id="chk-ov-proj" type="checkbox" checked> Projectile Paths</label>
+            <label class="chk"><input id="chk-ov-hitbox" type="checkbox" checked> Hitboxes (36px)</label>
+            <span class="hint-inline">WASD Move · Click Shoot · E / Space / R Cast</span>
+          </div>
+        </div>
+
+        <!-- Shared Canvas Stage -->
+        <div class="stage-wrap">
+          <canvas id="studio-canvas" width="900" height="560"></canvas>
+          <div id="practice-hud" class="practice-hud hidden">
+            <div class="hud-bars">
+              <div id="practice-vitals" class="practice-vitals"></div>
+              <div id="practice-buffs" class="practice-buffs"></div>
+            </div>
+            <div id="practice-hotbar" class="practice-hotbar"></div>
+            <div id="practice-events" class="practice-events"></div>
+          </div>
+          <div id="stage-overlay-msg" class="stage-overlay-msg hidden"></div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Inspector -->
+      <aside class="panel panel-inspector" aria-label="Inspector">
+        <div class="inspector-tabs" role="tablist">
+          <button type="button" class="insp-tab active" data-tab="overview">Overview &amp; Skills</button>
+          <button type="button" class="insp-tab" data-tab="assets">Assets</button>
+          <button type="button" class="insp-tab" data-tab="diagnostics">Diagnostics</button>
+        </div>
+        <div id="inspector-body" class="inspector-body">
+          <p class="empty-hint">Select a tank from the left panel to inspect metadata, skills, assets, and practice abilities.</p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="../../src/dev/tank_studio/main.js"></script>
+</body>
+</html>
