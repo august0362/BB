@@ -138,19 +138,41 @@ def dump_arena(arena, now=None):
         defaults = getattr(actor,'_checkpoint_defaults',{})
         actors[ident] = {k:v for k,v in vars(actor).items() if k not in STATIC
                         and (k=='info' or k not in defaults or v!=defaults[k])}
-    return encode(dict(version=VERSION,at=arena.clock() if now is None else now,
-                       serial=arena.serial,event_serial=arena.event_serial,
-                       actors=actors,
-                       buffs=arena.active_buffs,objects=arena.objects,events=events,
-                       pk=arena.pk,bot_brains=arena.bot_brains,bot_attacks=arena.bot_attacks,rng=arena.rng.getstate()))
+    payload = dict(version=VERSION,at=arena.clock() if now is None else now,
+                   serial=arena.serial,event_serial=arena.event_serial,
+                   actors=actors,
+                   buffs=arena.active_buffs,objects=arena.objects,events=events,
+                   pk=arena.pk,bot_brains=arena.bot_brains,bot_attacks=arena.bot_attacks,rng=arena.rng.getstate())
+    ruleset = getattr(arena, 'ruleset', None)
+    if ruleset is not None:
+        payload['ruleset'] = ruleset.to_dict()
+    ablations = getattr(arena, 'ablations', None)
+    if ablations:
+        payload['ablations'] = ablations
+    return encode(payload)
 
 
 def restore_arena(state, text, clock=None):
     from bangbang.engine.battle_runtime import BattleArena
+    from bangbang.engine.ruleset import CombatRuleset
     data = decode(text)
     if data['version']!=VERSION:
         raise ValueError('Unsupported battle checkpoint version; checkpoint kept unchanged')
     arena = BattleArena(state,clock=clock)
+    saved_ruleset = data.get('ruleset') or (data.get('pk') or {}).get('ruleset')
+    if saved_ruleset is not None:
+        arena.ruleset = CombatRuleset.from_dict(saved_ruleset)
+    saved_ablations = data.get('ablations') or (data.get('pk') or {}).get('ablations')
+    if saved_ablations:
+        arena.ablations = dict(saved_ablations)
+        arena.disable_skills = bool(arena.ablations.get('disable_skills', False))
+        disabled_slots = arena.ablations.get('disabled_slots') or ()
+        arena.disabled_slots = frozenset(int(s) for s in disabled_slots) | (
+            frozenset((1, 2, 10, 4)) if arena.disable_skills else frozenset()
+        )
+        arena.disable_passives = bool(arena.ablations.get('disable_passives', False))
+        arena.disable_map_buffs = bool(arena.ablations.get('disable_map_buffs', False))
+        arena.custom_base_stats = arena.ablations.get('custom_base_stats') or None
     now = arena.clock()
     delta = now-data['at']
     def shift(value):
@@ -168,6 +190,8 @@ def restore_arena(state, text, clock=None):
                     obj[key] = shift(value)
                 elif key in ('cooldowns','buff_started'):
                     obj[key] = {k:shift(v) for k,v in value.items()}
+                elif key=='heal_window' and isinstance(value,list):
+                    obj[key] = [(shift(ts), rebase(amt)) for ts, amt in value]
                 elif key=='motion' and value:
                     obj[key] = (*value[:2],shift(value[2]),shift(value[3]))
                 else:
@@ -179,6 +203,8 @@ def restore_arena(state, text, clock=None):
         return obj
     rebase(data['actors'])
     arena.pk=rebase(data.get('pk'))
+    if arena.pk is not None and getattr(arena, 'ruleset', None) is not None:
+        arena.pk['ruleset'] = arena.ruleset.to_dict()
     arena.bot_brains=rebase(data.get('bot_brains',{}))
     arena.bot_attacks=data.get('bot_attacks',bool(arena.bot_brains))
     for ident,fields in data['actors'].items():

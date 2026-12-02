@@ -95,19 +95,36 @@ def catalog():
     return _catalog(str(storage.database_path()))
 
 
-def apply(bot, setup):
+def apply(bot, setup, *, ruleset=None):
     """Freeze optional gear; a ranked bot's own Gold+ rating enables all three.
 
     Rank is authoritative at selection / new battle entry. No combat tick,
     respawn or checkpoint restore calls this function to re-evaluate gear.
+    Enforces the active CombatRuleset (e.g., standard tank level, strength=0,
+    no military rank, no guild passives while retaining supplementary slot '1').
     """
     for key in BUILD_KEYS:
         bot.pop(key, None)
+    from bangbang.engine.ruleset import CombatRuleset, resolve_ruleset
+    if ruleset is not None:
+        rs = CombatRuleset.from_dict(ruleset)
+    elif setup.get('ruleset') is not None:
+        rs = CombatRuleset.from_dict(setup['ruleset'])
+    else:
+        rs = resolve_ruleset(
+            setup.get('map_id'),
+            room_type=setup.get('room_type'),
+            mode=setup.get('mode'),
+        )
+    if rs.standard_tank_level is not None:
+        bot['tank_level'] = int(rs.standard_tank_level)
+    if not rs.allow_tank_strength:
+        bot['tank_strength'] = 0
     from bangbang.services.ranked_service import section
     ranked_full = bool(setup.get('ranked') and section(bot.get('elo', 1000))['type'] >= 3)
     guild_on = ranked_full or setup.get('bot_guild', False)
     crystals_on = ranked_full or setup.get('bot_crystals', False)
-    military_on = ranked_full or setup.get('bot_military', False)
+    military_on = (ranked_full or setup.get('bot_military', False)) and rs.allow_military_rank
     if not (guild_on or crystals_on or military_on):
         return
     builds, owned = catalog()
@@ -120,7 +137,20 @@ def apply(bot, setup):
         military = maximum_build()
         bot.update(military=military, military_star=military['stars'])
     if guild_on:
-        bot.update(guild=deepcopy(build['guild']), guild_owned=dict(owned))
+        if rs.allow_guild_passives:
+            bot.update(guild=deepcopy(build['guild']), guild_owned=dict(owned))
+        elif '1' in build['guild']:
+            # Competitive mode keeps supplementary active slot '1' (wire slot 4)
+            # and disables all guild passive stat buffs.
+            bot.update(guild={'1': deepcopy(build['guild']['1'])})
     if crystals_on:
-        bot.update(crystal_board=list(build['board']), crystals=deepcopy(build['crystals']),
+        board = list(build['board'])
+        crystal_attrs = deepcopy(build['crystals'])
+        if rs.competitive_crystals:
+            from bangbang.services import crystal_service
+            converter = getattr(crystal_service, 'competitive_build_from_legacy_board', None)
+            if callable(converter):
+                crystal_attrs = converter(board)
+                bot['competitive_crystals'] = deepcopy(crystal_attrs)
+        bot.update(crystal_board=board, crystals=crystal_attrs,
                    crystal_recommendation=deepcopy(build['recommendation']))

@@ -4,7 +4,7 @@ import {gameSettingsStore, resolveEffectiveGraphicsRuntime, isBattleAudioWanted}
 import {createBattleGeometry} from '../gameplay/battle_geometry.js';
 import {BattleInput} from '../gameplay/battle_input.js';
 import {visualPosition, visualProjectilePosition, projectileDestination,
-  takeCombatEffects, nativeControlFlags, cooldownView, serverTimeAt} from '../gameplay/combat_state.js';
+  takeCombatEffects, nativeControlFlags, cooldownView, serverTimeAt, activeSupplyDropWarning} from '../gameplay/combat_state.js';
 import {BattleEffects, bulletExhibit, resourceSequence, timelineSample, angle,
   NORMAL_TICK_MS, exhibitLifecycle} from './battle_effects.js';
 import {NativeBodyTimeline, nativeCannonFrame} from './battle_timeline.js';
@@ -38,6 +38,7 @@ import {isPveMap} from '../network/codecs/pve_companion_protocol.js';
 import {isWorldBossScene,WORLD_BOSS_MAP} from '../network/codecs/world_boss_protocol.js';
 import {drawWorldBossHud} from './worldboss_hud.js';
 import {nativeSequenceAdditive} from './visual_fixes.js';
+import {actorHasIndomitable, INDOMITABLE_RADIUS_UNITS} from '../resources/loaders/m10a_combat_overlay.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -119,7 +120,9 @@ export class BattleView {
         }
         this.shake.trigger(type, owner, this.client.combat?.selfObjectId, now);
       });
-    this.sceneItems = new SceneItemRenderer(store, resource => resourceSequence(store, resource));
+    this.sceneItems = new SceneItemRenderer(store, resource => resourceSequence(store, resource),
+      image => this.surface.releaseTexture(image));
+    this.indomitableSources = new Map(); this.indomitableDiagnostics = [];
     this.frameTimes = []; this.drawTimes = []; this.frames = 0; this.lastFrameAt = null;
     this.lastHudAt = 0; this.resultSeen = null; this.error = null; this.animationStart = 0;
     this.positions = new Map(); this.buffFirstSeen = new Map(); this.bodyTimelines = new Map(); this.metrics = {};
@@ -511,6 +514,7 @@ export class BattleView {
       });
       const actors = battleActorEntities(this.prepared.catalog, state)
         .filter(actor => this.geometry.visibleToSelf(actor, state, now));
+      this.drawIndomitableAuras(actors, state, now);
       const npcs = Object.values(state.objects).filter(object => (object.objectId >>> 26) === 3
         && !object.removed && !object.dead
         && !(object.maxHp > 0 && object.hp <= 0)
@@ -1005,6 +1009,7 @@ export class BattleView {
         this.positions.get(actor.objectId).components = {body: bodyDraw, engine: engineDraw, cannon: cannonDraw};
       });
       if(ctank&&!shadow)this.positions.get(actor.objectId).companion=drawCompanion(this,actor,position,now,alpha);
+      this.drawIndomitableCasterGlow(actor, position, state, now, alpha);
       this.drawBuffs(actor, position, facing, cannon, now, false, alpha);
       if (this.roboActive) this.roboWorld.drawActor(actor, state, now);
     });
@@ -1055,6 +1060,153 @@ export class BattleView {
         nativeLayer: Number(row.iBuffLayer), presentationSource: buff.presentationSource || 'native-buff',
       });
     }
+  }
+
+  indomitableCanvas(kind, ally) {
+    const key = `${kind}:${ally ? 'ally' : 'enemy'}`;
+    if (this.indomitableSources.has(key)) return this.indomitableSources.get(key);
+    const radius = kind === 'aura' ? INDOMITABLE_RADIUS_UNITS : 58;
+    const size = kind === 'aura' ? radius * 2 + 16 : 136;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      const stub = {width: size, height: size};
+      this.indomitableSources.set(key, stub);
+      return stub;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const c = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!c) {
+      this.indomitableSources.set(key, canvas);
+      return canvas;
+    }
+    const center = size / 2;
+    if (kind === 'aura') {
+      // 240-unit radius aura zone: clear boundary for both teams (-20% enemy outgoing dmg inside).
+      const fill = c.createRadialGradient(center, center, radius * 0.25, center, center, radius + 3);
+      if (ally) {
+        fill.addColorStop(0, 'rgba(255, 213, 79, 0.03)');
+        fill.addColorStop(0.82, 'rgba(255, 193, 7, 0.11)');
+        fill.addColorStop(0.97, 'rgba(79, 195, 247, 0.28)');
+        fill.addColorStop(1, 'rgba(79, 195, 247, 0)');
+      } else {
+        fill.addColorStop(0, 'rgba(255, 87, 34, 0.04)');
+        fill.addColorStop(0.82, 'rgba(255, 82, 82, 0.13)');
+        fill.addColorStop(0.97, 'rgba(255, 152, 0, 0.30)');
+        fill.addColorStop(1, 'rgba(255, 82, 82, 0)');
+      }
+      c.fillStyle = fill;
+      c.beginPath();
+      c.arc(center, center, radius + 3, 0, Math.PI * 2);
+      c.fill();
+
+      c.save();
+      c.strokeStyle = ally ? '#ffd54f' : '#ff6e40';
+      c.lineWidth = 2.6;
+      c.setLineDash([14, 8]);
+      c.beginPath();
+      c.arc(center, center, radius, 0, Math.PI * 2);
+      c.stroke();
+      c.setLineDash([]);
+
+      c.strokeStyle = ally ? 'rgba(129, 212, 250, 0.65)' : 'rgba(255, 204, 128, 0.65)';
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.arc(center, center, radius - 5, 0, Math.PI * 2);
+      c.stroke();
+
+      // 8 tactical perimeter ticks at exact 240u boundary
+      c.strokeStyle = ally ? '#fff3c4' : '#ffcc80';
+      c.lineWidth = 2.2;
+      for (let i = 0; i < 8; i += 1) {
+        const a = (i * Math.PI) / 4;
+        c.beginPath();
+        c.moveTo(center + Math.cos(a) * (radius - 9), center + Math.sin(a) * (radius - 9));
+        c.lineTo(center + Math.cos(a) * (radius + 3), center + Math.sin(a) * (radius + 3));
+        c.stroke();
+      }
+      c.restore();
+    } else {
+      // Active defensive glow & bastion arcs directly on the Indomitable caster (-40% universal DR).
+      const glow = c.createRadialGradient(center, center, 16, center, center, radius);
+      glow.addColorStop(0, 'rgba(255, 224, 130, 0.05)');
+      glow.addColorStop(0.68, ally ? 'rgba(255, 193, 7, 0.26)' : 'rgba(255, 112, 67, 0.28)');
+      glow.addColorStop(1, 'rgba(255, 193, 7, 0)');
+      c.fillStyle = glow;
+      c.beginPath();
+      c.arc(center, center, radius, 0, Math.PI * 2);
+      c.fill();
+
+      c.strokeStyle = ally ? '#ffe082' : '#ffab40';
+      c.lineWidth = 2.8;
+      for (let i = 0; i < 4; i += 1) {
+        const start = i * (Math.PI / 2) + 0.22;
+        const end = (i + 1) * (Math.PI / 2) - 0.22;
+        c.beginPath();
+        c.arc(center, center, 44, start, end);
+        c.stroke();
+      }
+      c.strokeStyle = '#fff8e1';
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.arc(center, center, 38, 0, Math.PI * 2);
+      c.stroke();
+    }
+    this.indomitableSources.set(key, canvas);
+    return canvas;
+  }
+
+  drawIndomitableAuras(actors, state, now) {
+    this.indomitableDiagnostics = [];
+    const selfCamp = state.actors[String(state.selfObjectId)]?.camp;
+    const zoom = this.camera.zoom;
+    const pulse = 0.80 + 0.16 * Math.sin(now / 170);
+    for (const actor of actors) {
+      if (!actorHasIndomitable(actor)) continue;
+      const pos = visualPosition(actor, now);
+      const screen = this.screenPoint(pos.x, pos.y);
+      const bound = (INDOMITABLE_RADIUS_UNITS + 16) * zoom;
+      if (screen.x < -bound || screen.y < -bound || screen.x > this.width + bound || screen.y > this.height + bound) {
+        continue;
+      }
+      const ally = actor.camp === selfCamp;
+      const ring = this.indomitableCanvas('aura', ally);
+      this.surface.draw(ring, {
+        sw: ring.width,
+        sh: ring.height,
+        x: screen.x,
+        y: screen.y,
+        width: ring.width * zoom,
+        height: ring.height * zoom,
+        alpha: pulse,
+      });
+      this.indomitableDiagnostics.push({
+        objectId: actor.objectId,
+        camp: actor.camp,
+        ally,
+        radius: INDOMITABLE_RADIUS_UNITS,
+        x: pos.x,
+        y: pos.y,
+      });
+    }
+  }
+
+  drawIndomitableCasterGlow(actor, position, state, now, alpha) {
+    if (!actorHasIndomitable(actor)) return;
+    const selfCamp = state.actors[String(state.selfObjectId)]?.camp;
+    const glow = this.indomitableCanvas('caster', actor.camp === selfCamp);
+    const screen = this.screenPoint(position.x, position.y);
+    const zoom = this.camera.zoom;
+    const pulse = (0.82 + 0.18 * Math.cos(now / 140)) * alpha;
+    this.surface.draw(glow, {
+      sw: glow.width,
+      sh: glow.height,
+      x: screen.x,
+      y: screen.y,
+      width: glow.width * zoom,
+      height: glow.height * zoom,
+      alpha: pulse,
+      additive: true,
+    });
   }
 
   sortWeight(object) {
@@ -1270,6 +1422,15 @@ export class BattleView {
       const pos = visualPosition(actor, now); c.fillStyle = actor.objectId === self.objectId ? '#80ffb7'
         : actor.camp === self.camp ? '#89caff' : '#ff9386';
       c.beginPath(); c.arc(left + pos.x * scale, top + pos.y * scale, 2.3, 0, Math.PI * 2); c.fill();
+    }
+    const warning = activeSupplyDropWarning(this.client.combat, now);
+    if (warning && Number.isFinite(warning.x) && Number.isFinite(warning.y)) {
+      c.strokeStyle = '#ffd54f'; c.lineWidth = 1.8;
+      c.beginPath(); c.arc(left + warning.x * scale, top + warning.y * scale, 4.2, 0, Math.PI * 2); c.stroke();
+      c.textAlign = 'center'; c.font = '700 13px system-ui';
+      c.fillStyle = '#fff3c4'; c.strokeStyle = '#1b0d00'; c.lineWidth = 3;
+      const banner = `⚠ Tiếp tế rơi sau ${warning.remainingSeconds.toFixed(1)}s`;
+      c.strokeText(banner, this.width / 2, 54); c.fillText(banner, this.width / 2, 54);
     }
   }
 

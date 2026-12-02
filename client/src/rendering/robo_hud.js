@@ -1,11 +1,18 @@
 import {NATIVE_KEYCAPS} from './keycaps_art.js';
-import {cooldownView} from '../gameplay/combat_state.js';
+import {cooldownView, activeSupplyDropWarning} from '../gameplay/combat_state.js';
 import {selfKdaView} from '../gameplay/team_hud_state.js';
 import {nativeHonorLayout, nativeHonorPhase, roboKillBannerPresentation} from './kill_banner.js';
 import {bindNativeSkillTooltip} from '../features/garage/tank_ui.js';
 import {modeScoreView} from './objectives.js';
 import {isDeathMap,deathBannerView} from './death.js';
 import {m81338VisualExternal} from '../resources/loaders/level_looks.js';
+import {
+  M10A_ICONS,
+  MAP_PICKUP_SPECS,
+  isIndomitableBuffId,
+  competitiveHudSkillOverride,
+  competitiveBuffTextOverride,
+} from '../resources/loaders/m10a_combat_overlay.js';
 
 // Layout and resource joins: evidence/hud_audit/hud_layout_contract.json.
 // This module only presents accepted native state. It has no network handle.
@@ -102,8 +109,36 @@ export function nativeBattleExitVisible(state) {
   return !!state?.isLook || !SURRENDER_ROOM_TYPES.has(Number(state?.roomType));
 }
 
+function fallbackHudBuffTemplate(templateId) {
+  const id = Number(templateId);
+  if (isIndomitableBuffId(id)) {
+    return {
+      nBuffId: id,
+      hudVisible: true,
+      hudHideExistTime: false,
+      hudStackCountVisible: false,
+      szBuffName: 'Bất Khuất',
+      szBuffDesc: 'Giảm 40% mọi sát thương nhận vào (kể cả sát thương chuẩn); hào quang 240u khiến địch xung quanh giảm 20% sát thương gây ra.',
+      resources: {szBuffIcon: M10A_ICONS.indomitableBuff},
+    };
+  }
+  const mapPickup = Object.values(MAP_PICKUP_SPECS).find(spec => spec.buffId === id);
+  if (mapPickup) {
+    return {
+      nBuffId: id,
+      hudVisible: true,
+      hudHideExistTime: false,
+      hudStackCountVisible: false,
+      szBuffName: mapPickup.name,
+      szBuffDesc: mapPickup.description,
+      resources: {szBuffIcon: mapPickup.buffIcon},
+    };
+  }
+  return null;
+}
+
 /** BuffProxy uses the received vector, then filters icons and takes eight cells. */
-export function roboHudBuffs(self, catalog, localizedText = {}) {
+export function roboHudBuffs(self, catalog, localizedText = {}, state = null) {
   const buffs = self?.buffs || {}, order = self?.buffPresentation?.nativeOrder;
   const ordered = Array.isArray(order) ? order.map(id => buffs[String(id)]).filter(Boolean)
     : Object.values(buffs); // Legacy presentation fixtures have no native vector.
@@ -111,9 +146,14 @@ export function roboHudBuffs(self, catalog, localizedText = {}) {
     const raw = typeof source === 'string' ? source : '';
     return raw && typeof localizedText[raw] === 'string' ? localizedText[raw] : raw;
   };
-  return ordered.map(buff => ({buff, template: catalog?.buffs?.[String(buff.templateId)]}))
+  return ordered.map(buff => ({
+      buff,
+      template: catalog?.buffs?.[String(buff.templateId)] || fallbackHudBuffTemplate(buff.templateId),
+    }))
     .filter(row => row.template?.hudVisible).slice(0, 8).map(row => {
-      const name = localize(row.template.szBuffName), description = localize(row.template.szBuffDesc);
+      const compText = competitiveBuffTextOverride(row.buff.templateId, state);
+      const name = compText?.name || localize(row.template.szBuffName);
+      const description = compText?.description || localize(row.template.szBuffDesc);
       const stackVisible = !!row.template.hudStackCountVisible;
       return {...row, name, description, title: [name, description].filter(Boolean).join('\n'),
         stackVisible, stackText: stackVisible && finite(row.buff.stackCount) ? String(row.buff.stackCount) : ''};
@@ -208,22 +248,31 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
   const q = entries[String(SLOT.Commander)] ? SLOT.Commander : SLOT.Q;
   return [first, ['E', SLOT.E], ['Space', SLOT.Space], ['Q', q]].map(([key, slot], index) => {
     const skill = cooldownView(state, self.objectId, slot, now);
-    const template = catalog?.skills?.[String(skill?.skillId)];
+    const compSkill = competitiveHudSkillOverride(skill?.skillId, state);
+    const rawTemplate = catalog?.skills?.[String(skill?.skillId)];
+    const template = compSkill
+      ? {...(rawTemplate || {}), nId: skill.skillId, szName: compSkill.name, szDesc: compSkill.description, iCoolTime: compSkill.cooldownMs}
+      : rawTemplate;
     const icon = hudCatalog?.skills?.[String(skill?.skillId)];
     const path = icon?.logical || (icon?.szIconPath1 || template?.szIconPath1
       ? `zh_CN/icon/skills/${icon?.szIconPath1 || template.szIconPath1}` : '');
+    const resolvedIcon = (path ? roboHudAsset(hudCatalog, path) : null)
+      || icon?.asset
+      || (isIndomitableBuffId(skill?.skillId) ? M10A_ICONS.indomitableSkill : null);
     const availability = key === 'P' ? {ready: false, reason: 'passive'}
       : castAvailability ? castAvailability(slot, now) : {ready: false, reason: 'unavailable'};
     const actionCode=({R:82,E:69,Space:32,Q:81})[key],bound=keyBindings?.[actionCode];
     const remapped=bound!=null&&bound!==actionCode;
     const keyLabel=!remapped?key:bound===1000?'Chuột trái':bound===1001?'Chuột phải':bound===32?'Space':bound>=96&&bound<=105?`Num ${bound-96}`:String.fromCharCode(bound);
+    const tooltip = compSkill
+      || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]
+      || (template ? {skillId: skill.skillId, name: template.szName, description: template.szDesc, cooldownMs: template.iCoolTime, mpCost: template.iMpCost} : null);
     return {key:keyLabel,passive:key==='P',remapped,keycap:remapped&&NATIVE_KEYCAPS[bound]?.pixelVerified?NATIVE_KEYCAPS[bound]:null, slot, x: [150, 211, 272, 333][index], skill, template,
-      icon: path ? roboHudAsset(hudCatalog, path) : null, availability,
+      icon: resolvedIcon, availability,
       locked: !skill && key !== 'P', cooldownText: availability.cooldownIgnored && availability.ready
         ? '' : nativeCooldownText(skill?.remainingMs),
-      tooltip:catalog?.modePresentation?.skillText?.[String(skill?.skillId)]||
-        (template?{skillId:skill.skillId,name:template.szName,description:template.szDesc,cooldownMs:template.iCoolTime,mpCost:template.iMpCost}:null),
-      name: catalog?.modePresentation?.skillText?.[String(skill?.skillId)]?.name||template?.szName || (key === 'P' ? 'Nội tại' : `${key}: chưa có kỹ năng`)};
+      tooltip,
+      name: compSkill?.name || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]?.name || template?.szName || (key === 'P' ? 'Nội tại' : `${key}: chưa có kỹ năng`)};
   });
 }
 
@@ -330,6 +379,28 @@ export class RoboHud {
     this.spectate = this.make('div', 'm7-spectate'); this.spectate.hidden = true;
     this.status = this.make('div', 'm7-hud-status'); this.status.hidden = true;
     this.status.setAttribute('role', 'status');
+    this.supplyWarning = this.make('div', 'm10a-supply-warning');
+    this.supplyWarning.hidden = true;
+    this.supplyWarning.setAttribute('role', 'status');
+    this.supplyWarning.setAttribute('aria-live', 'polite');
+    this.supplyWarning.dataset.testid = 'hud-supply-drop-warning';
+    Object.assign(this.supplyWarning.style, {
+      position: 'absolute',
+      top: '58px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      padding: '4px 14px',
+      borderRadius: '14px',
+      background: 'rgba(20, 12, 4, 0.88)',
+      border: '1.5px solid #ffb300',
+      boxShadow: '0 2px 10px rgba(0, 0, 0, 0.55)',
+      color: '#fff3c4',
+      font: 'bold 12px Tahoma, Arial, sans-serif',
+      letterSpacing: '0.2px',
+      whiteSpace: 'nowrap',
+      pointerEvents: 'none',
+      zIndex: '12',
+    });
     this.chatForm = this.make('form', 'm7-chat-input'); this.chatForm.hidden = true;
     this.chatChannel = this.make('span', 'm7-chat-channel', this.chatForm); text(this.chatChannel, 'Đội');
     this.chatInput = this.make('input', '', this.chatForm); this.chatInput.type = 'text';
@@ -517,11 +588,12 @@ export class RoboHud {
   animate(now) {
     if (this.root.hidden) return;
     this.animateAnnouncement(now);
+    if (this.last?.state) this.updateSupplyWarning(this.last.state, now);
     const self = this.last?.state?.actors?.[String(this.last.state.selfObjectId)];
     const version = self && `${self.objectId}:${self.lifeEpoch}:${self.buffPresentation?.sequence || 0}:${self.buffPresentation?.hudSequence || 0}`;
     // Native BuffProxy reacts to ADD/REMOVE/TIME immediately. Reconcile just
     // this small row on the next RAF instead of waiting for the 80ms full HUD.
-    if (self && version !== this.buffVersion) this.updateBuffs(self, this.last.catalog, now);
+    if (self && version !== this.buffVersion) this.updateBuffs(self, this.last.catalog, now, this.last.state);
     else this.animateBuffs(now);
     for (const target of this.animationTargets) {
       if (target.node.isConnected === false || !target.sequence) this.animationTargets.delete(target);
@@ -671,7 +743,8 @@ export class RoboHud {
     }
     this.updateVitals(self); this.skillRows = roboHudSkills(state, catalog, hudCatalog, now, this.castAvailability, this.last?.keyBindings);
     this.skillRows.forEach((row, index) => this.updateSkill(this.skills[index], row, connected && !self.dead && !state.result));
-    this.updateBuffs(self, catalog, now);
+    this.updateBuffs(self, catalog, now, state);
+    this.updateSupplyWarning(state, now);
     this.signals.forEach(({kind, button, image}) => {
       this.bindImage(image, `btn_signal_${kind}`); button.disabled = !this.onSignal || !connected;
       button.title = `${{atk: 'Tấn công', bak: 'Rút lui', mst: 'Tập hợp'}[kind]}${this.onSignal ? '' : ' — tín hiệu chưa được kết nối'}`;
@@ -741,12 +814,12 @@ export class RoboHud {
     this.setAnimation(node.selected, isSelected ? this.catalog.effects?.skill_selected : null, [0, -2], true);
     node.wasReady = ready; node.skillKey = skillKey;
   }
-  updateBuffs(self, catalog, now) {
+  updateBuffs(self, catalog, now, state = this.last?.state) {
     this.buffVersion = `${self.objectId}:${self.lifeEpoch}:${self.buffPresentation?.sequence || 0}:${self.buffPresentation?.hudSequence || 0}`;
     this.buffSource = {objectId: self.objectId, lifeEpoch: self.lifeEpoch,
       nativeOrder: [...(self.buffPresentation?.nativeOrder || Object.values(self.buffs || {}).map(buff => buff.instanceId))],
       buffs: Object.values(self.buffs || {}).map(({instanceId, templateId}) => ({instanceId, templateId})), updatedAt: now};
-    const rows = roboHudBuffs(self, catalog, this.catalog?.localizedText);
+    const rows = roboHudBuffs(self, catalog, this.catalog?.localizedText, state);
     const key = JSON.stringify(rows.map(({buff}) => [buff.instanceId, buff.templateId]));
     if (this.buffKey !== key) {
       this.buffKey = key; this.buffs.replaceChildren();
@@ -933,10 +1006,22 @@ export class RoboHud {
       text(row, typeof message === 'string' ? message : `${message.name ? `${message.name}: ` : ''}${message.text || ''}`);
     }
   }
+  updateSupplyWarning(state, now) {
+    const warning = activeSupplyDropWarning(state, now);
+    this.supplyWarningState = warning;
+    this.supplyWarning.hidden = !warning;
+    if (!warning) {
+      text(this.supplyWarning, '');
+      return;
+    }
+    const countdown = warning.remainingSeconds.toFixed(1);
+    text(this.supplyWarning, `⚠ TIẾP TẾ RƠI SAU ${countdown}s`);
+  }
   clear() {
     this.clearSkillHover();
     this.root.hidden = true; this.last = null; this.rows.forEach(row => this.releaseNode(row.button)); this.rows.clear();
     this.hideAnnouncement(); this.honorHistory = [];
+    this.supplyWarning.hidden = true; this.supplyWarningState = null; text(this.supplyWarning, '');
     this.roundBanner.hidden=true;this.roundBannerKey=null;this.roundBanner.getAnimations?.().forEach(a=>a.cancel());
     this.deathTrophies.flat().forEach(image=>{image.hidden=true;});
     this.rosterRows = []; this.skillRows = []; this.feed.replaceChildren(); this.feedRows.clear(); this.buffs.replaceChildren();
@@ -948,6 +1033,13 @@ export class RoboHud {
   }
   snapshot() {
     return {visible: !this.root.hidden, hudMode: this.hudMode, width: this.width, height: this.height,
+      supplyWarning: this.supplyWarningState ? {
+        visible: !this.supplyWarning.hidden,
+        x: this.supplyWarningState.x,
+        y: this.supplyWarningState.y,
+        remainingMs: this.supplyWarningState.remainingMs,
+        text: this.supplyWarning.textContent,
+      } : null,
       killBanner: {visible: !this.honor.hidden, active: this.honorCurrent ? {...this.honorCurrent} : null,
         history: this.honorHistory.map(row => ({...row}))},
       roster: (this.rosterRows || []).map(({portrait, space, ...row}) => ({...row,

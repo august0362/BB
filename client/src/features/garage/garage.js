@@ -619,8 +619,8 @@ export class M8Garage {
     const frame=tank.skinFrameType===2?'Khung Cam':tank.skinFrameType===1?'Khung Tím':'Chưa có khung';
     dialog.append(textBlock(`Sở hữu ${ownedQualities.size} cấp skin`,32,351,207,{fontSize:'14px',fontWeight:'700',color:'#ffa866'}),
       textBlock(frame,32,378,207,{fontSize:'14px',fontWeight:'700',color:'#ffa866'}),
-      textBlock('Skin thay đổi ngoại hình và hiệu ứng. Chỉ số chiến đấu giữ theo tank.',32,421,207,
-        {fontSize:'13px',fontWeight:'700',lineHeight:'22px',color:'#b5d5e7'}));
+      textBlock('PvP thi đấu: trang phục chỉ mang tính ngoại hình và hiệu ứng (không cộng chỉ số chiến đấu).',32,421,207,
+        {fontSize:'12px',fontWeight:'700',lineHeight:'19px',color:'#b5d5e7'}));
     const rows=all.filter(row=>!quality||row.quality===quality);
     const maximum=Math.max(0,rows.length-3);this.skinScroll=Math.max(0,Math.min(maximum,this.skinScroll||0));
     const list=positioned(element('div',null,'m85-skin-list'),260,115,690,380);

@@ -16,8 +16,51 @@ from bangbang.services.battle_entry import _tank_info, self_snapshot_packets
 from bangbang.engine.geometry import BattleMap
 from bangbang.persistence.template_repo import table_row, buff_row_ro, tank_stats, active_buff_effect_types
 from bangbang.engine.collision import actor_contact, circle_contact, point_at, rect_contact
-from bangbang.engine.combat_math import D, Shield, apply_damage, damage_amount, heal, quantize
+from bangbang.engine.combat_math import (
+    D,
+    Shield,
+    apply_damage,
+    cap_shield_amount,
+    clamp_cooldown_floor,
+    cooldown_ms,
+    damage_amount,
+    heal,
+    heal_window_remaining,
+    quantize,
+)
+from bangbang.engine.ruleset import (
+    CombatRuleset,
+    get_arena_ruleset,
+    normalize_actor_info,
+    resolve_ruleset,
+)
 _ZERO = D(0)
+INDOMITABLE_BUFFS = frozenset(range(511601, 511610))
+INDOMITABLE_UNIVERSAL_DR = D('0.40')
+INDOMITABLE_AURA_RADIUS = 240
+INDOMITABLE_AURA_PENALTY = D('0.20')
+MAP_BUFF_FURY = 30111
+MAP_BUFF_PROTECTION = 30112
+MAP_BUFF_HASTE = 30113
+_V1_FALLBACK_BUFFS = {
+    MAP_BUFF_FURY: {'nBuffId': '30111', 'nEffectType': '0', 'iPersistTime': '30000', 'iStackCount': '1', 'iAspect': '1'},
+    MAP_BUFF_PROTECTION: {'nBuffId': '30112', 'nEffectType': '0', 'iPersistTime': '30000', 'iStackCount': '1', 'iAspect': '1'},
+    MAP_BUFF_HASTE: {'nBuffId': '30113', 'nEffectType': '0', 'iPersistTime': '30000', 'iStackCount': '1', 'iAspect': '1'},
+    **{
+        b: {'nBuffId': str(b), 'nEffectType': '0', 'iPersistTime': '4000', 'iStackCount': '1', 'iAspect': '1'}
+        for b in range(511601, 511610)
+    },
+}
+
+
+def _buff_row(template):
+    try:
+        return buff_row_ro(template)
+    except ValueError:
+        fallback = _V1_FALLBACK_BUFFS.get(template)
+        if fallback is not None:
+            return fallback
+        raise
 from bangbang.network.combat_codecs import move_event, skill_event, scene, stop_move
 from bangbang.engine.viewers import human, private, other_viewers
 
@@ -176,6 +219,27 @@ class BattleArena:
         self.rng = rng or random.Random()
         self.scene_id = state['battle']['scene_id']
         self.geometry = BattleMap(state['room'].get('map_id', 101))
+        room_cfg = state.get('room') or {}
+        battle_cfg = state.get('battle') or {}
+        raw_ruleset = battle_cfg.get('ruleset') or room_cfg.get('ruleset')
+        if raw_ruleset is not None:
+            self.ruleset = CombatRuleset.from_dict(raw_ruleset)
+        else:
+            self.ruleset = resolve_ruleset(
+                self.geometry.id,
+                room_type=room_cfg.get('room_type'),
+                mode=room_cfg.get('mode'),
+            )
+        raw_ablations = battle_cfg.get('ablations') or room_cfg.get('ablations') or {}
+        self.ablations = dict(raw_ablations) if raw_ablations else {}
+        self.disable_skills = bool(self.ablations.get('disable_skills', False))
+        disabled_slots = self.ablations.get('disabled_slots') or ()
+        self.disabled_slots = frozenset(int(s) for s in disabled_slots) | (
+            frozenset((1, 2, 10, 4)) if self.disable_skills else frozenset()
+        )
+        self.disable_passives = bool(self.ablations.get('disable_passives', False))
+        self.disable_map_buffs = bool(self.ablations.get('disable_map_buffs', False))
+        self.custom_base_stats = self.ablations.get('custom_base_stats') or None
         self.tank_test = self.geometry.id==7 and state['room'].get('tank_test',False)
         self.bot_attacks = bot_attacks and not self.tank_test
         self.serial, self.event_serial = serial_start, 0
@@ -201,6 +265,9 @@ class BattleArena:
             info['guild'] = state['guild_build']
         if state.get('booster_build'):
             info['booster'] = state['booster_build']
+        info = normalize_actor_info(info, self.ruleset, copy=False)
+        if 4 in self.disabled_slots:
+            info.pop('guild', None)
         if self.geometry.id in (1,4,7,9,10,12,14,17,18,19,20,21,30,40,34,35,36,37,50,70,169,170):
             spawns={c:self.geometry.spawn(c) for c in (1,2)}
         if self.geometry.id in PVE_MAPS or self.geometry.id == 40002:
@@ -208,12 +275,17 @@ class BattleArena:
                 raise ValueError('Map PvE chỉ nhận phòng PvE đơn, phe 1.')
             spawns={1:self.geometry.spawn(1)}
         self.player = classes[info['tank_id']](self, 1, info, camp, spawns[camp])
+        self.apply_custom_base_stats(self.player)
         if self.geometry.id == 40002:
             from bangbang.gameplay.modes.world_boss.mode import install
             self.actors={1:self.player}
             self.bot=None
             self.bot_attacks=False
             install(self,self.clock())
+            if self.pk is not None:
+                self.pk['ruleset'] = self.ruleset.to_dict()
+                if self.ablations:
+                    self.pk['ablations'] = dict(self.ablations)
             return
         if self.geometry.id in PVE_MAPS:
             from bangbang.gameplay.modes.pve.pve_rules import install as install_pve
@@ -221,6 +293,10 @@ class BattleArena:
             self.bot=None
             self.bot_attacks=False  # NPC scripts use the map tick, never the PvP roster.
             install_pve(self,self.clock())
+            if self.pk is not None:
+                self.pk['ruleset'] = self.ruleset.to_dict()
+                if self.ablations:
+                    self.pk['ablations'] = dict(self.ablations)
             return
         if self.geometry.id in (1,4,7,9,10,12,14,17,18,19,20,21,30,40,34,35,36,37,50,70,169,170):
             from bangbang.services.bot_setup_service import room_bots
@@ -239,13 +315,21 @@ class BattleArena:
                 for source,target in (('crystal_build','crystals'),('military_build','military'),
                                       ('guild_build','guild'),('booster_build','booster')):
                     if member_state.get(source):member_info[target]=member_state[source]
+                member_info = normalize_actor_info(member_info, self.ruleset, copy=False)
+                if 4 in self.disabled_slots:
+                    member_info.pop('guild', None)
                 actor=classes[member_info['tank_id']](self,ident,member_info,side,self.geometry.spawn(side,indices[side]))
+                self.apply_custom_base_stats(actor)
                 indices[side]+=1
                 self.actors[ident]=actor
             for bot in room_bots(state):
                 side=bot.get('camp',camp if bot['side']=='allies' else 3-camp)
                 spawn=tuple(bot['test_spawn']) if self.tank_test else self.geometry.spawn(side,indices[side])
-                actor=classes[bot['tank_id']](self,bot['object_id'],bot,side,spawn)
+                bot_info = normalize_actor_info(bot, self.ruleset, copy=True)
+                if 4 in self.disabled_slots:
+                    bot_info.pop('guild', None)
+                actor=classes[bot_info['tank_id']](self,bot_info['object_id'],bot_info,side,spawn)
+                self.apply_custom_base_stats(actor)
                 actor.info['spawn_index']=indices[side]
                 indices[side]+=1
                 self.actors[actor.id]=actor
@@ -259,6 +343,9 @@ class BattleArena:
                 from bangbang.gameplay.maps.fastfood_map import install as install_mascots
                 install_mascots(self)
             initialize(self,self.clock())
+            self.pk['ruleset'] = self.ruleset.to_dict()
+            if self.ablations:
+                self.pk['ablations'] = dict(self.ablations)
             if self.geometry.id in (12,14,50,169):
                 from bangbang.gameplay.modes.pvp.base_mode import install as install_base
                 install_base(self)
@@ -289,7 +376,7 @@ class BattleArena:
                 from bangbang.gameplay.maps.lightning_map import install as install_lightning
                 install_lightning(self)
             if self.geometry.id in (4,12,14,17,21,30,40,34,35,36,50,70,169):
-                self.pk['air_drop_due_at']=self.pk['begin']+60000
+                self.pk['air_drop_due_at']=(2**63-1) if self.disable_map_buffs else (self.pk['begin']+60000)
             if self.geometry.id==1:
                 from bangbang.gameplay.maps.maya_map import install as install_maya
                 install_maya(self)
@@ -301,19 +388,62 @@ class BattleArena:
                 install_death(self,self.clock())
             ready=self.pk.get('intro_until',self.clock())
             self.queue(ready if self.geometry.id in (1,4,9,10,12,14,17,21,30,40,34,35,36,37,50,70,169,170) else ready+50,self._map_tick)
-            for actor in self.actors.values():self.queue(ready,actor.on_spawn)
+            for actor in self.actors.values():
+                if not (self.disable_passives and not actor.info.get('npc_template')):
+                    self.queue(ready,actor.on_spawn)
             if self.bot_attacks:self.queue(ready+200,self._pk_tick)
             return
-        bot = state['bot']
-        self.bot = classes[bot['tank_id']](self, 2, bot, 3-camp, spawns[3-camp])
+        bot_info = normalize_actor_info(state['bot'], self.ruleset, copy=True)
+        if 4 in self.disabled_slots:
+            bot_info.pop('guild', None)
+        self.bot = classes[bot_info['tank_id']](self, 2, bot_info, 3-camp, spawns[3-camp])
+        self.apply_custom_base_stats(self.bot)
         self.actors = {1: self.player, 2: self.bot}
         if state.get('ally_bot'):
-            self.actors[3] = classes[10000019](self,3,state['ally_bot'],camp,
+            ally_info = normalize_actor_info(state['ally_bot'], self.ruleset, copy=True)
+            if 4 in self.disabled_slots:
+                ally_info.pop('guild', None)
+            self.actors[3] = classes[10000019](self,3,ally_info,camp,
                                           (660,804) if camp==1 else (540,612))
+            self.apply_custom_base_stats(self.actors[3])
         for actor in self.actors.values():
-            self.queue(self.clock(),actor.on_spawn)
+            if not (self.disable_passives and not actor.info.get('npc_template')):
+                self.queue(self.clock(),actor.on_spawn)
         if bot_attacks:
             self.queue(self.clock()+1000, self._bot_attack)
+
+    def apply_custom_base_stats(self, actor):
+        """Apply optional Phase 7 calibration overrides without mutating XML templates."""
+        overrides_map = getattr(self, 'custom_base_stats', None)
+        if not overrides_map or actor.info.get('npc_template'):
+            return
+        merged = {}
+        for key in ('all', 0, f'camp{actor.camp}', actor.info.get('tank_id'), str(actor.info.get('tank_id')), actor.id, str(actor.id)):
+            spec = overrides_map.get(key)
+            if isinstance(spec, dict):
+                merged.update(spec)
+        if not merged:
+            return
+        for stat_key, stat_val in merged.items():
+            actor.stats[stat_key] = str(stat_val)
+        if 'iHp' in merged:
+            actor.hp = actor.max_hp = D(actor.stats['iHp'])
+            actor.info['hp'] = actor.info['max_hp'] = int(actor.hp)
+        if 'iSpeed' in merged:
+            actor.last_speed = int(actor.stats['iSpeed'])
+        if 'iFireInterv' in merged:
+            actor.last_interval = int(actor.stats['iFireInterv'])
+        if 'iMp' in merged and hasattr(actor, 'mp'):
+            actor.mp = int(actor.stats['iMp'])
+
+    def _indomitable_actors(self):
+        rev = self._buff_rev
+        cached = getattr(self, '_indomitable_cache', None)
+        if cached is not None and cached[0] == rev:
+            return cached[1]
+        ids = tuple({owner for owner, template in self.active_buffs if 511601 <= template <= 511609})
+        self._indomitable_cache = (rev, ids)
+        return ids
 
     def new_id(self, object_type):
         self.serial += 1
@@ -523,10 +653,14 @@ class BattleArena:
                 if result:return packets+result
         if self.pk and self.pk['finished']:return packets+sync_hint(self,now)
         non_map, _ = self._non_map_actors()
+        disable_passives = self.disable_passives
         for actor in non_map:
             box=self.actors.get(getattr(actor,'noel_box',None))
             if box:box.hold(actor,now)
-            packets.extend(actor.update(now))
+            if disable_passives and not actor.info.get('npc_template'):
+                packets.extend(TankActions.update(actor,now))
+            else:
+                packets.extend(actor.update(now))
         if self.geometry.id in (30,40):
             from bangbang.gameplay.modes.pvp.death_mode import check_round
             return packets+check_round(self,now)+sync_hint(self,now)
@@ -578,6 +712,8 @@ class BattleArena:
         from bangbang.gameplay.maps.map_objects import tick
         packets=[(1559,struct.pack('<II',actor,ident))
                  for actor,*ids in self.pk.pop('intro_buffs',[]) for ident in ids]
+        if self.disable_map_buffs and self.pk.get('drops'):
+            self.pk['drops'].clear()
         packets+=tick(self,now)
         if self.geometry.id == 40002 and not self.pk['finished']:
             from bangbang.gameplay.modes.world_boss.mode import tick as world_boss_tick
@@ -585,7 +721,7 @@ class BattleArena:
         if self.geometry.id in PVE_MAPS and not self.pk['finished']:
             from bangbang.gameplay.modes.pve.pve_rules import tick as pve_tick
             packets+=pve_tick(self,now)
-        if self.geometry.id in (4,12,14,17,21,30,40,34,35,36,50,70,169) and not self.pk['finished']:
+        if self.geometry.id in (4,12,14,17,21,30,40,34,35,36,50,70,169) and not self.pk['finished'] and not self.disable_map_buffs:
             from bangbang.gameplay.maps.quicksand_map import apply_bonuses
             from bangbang.gameplay.maps.map_objects import air_drop_tick
             for actor in self.actors.values():packets+=apply_bonuses(actor,now)
@@ -634,23 +770,51 @@ class BattleArena:
 
 
 class TankActions:
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if '_speed' in cls.__dict__:
+            orig_speed = cls.__dict__['_speed']
+            if not getattr(orig_speed, '_bb_speed_clamped', False):
+                def _clamped_speed(self, now, _orig=orig_speed):
+                    if getattr(self.arena, 'disable_passives', False) and not self.info.get('npc_template'):
+                        return TankActions._speed(self, now)
+                    val = _orig(self, now)
+                    if val <= 0:
+                        return 0
+                    return self.clamp_movement_speed(val)
+                _clamped_speed._bb_speed_clamped = True
+                cls._speed = _clamped_speed
+        if 'cast' in cls.__dict__:
+            orig_cast = cls.__dict__['cast']
+            if not getattr(orig_cast, '_bb_cast_guarded', False):
+                def _guarded_cast(self, slot, *args, _orig=orig_cast, **kwargs):
+                    disabled = getattr(self.arena, 'disabled_slots', ())
+                    if disabled and slot in disabled:
+                        return []
+                    return _orig(self, slot, *args, **kwargs)
+                _guarded_cast._bb_cast_guarded = True
+                cls.cast = _guarded_cast
+
     def __init__(self, arena, ident, info, camp, spawn):
         self.arena, self.state, self.clock = arena, getattr(arena,'human_states',{}).get(ident,arena.state), arena.clock
         self.id, self.info, self.camp = ident, info, camp
         self.scene_id = arena.scene_id
+        rs = get_arena_ruleset(arena)
         self.stats = tank_stats(info['tank_id'],info['tank_level'],info.get('tank_strength',0))
         from bangbang.gameplay.modifiers.crystal_combat import apply_flat
         from bangbang.ai.loadouts import eligible
         if eligible(ident, info):
-            apply_flat(self.stats, info)
-            from bangbang.services.military_rank import apply_flat as apply_military, equipped as military_equipped
-            if military_equipped(ident, info):
-                apply_military(self.stats, info)
-            from bangbang.gameplay.modifiers.guild_combat import apply_passives
-            apply_passives(self.stats, info)
-            if info.get('human',ident == 1) and not info.get('npc_template'):
+            apply_flat(self.stats, info, competitive=rs.competitive_crystals)
+            if rs.allow_military_rank:
+                from bangbang.services.military_rank import apply_flat as apply_military, equipped as military_equipped
+                if military_equipped(ident, info, ruleset=rs):
+                    apply_military(self.stats, info, ruleset=rs)
+            if rs.allow_guild_passives:
+                from bangbang.gameplay.modifiers.guild_combat import apply_passives
+                apply_passives(self.stats, info)
+            if rs.allow_pve_boosters and info.get('human',ident == 1) and not info.get('npc_template'):
                 from bangbang.services.booster_service import apply_flat as apply_booster
-                apply_booster(self.stats, info, self.state.get('room', {}))
+                apply_booster(self.stats, info, self.state.get('room', {}), ruleset=rs)
         self.crystal_crits = {}
         self.crystal_heal_at = self.clock() + 5000
         self.position = self.spawn = spawn
@@ -671,6 +835,7 @@ class TankActions:
         self.shields = ()
         self.athena_shield = None
         self.stat_loans = {}  # Groot links: signed flat modifiers, never base-stat edits.
+        self.heal_window = []  # Rolling 3s actual restored HP entries: [(ts_ms, Decimal), ...].
         self.last_interval = int(self.stats['iFireInterv'])
         self.last_attack = None
 
@@ -805,14 +970,21 @@ class TankActions:
         from bangbang.gameplay.modifiers.crystal_combat import bonus
         value = bonus(self, attributes)
         geom_id = self.arena.geometry.id
+        comp_supp = self.arena.ruleset.competitive_supplementary
         for template, end in self._own_active_buffs():
             if geom_id == 40002 and 483 <= template <= 489:
                 continue  # World Boss energy is a flat attack bonus plus 5%.
             if 500101 <= template <= 508109 or 510801 <= template <= 510839:
                 continue  # Frozen Guild passives are already in base stats.
+            if 511601 <= template <= 511609 or template in (MAP_BUFF_FURY, MAP_BUFF_PROTECTION, MAP_BUFF_HASTE, 510610):
+                continue  # Handled via explicit V1 combat hooks (never double-counted from XML).
             if end<=now or template in (416412,416413,416415,416416,388112,336106,344207,358923,305110,305111,305112,305314,381203,381204,391103,391104,391105,330122):
                 continue  # Borrowed values are in stat_loans, these buffs show stacks.
-            row = buff_row_ro(template)
+            if comp_supp and template in (510901, 510911):
+                if (4 if template == 510901 else 5) in attributes:
+                    value += D('.2')  # V1 Empower: +20% instead of legacy +30%.
+                continue
+            row = _buff_row(template)
             attribute = 10 if template==358607 else int(row.get('nTypeParam',0))
             if row.get('nEffectType')=='201' and attribute in attributes:
                 amount = D(row.get('fEffectValA','0'))+D(row.get('iStackAdd','0'))*(self.buff_stacks.get(template,1)-1)
@@ -850,14 +1022,21 @@ class TankActions:
                 continue
             if end < min_end:
                 min_end = end
-            if not (500101 <= template <= 508109 or 510801 <= template <= 510839):
-                row = buff_row_ro(template)
+            if not (500101 <= template <= 508109 or 510801 <= template <= 510839 or 511601 <= template <= 511609 or template in (MAP_BUFF_FURY, MAP_BUFF_PROTECTION, MAP_BUFF_HASTE)):
+                row = _buff_row(template)
                 attribute = 10 if template == 358607 else int(row.get('nTypeParam', 0))
                 if row.get('nEffectType') == '201' and attribute == 10 and row.get('fTimeEffectValA') and int(row.get('iCoolTime', 0)) > 0:
                     time_decay = True
                     break
         from bangbang.gameplay.modifiers.guild_combat import weaken_factor
-        val = max(1,round(int(i_fire)/max(D('.01'),(1+self.attr_bonus((10,),now))*weaken_factor(self,(10,),now))))
+        base_fire = int(i_fire)
+        if base_fire <= 0:
+            val = 1
+        else:
+            mult = (1 + self.attr_bonus((10,), now)) * weaken_factor(self, (10,), now)
+            capped_mult = min(D('2'), max(D('.01'), mult))
+            min_interval = max(1, (base_fire + 1) // 2)  # 200% attack speed cap: ceil(base / 2)
+            val = max(min_interval, int((D(base_fire) / capped_mult).to_integral_value(rounding='ROUND_CEILING')))
         if not time_decay:
             self._interval_cache = (rev, i_fire, min_end, val)
         return val
@@ -885,7 +1064,7 @@ class TankActions:
     def cleanse(self, now):
         packets = []
         for template, _ in list(self._own_active_buffs()):
-            if (buff_row_ro(template).get('iAspect')=='-1'
+            if (_buff_row(template).get('iAspect')=='-1'
                     or template in (344207,344211,368305,368405) and self.buff_sources.get(template)!=self.id):
                 packets.extend(self.remove_buff(template,now))
         # Naruto's approved hit counter survives CC immunity, independently
@@ -920,7 +1099,7 @@ class TankActions:
 
     @staticmethod
     def defense_buff(template):
-        row = buff_row_ro(template)
+        row = _buff_row(template)
         if template in (350302,367406,368302,314101,383323,381307):
             return True
         return (row.get('nEffectType')=='201' and int(row.get('nTypeParam',0)) in (2,6,7)
@@ -945,9 +1124,24 @@ class TankActions:
                 active.append(t)
                 if end < min_end:
                     min_end = end
-        res = active_buff_effect_types(active)
+        try:
+            res = active_buff_effect_types(active)
+        except ValueError:
+            res = {int(_buff_row(t)['nEffectType']) for t in active}
         self._buff_cache = (rev, min_end, res)
         return res
+
+    def clamp_movement_speed(self, speed):
+        """Clamp ordinary positive movement speed to [30%..180%] of base iSpeed; preserve 0 locks."""
+        if speed <= 0:
+            return 0
+        base_speed = int(self.stats.get('iSpeed', 0))
+        if base_speed <= 0:
+            return 0
+        lo = max(1, (base_speed * 30 + 50) // 100)
+        hi = (base_speed * 180 + 50) // 100
+        val = int(speed)
+        return lo if val < lo else hi if val > hi else val
 
     def _speed(self, now):
         if self.in_stasis() or (getattr(self,'dracula_ritual',None) or getattr(self,'caocao_hostage',None)) or 36 in self.buff_types(now):
@@ -958,22 +1152,28 @@ class TankActions:
         cached = getattr(self, '_speed_cache', None)
         if cached is not None and cached[0] == rev and cached[1] == i_speed and now < cached[2]:
             return cached[3]
+        base_speed = int(i_speed)
+        if base_speed <= 0:
+            self._speed_cache = (rev, i_speed, 2**63 - 1, 0)
+            return 0
         from bangbang.gameplay.modifiers.crystal_combat import bonus
         bonuses, slows = [float(bonus(self, (11,)))], []
         flat = 0
         min_end = 2**63 - 1
         can_cache = True
+        map_buffs_on = not getattr(self.arena, 'disable_map_buffs', False)
         for template, end in self._own_active_buffs():
             if end <= now:
                 continue
             if end < min_end:
                 min_end = end
-            if 500101 <= template <= 508109 or 510801 <= template <= 510839:
+            if 500101 <= template <= 508109 or 510801 <= template <= 510839 or 511601 <= template <= 511609 or template in (MAP_BUFF_FURY, MAP_BUFF_PROTECTION, MAP_BUFF_HASTE):
                 continue
-            row = buff_row_ro(template)
-            if template==30106:
-                flat+=72  # Pickup is a flat speed bonus, not +7200%.
+            if template == 30106:
+                if map_buffs_on:
+                    bonuses.append(0.25)  # V1 map speed pickup: +25% MS instead of flat +72.
                 continue
+            row = _buff_row(template)
             source=self.arena.actors.get(self.buff_sources.get(template))
             if (template==50347 and source and row.get('nEffectType')=='201'
                     and row.get('nTypeParam')=='11' and row.get('iValType')=='1'):
@@ -986,7 +1186,7 @@ class TankActions:
                     continue
             if (template==247 and self.info.get('pve_npc') or template==50311 and source
                     and source.info.get('pve_npc') and getattr(source,'shot_skill',0)==1000065):
-                flat-=min(100,int(i_speed))
+                flat-=min(100,base_speed)
                 continue  # Source-approved flat slow of shield/nuclear PvE NPCs.
             if template in (391103,391104,391105,330122):continue  # V1 uses the explicit linear missing-HP bonus.
             if row.get('nEffectType')=='201' and (row.get('nTypeParam')=='11' or template==381203) and template!=358607:
@@ -1009,7 +1209,10 @@ class TankActions:
                     value = max(0,changed) if value>0 else min(0,changed)
                 (slows if value < 0 else bonuses).append(value)
         from bangbang.gameplay.modifiers.guild_combat import weaken_factor
-        res = round(max(0,int(i_speed)*max(0,1+sum(bonuses)+min(slows,default=0))+flat)*float(weaken_factor(self,(11,),now)))
+        raw_speed = round(max(0,base_speed*max(0,1+sum(bonuses)+min(slows,default=0))+flat)*float(weaken_factor(self,(11,),now)))
+        lo = max(1, (base_speed * 30 + 50) // 100)
+        hi = (base_speed * 180 + 50) // 100
+        res = lo if raw_speed < lo else hi if raw_speed > hi else raw_speed
         if can_cache:
             self._speed_cache = (rev, i_speed, min_end, res)
         return res
@@ -1022,7 +1225,7 @@ class TankActions:
             return True
         types = self.buff_types(now)
         forced_basic = action=='attack' and getattr(self.arena,'forced_basic_actor',None)==self.id
-        charm = any(self.has_buff(t,now) and buff_row_ro(t)['nEffectType']=='62'
+        charm = any(self.has_buff(t,now) and _buff_row(t)['nEffectType']=='62'
                     and not (forced_basic and t==314304) for t in self.buff_started) if forced_basic else 62 in types
         if 30 in types or charm:  # stun/knockup or server-controlled charm
             return True
@@ -1031,6 +1234,8 @@ class TankActions:
         return action=='move' and (now < self.forced_until or 36 in types)
 
     def skill_sealed(self, slot, now):
+        if slot in getattr(self.arena, 'disabled_slots', ()):
+            return True
         if self.arena.geometry.id == 40002:
             from bangbang.gameplay.modes.world_boss.mode import beam_active
             if beam_active(self,now):return True
@@ -1047,7 +1252,7 @@ class TankActions:
         for template, end in self._own_active_buffs():
             if end <= now:
                 continue
-            row = buff_row_ro(template)
+            row = _buff_row(template)
             effect = int(row['nEffectType'])
             if effect==66 or effect==35 and slot!=0:
                 bits = int(row.get('fEffectValB',0))
@@ -1059,7 +1264,13 @@ class TankActions:
         target = self if owner is None else self.arena.actors[owner]
         if not target.alive or target.in_stasis():
             return []
-        row = table_row('BuffTemplate_table.xml',nBuffId=template)
+        try:
+            row = table_row('BuffTemplate_table.xml',nBuffId=template)
+        except ValueError:
+            fallback = _V1_FALLBACK_BUFFS.get(template)
+            if fallback is None:
+                raise
+            row = dict(fallback)
         if target.reject_buff(row,self,now):
             return []
         effect = int(row['nEffectType'])
@@ -1131,7 +1342,7 @@ class TankActions:
         packets.extend(target.sync_speed(now))
         received_control = effect in (30,36) or (effect in (35,66)
             and (not int(row.get('fEffectValB',0)) or int(row.get('fEffectValB',0)) & 8))
-        if harmful and (received_control or (target.info['tank_id'] in (10000106,10000111,10000054,10000057,10000080,10000091,10000115,10000055) and effect in (35,66))):
+        if not getattr(self.arena, 'disable_passives', False) and harmful and (received_control or (target.info['tank_id'] in (10000106,10000111,10000054,10000057,10000080,10000091,10000115,10000055) and effect in (35,66))):
             packets.extend(target.on_control(self,template,now))
         return packets
 
@@ -1242,24 +1453,119 @@ class TankActions:
         if self.buff_versions.get(template) == previous_version:
             return packets  # A rejected buff must not create/refresh shield HP.
         end = self.active_buffs[(self.id,template)][1]
-        self.shields = tuple(s for s in self.shields if s.shield_id!=str(template))+(Shield(str(template),quantize(amount),expires_ms=end),)
+        active_others = tuple(s for s in self.shields if s.expires_ms > now and s.shield_id != str(template))
+        capped = cap_shield_amount(max(_ZERO, D(amount)), active_others, self.max_hp, now, replace_id=str(template))
+        if capped > _ZERO:
+            self.shields = active_others + (Shield(str(template), capped, expires_ms=end),)
+        else:
+            self.shields = active_others
         return packets+[self.shield_packet(now)]
 
     def restore_hp(self, amount, now):
         if not self.alive or self.in_stasis():
             return []  # Heal/late lifesteal cannot resurrect a dead tank.
-        if self.has_buff(510610,now):return []  # Approved Guild wound: 100%, not stale table 50%.
-        if self.has_buff(510901,now):amount*=D('1.3')
+        rs = self.arena.ruleset
+        wounds = []
+        if self.has_buff(510610, now):
+            if rs.competitive_supplementary:
+                wounds.append(D('.6'))  # V1 Guild Bleed wound: 60% instead of 100%.
+            else:
+                return []  # Legacy PvE Guild wound: 100%.
+        if self.has_buff(510901, now):
+            amount *= D('1.2') if rs.competitive_supplementary else D('1.3')
         # Burn and poison share one 30% wound pool, never one copy per stack.
-        poison_wound = D('.3') if any(self.has_buff(t,now) for t in (*range(343111,343121),364102,364105,364106,364107,334111,368102,368311,305100,305101,305102,305301,*range(380121,380126))) else D(0)
-        result = heal(amount*max(D(0),1+self.attr_bonus((21,),now)),self.hp,self.max_hp,
-                      wound_reductions=(poison_wound,))
+        poison_wound = D('.3') if any(self.has_buff(t,now) for t in (*range(343111,343121),364102,364105,364106,364107,334111,368102,368311,305100,305101,305102,305301,*range(380121,380126))) else _ZERO
+        if poison_wound > _ZERO:
+            wounds.append(poison_wound)
+        result = heal(amount*max(_ZERO,1+self.attr_bonus((21,),now)),self.hp,self.max_hp,
+                      wound_reductions=wounds)
         if getattr(self,'ledger',None):return self.defer_heal(result.potential_heal,now)
-        return self.commit_hp(result.hp_after,now) if result.effective_heal else []
+        if result.effective_heal <= _ZERO:
+            return []
+        # Phase 4 rolling 3s healing cap (70% max HP of actual restored HP, never overheal).
+        self.heal_window, remaining_budget = heal_window_remaining(self.max_hp, self.heal_window, now)
+        allowed_heal = min(result.effective_heal, remaining_budget)
+        if allowed_heal <= _ZERO:
+            return []
+        before_hp = self.hp
+        packets = self.commit_hp(min(self.max_hp, before_hp + allowed_heal), now)
+        actual_restored = max(_ZERO, self.hp - before_hp)
+        if actual_restored > _ZERO:
+            self.heal_window.append((now, actual_restored))
+        return packets
+
+    def map_haste_cdr(self, now=None):
+        """Return Map Haste (30113) CDR fraction (0.15) if active and map buffs are enabled."""
+        if getattr(self.arena, 'disable_map_buffs', False):
+            return _ZERO
+        t = (getattr(self.arena, 'event_now', None) or self.clock()) if now is None else now
+        return D('0.15') if self.has_buff(MAP_BUFF_HASTE, t) else _ZERO
+
+    def has_indomitable(self, now):
+        """Return True if this actor has active Indomitable buff (511601..511609)."""
+        if not self.buff_started:
+            return False
+        for t, end in self._own_active_buffs():
+            if 511601 <= t <= 511609 and end > now:
+                return True
+        return False
+
+    def indomitable_universal_dr(self, now):
+        """Return universal DR factors (reduces true damage too) for this target."""
+        return (INDOMITABLE_UNIVERSAL_DR,) if self.has_indomitable(now) else ()
+
+    def indomitable_aura_penalty(self, target, now):
+        """Return non-stacking -20% enemy outgoing penalty if attacker is within 240u of an enemy Indomitable caster."""
+        if self.camp == target.camp:
+            return ()
+        holder_ids = self.arena._indomitable_actors()
+        if not holder_ids:
+            return ()
+        self_pos = self.position_at(now)
+        actors = self.arena.actors
+        for hid in holder_ids:
+            holder = actors.get(hid)
+            if (holder is not None and holder.alive and holder.camp == target.camp
+                    and holder.camp != self.camp and not holder.in_stasis()
+                    and holder.has_indomitable(now)
+                    and math.dist(self_pos, holder.position_at(now)) <= INDOMITABLE_AURA_RADIUS):
+                return (INDOMITABLE_AURA_PENALTY,)
+        return ()
 
     def skill_cooldown(self, duration, slot=None):
-        from bangbang.gameplay.modifiers.crystal_combat import cooldown as build_cooldown
-        return build_cooldown(self,duration,slot)
+        if duration <= 0:
+            return 0
+        if slot == 4:
+            return int(duration)  # Supplementary active skills have fixed CD, immune to CDR.
+        if slot == 0:
+            return int(duration)
+        if slot in (1, 2, 10) and hasattr(self, {1: 'e_next_charge', 2: 'space_next_charge', 10: 'r_next_charge'}[slot]):
+            return int(duration)
+        from bangbang.gameplay.modifiers import crystal_combat
+        cd = crystal_combat.cooldown(self, duration, slot)
+        if not hasattr(crystal_combat, 'MAP_HASTE_BUFF_ID') and not getattr(crystal_combat, 'APPLIES_MAP_HASTE', False):
+            haste = self.map_haste_cdr()
+            if haste > _ZERO:
+                existing_cdr = max(_ZERO, D(1) - D(cd) / D(duration))
+                cd = cooldown_ms(int(duration), (existing_cdr, haste))
+        return clamp_cooldown_floor(int(duration), int(cd))
+
+    def reduce_cooldown(self, slot, delta_ms, now, *, base_ms=None, cast_at=None, allow_full_reset=False):
+        """Apply flat CDR to a slot while respecting the 55% effective cooldown floor."""
+        if slot == 4:
+            return  # Supplementary skills are immune to CDR.
+        ready_at = self.cooldowns.get(slot, 0)
+        if ready_at <= now:
+            return
+        reduced = max(now, ready_at - int(delta_ms))
+        if not allow_full_reset and base_ms is not None and base_ms > 0:
+            floor_ms = clamp_cooldown_floor(int(base_ms), 0, allow_full_reset=False)
+            if cast_at is not None:
+                min_ready = int(cast_at) + floor_ms
+                reduced = min(ready_at, max(reduced, min_ready))
+            else:
+                reduced = min(ready_at, max(reduced, now + floor_ms))
+        self.cooldowns[slot] = reduced
 
     def commit_hp(self, hp, now, *, critical=False):
         if self.arena.pk and self.arena.pk['finished']:return []
@@ -1281,7 +1587,9 @@ class TankActions:
             from bangbang.gameplay.modifiers.battle_levels import reward_death
             packets+=reward_death(self,now)
             self.map_ammo=None
+            self.map_ammo_shot=None
             self.map_shield_hits=0
+            self.heal_window.clear()
             self.position, self.motion = self.position_at(now), None
             packets.extend(self.interrupt(now))
             removed_any = False
@@ -1299,8 +1607,9 @@ class TankActions:
             # A death listener can deal secondary damage and create a rescue
             # actor. Notify only the recipients present when this dispatch
             # began; newborns must not receive an earlier death notification.
-            for actor in list(self.arena.actors.values()):
-                packets.extend(actor.on_target_death(self,now))
+            if not getattr(self.arena, 'disable_passives', False):
+                for actor in list(self.arena.actors.values()):
+                    packets.extend(actor.on_target_death(self,now))
             self.shields = ()
             self.athena_shield = None
             self.buff_started.clear()
@@ -1360,15 +1669,25 @@ class TankActions:
                lifesteal=0, reflected=False, attacker_ap=None, periodic=False,
                ignore_armor=False, inverse_armor=False, hp_swap_loss=0, resolved_damage=None, source_generation=None,
                credit_override=None, allow_friendly=False, critical_handled=False, crystal_vamp=True,
-               critical_display=False, ignore_reductions=False):
+               critical_display=False, ignore_reductions=False, no_proc=False):
         if self.arena.pk and self.arena.pk['finished']:return [], False
         target = target or self.enemy
         if not allow_friendly and (target.info.get('map_object') or target.info.get('totem') or target.info.get('bomb_cart')) and target.camp==self.camp:return [],False
         if not target.alive or target.in_stasis():
             return [], False
+        rs = self.arena.ruleset
+        map_buffs_on = not self.arena.disable_map_buffs
+        disable_passives = self.arena.disable_passives
+        if no_proc:
+            critical_handled = True
+            crystal_vamp = False
+            lifesteal = 0
         armor, pen = ('iArmor','iCentesis') if school=='physical' else ('iEgArmor','iEgCtsis')
         reductions = [D('.5')] if not basic and target.has_buff(331224,now) else []
-        if not basic and target.has_buff(510720,now):reductions.append(D('.5'))
+        if not basic and target.has_buff(510720,now):
+            reductions.append(D('.3') if rs.competitive_supplementary else D('.5'))
+        if map_buffs_on and target.has_buff(MAP_BUFF_PROTECTION, now):
+            reductions.append(D('.2'))  # V1 Map Protection buff: 20% incoming DR.
         if target.info.get('bomb_cart') and target.escorted(now):reductions.append(D('.9'))
         if not basic and getattr(target,'skill_damage_multiplier',1)!=1:
             reductions.append(1-D(str(target.skill_damage_multiplier)))
@@ -1498,6 +1817,18 @@ class TankActions:
         if not basic and target.has_buff(389305,now):reductions.append(D('.25'))
         if target.has_buff(306341,now) or ignore_reductions:
             reductions = []  # Teddy suppresses reductions, never shields/immunity.
+        bullet_prot_active = (
+            map_buffs_on and basic and target.has_buff(30101, now)
+            and getattr(target, 'map_shield_hits', 0) > 0
+            and not self.has_buff(30102, now)
+            and resolved_damage is None
+        )
+        if bullet_prot_active and not ignore_reductions:
+            # V1 Bullet Protection: 80% DR on next 3 basic attacks instead of 100% block.
+            reductions.append(D('.8'))
+        source_penalties = self.indomitable_aura_penalty(target, now)
+        universal_reductions = target.indomitable_universal_dr(now)
+        outgoing_bonus = D('.15') if map_buffs_on and self.has_buff(MAP_BUFF_FURY, now) else _ZERO
         armor_reduction = sum((D('.2') if t in (306101,306102) else D('.4'))
                               for t in ((306101,306311) if school=='physical' else (306102,306321))
                               if target.has_buff(t,now))
@@ -1507,6 +1838,9 @@ class TankActions:
         from bangbang.gameplay.modifiers.crystal_combat import critical, vamp
         crit = critical(self,key,basic=basic,school=school,handled=critical_handled,
                         reflected=reflected,resolved=resolved_damage is not None)
+        src_cond_mult = D(1) if disable_passives else (
+            self.damage_bonus(target)*(1+D('.1')*self.burning_count(now) if self.info['tank_id']==10000105 else 1)
+        )
         amount = damage_amount(raw,school=school,armor=0 if ignore_armor else target.combat_stat(armor,now),
                                armor_constant=getattr(target,'pve_armor_constant',300),
                                critical=crit,can_critical=basic and school!='true',
@@ -1516,16 +1850,20 @@ class TankActions:
                                                    -(D('.15') if school=='physical' and self.has_buff(358913,now) else D(0))
                                                    +(D('.5') if school=='physical' and self.has_buff(377121,now) else D(0))),
                                inverse_armor=inverse_armor,
-                               source_condition_multiplier=self.damage_bonus(target)*(1+D('.1')*self.burning_count(now) if self.info['tank_id']==10000105 else 1),
+                               source_condition_multiplier=src_cond_mult,
+                               outgoing_bonus=outgoing_bonus,
                                incoming_bonus=(D('.3') if target.has_buff(303305,now) else D(0))
-                                              +(D('.15') if target.has_buff(510841,now) else D(0))
+                                              +((D('.1') if rs.competitive_supplementary else D('.15')) if target.has_buff(510841,now) else D(0))
                                               +(D('.1') if ((target.has_buff(381131,now) and target.has_buff(381132,now))
                                                            or (target.has_buff(381412,now) and target.has_buff(381415,now))) else D(0))
                                               +(D('.25') if target.has_buff(321113,now) else D(0))
                                               +(D('.25') if basic and target.has_buff(379412,now) else D(0))
                                               +(D('.15') if target.has_buff(358505,now) else D(0))
                                               +(D('.5') if basic and target.has_buff(384337,now) else D(0)),
-                               reductions=reductions,immune=target.damage_immune(school,now,periodic))
+                               reductions=reductions,
+                               source_penalties=source_penalties,
+                               universal_reductions=universal_reductions,
+                               immune=target.damage_immune(school,now,periodic))
         # Q58: the physical minimum is evaluated once, then only its deficit
         # beyond the direct HP swap enters shields/HP and spell-vamp.
         amount=max(D(0),amount-D(hp_swap_loss))
@@ -1533,17 +1871,13 @@ class TankActions:
             amount=D(0) if target.damage_immune(school,now,periodic) else D(resolved_damage)
         if resolved_damage is None and not basic and target.has_buff(416313,now):
             return target.restore_hp(amount,now),False
-        if resolved_damage is None:amount = target.limit_hit(key,amount,now)
+        if resolved_damage is None and not disable_passives:amount = target.limit_hit(key,amount,now)
         if amount>0 and getattr(target,'ordinary_obstacle',False):amount=target.max_hp/4
-        if amount>0:
+        if amount>0 and not disable_passives:
             self.on_combat(now)
-        blocked,ward_packets = target.block_hit(key,amount,now,basic=basic,periodic=periodic,source=self) if resolved_damage is None else (False,[])
+        blocked,ward_packets = (False,[]) if (resolved_damage is not None or disable_passives) else target.block_hit(key,amount,now,basic=basic,periodic=periodic,source=self)
         if blocked:
             return ward_packets,False
-        if (amount>0 and basic and target.has_buff(30101,now)
-                and getattr(target,'map_shield_hits',0)>0 and not self.has_buff(30102,now)):
-            target.map_shield_hits-=1
-            return (target.remove_buff(30101,now) if not target.map_shield_hits else []),False
         transfer_packets=[]
         if resolved_damage is None and getattr(target,'hostage',None):
             amount,transfer_packets=target.redirect_damage(amount,school,now)
@@ -1554,7 +1888,7 @@ class TankActions:
         if getattr(target,'ledger',None):
             hit=target.defer_hit(hit,now,self,school,source_generation,transferred=resolved_damage is not None,
                                  credit_override=credit_override)
-        protected = target.prevent_lethal_hit(hit,now)
+        protected = None if disable_passives else target.prevent_lethal_hit(hit,now)
         if protected is not None:
             return transfer_packets+protected,False
         target.shields = hit.shields
@@ -1581,6 +1915,10 @@ class TankActions:
         display_critical = bool(crit or critical_display) and school!='true' and not reflected and resolved_damage is None
         try:packets=transfer_packets+target.commit_hp(hit.hp_after,now,critical=display_critical)
         finally:target.damage_credit=None
+        if bullet_prot_active and amount > 0 and not no_proc and target.alive and target.has_buff(30101, now):
+            target.map_shield_hits -= 1
+            if target.map_shield_hits <= 0:
+                packets.extend(target.remove_buff(30101, now))
         if hit.hp_loss>0 and target.has_buff(358902,now):
             packets.extend(target.remove_buff(358902,now))
         if (hit.potential_damage>0 and target.has_buff(389202,now)
@@ -1596,10 +1934,10 @@ class TankActions:
                                       resolved=resolved_damage is not None,allowed=crystal_vamp)
         if lifesteal:
             packets.extend(self.restore_hp(hit.hp_loss*D(lifesteal),now))
-        if resolved_damage is not None:return packets,hit.hp_loss>0
+        if resolved_damage is not None or disable_passives:return packets,hit.hp_loss>0
         packets.extend(target.on_damage(self,hit,now,school,reflected,
                                        self.combat_stat('iAttack',now) if attacker_ap is None else attacker_ap))
-        if basic and hit.hp_loss>0 and not (reflected and target.info['tank_id']==10000040):
+        if basic and not no_proc and hit.hp_loss>0 and not (reflected and target.info['tank_id']==10000040):
             packets.extend(target.on_basic_damage(self,hit,now))
         if not basic and hit.potential_damage>0:
             packets.extend(target.on_skill_damage(self,hit,now))
@@ -1662,23 +2000,28 @@ class TankActions:
                     self.spawn=respawn_position(self.arena)
         self.hp = self.max_hp
         self.info['hp'] = int(self.hp)
+        self.heal_window.clear()
+        self.map_ammo = None
+        self.map_ammo_shot = None
+        self.map_shield_hits = 0
         self.position, self.motion, self.forced_until = self.spawn, None, 0
         self.last_speed = int(self.stats['iSpeed'])
         map_bonuses=[]
-        if self.arena.geometry.id in (1,4,12,14,17,21,30,40,34,35,36,50,70,169,170):
+        if self.arena.geometry.id in (1,4,12,14,17,21,30,40,34,35,36,50,70,169,170) and not getattr(self.arena, 'disable_map_buffs', False):
             from bangbang.gameplay.maps.quicksand_map import apply_bonuses
             map_bonuses=apply_bonuses(self,now)
+        spawn_packets = [] if (getattr(self.arena, 'disable_passives', False) and not self.info.get('npc_template')) else self.on_spawn(now)
         if human(self):
             packets = [private(self,p) for p in self_snapshot_packets(self.state,self)]
             packets.extend(self._cooldown(slot) for slot in self.cooldowns)
             if self.arena.state.get('multiplayer_players'):
                 from bangbang.services.battle_entry import actor_info
                 packets.append(other_viewers(self,(1552,actor_info(self,now))))
-            return packets+map_bonuses+self.on_spawn(now)
+            return packets+map_bonuses+spawn_packets
         return [(1552,_tank_info(self.id,self.info['acct_id'],self.info['name'],
                                 self.info['tank_level'],self.camp,self.spawn,
                                 int(self.hp),int(self.stats.get('iMp',0)),
-                                battle_level=self.info.get('battle_level',1),battle_exp=self.info.get('battle_exp',0)))]+map_bonuses+self.on_spawn(now)
+                                battle_level=self.info.get('battle_level',1),battle_exp=self.info.get('battle_exp',0)))]+map_bonuses+spawn_packets
 
     def on_spawn(self, now):
         return []
@@ -1686,7 +2029,7 @@ class TankActions:
     def shoot(self, template, start, dest, now, raw, *, school, basic=False,
               target=None, speed_multiplier=1, proc=False, power=None, lifesteal=0, reflected=False,
               hit_ids=(), range_multiplier=1, through_walls=False, shared_hits=None, context=None, attack_key=None,
-              fixed_destination=False, critical_display=False):
+              fixed_destination=False, critical_display=False, damage_scale=None, proc_extra=False, no_proc=False):
         row = table_row('SkillTemplate_table.xml',nId=template)
         duration = int(row['iLifeTime'])
         launch_speed_factor = max(.01,float(1+self.attr_bonus((23 if basic else 37,),now)))
@@ -1712,7 +2055,7 @@ class TankActions:
         packet = scene(fires=(struct.pack('<IIhhhhhI',ident,self.id,*start,*dest,speed,template),))
         flight = dict(kind='bullet',id=ident,start=start,end=dest,begin=now,
                       finish=now+duration,previous=now,raw=raw,school=school,basic=basic,
-                      template=template,proc=proc,source_generation=self.generation,
+                      template=template,proc=proc or proc_extra or no_proc,source_generation=self.generation,
                       target=target.id if target else None,
                       target_generation=target.generation if target else None,
                       pos=start,speed=speed,
@@ -1720,12 +2063,18 @@ class TankActions:
                       power=self.combat_stat('iEgAtk',now) if power is None else power,
                       hits=set(hit_ids) if shared_hits is None else shared_hits,
                       through_walls=through_walls)
+        if damage_scale is not None:
+            flight['damage_scale'] = D(str(damage_scale))
+        if proc_extra:
+            flight['proc_extra'] = True
+        if no_proc:
+            flight['no_proc'] = True
         if critical_display:
             flight['critical_display'] = True  # Persist the cosmetic tag with this projectile.
         # Simultaneous pellets share a firing action; procs/reflections are
         # independent attacks. Keep this identity through save/return flights.
         if attack_key is None:
-            if not proc and not reflected:
+            if not proc and not reflected and not proc_extra and not no_proc:
                 if not self.last_attack or self.last_attack['begin']!=now or self.last_attack['template']!=template:
                     self.last_attack = dict(begin=now,template=template,id=ident)
                 attack_id = self.last_attack['id']
@@ -1738,10 +2087,10 @@ class TankActions:
             flight['context'] = context  # Shared cast state survives checkpoints.
         self._queue(now+min(20,duration),'flight',flight)
         packets=[packet]
-        if range_multiplier==1 and shared_hits is None and not fixed_destination:
+        if not (proc_extra or no_proc) and range_multiplier==1 and shared_hits is None and not fixed_destination:
             from bangbang.gameplay.modifiers.guild_combat import extra_shots
             packets+=extra_shots(self,flight,now)
-        if self.arena.pk and range_multiplier==1 and shared_hits is None and not fixed_destination:
+        if self.arena.pk and not getattr(self.arena, 'disable_map_buffs', False) and not (proc_extra or no_proc) and range_multiplier==1 and shared_hits is None and not fixed_destination:
             from bangbang.gameplay.maps.map_objects import enhance_shot
             packets+=enhance_shot(self,flight,now)
         return packets
@@ -1839,14 +2188,19 @@ class TankActions:
             return packets+[scene(expired_bullets=(struct.pack('<I',flight['id']),))]
         if contact:
             raw = target.max_hp*flight['hp_fraction'] if 'hp_fraction' in flight else flight['raw']
+            damage_scale = flight.get('damage_scale')
+            if damage_scale is not None:
+                raw = D(raw) * D(str(damage_scale))
+            is_extra = bool(flight.get('proc_extra') or flight.get('no_proc'))
             packets.extend(self.damage(raw,now,target=target,school=flight['school'],basic=flight['basic'],
-                                       lifesteal=flight.get('lifesteal',0) if flight['source_generation']==self.generation else 0,
+                                       lifesteal=0 if is_extra else (flight.get('lifesteal',0) if flight['source_generation']==self.generation else 0),
                                        reflected=flight.get('reflected',False),
-                                       attacker_ap=flight.get('attacker_ap'),source_generation=flight['source_generation'])[0])
+                                       attacker_ap=flight.get('attacker_ap'),source_generation=flight['source_generation'],
+                                       no_proc=is_extra)[0])
             if flight['kind']=='dash':
                 pos = tuple(round(x) for x in point_at(start,end,hit))
                 packets = self.on_dash_hit(pos,target,now)+packets
-            else:
+            elif not is_extra and not getattr(self.arena, 'disable_passives', False):
                 packets.extend(self.on_bullet_hit(flight,target,now))
         stopped = contact or wall is not None or now>=finish or (flight['kind']=='dash' and
                   (self.motion is None or now>=self.motion[3]))
@@ -1898,7 +2252,7 @@ class TankActions:
         if self.info.get('crystals'):
             from bangbang.gameplay.modifiers.crystal_combat import regenerate
             packets.extend(regenerate(self,now))
-        if self.info.get('guild'):
+        if self.info.get('guild') and self.arena.ruleset.allow_guild_passives:
             from bangbang.gameplay.modifiers.guild_combat import spawn_passives
             packets.extend(spawn_passives(self,now))
         return packets
@@ -1997,7 +2351,7 @@ class TankActions:
                         return packets
         else:
             return packets
-        if scene_id==self.scene_id and (slot==4 or slot in self.cooldowns and not self.skill_sealed(slot,now)):
+        if scene_id==self.scene_id and slot not in getattr(self.arena, 'disabled_slots', ()) and (slot==4 or slot in self.cooldowns and not self.skill_sealed(slot,now)):
             self.arena.damage_context = (self.id,self.generation,0,self._new_id(2))
             self.arena.current_slot = slot
             try:

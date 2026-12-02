@@ -58,3 +58,38 @@ def pair_payload(state, char_data, locked_ids):
 
 def selected_payload(ident, tank, external, skin_frame=0, command=0):
     return struct.pack('<6I', ident, tank, 0, external, skin_frame, command)
+
+
+def select_supplementary(state, group, *, db=None, profile=None, ruleset=None):
+    """Freely choose any of the 16 competitive supplementary skills before match start; locked in battle."""
+    if state.get('battle'):
+        raise ValueError('Supplementary skill is locked after match start')
+    from bangbang.engine.ruleset import CombatRuleset, get_arena_ruleset
+    rs = CombatRuleset.from_dict(ruleset) if ruleset is not None else get_arena_ruleset(state)
+    if not rs.competitive_supplementary:
+        raise ValueError('Competitive supplementary selection is only available in competitive rulesets')
+    from bangbang.gameplay.modifiers import guild_combat
+    group = int(group)
+    if db is not None:
+        from bangbang.services import guild_service
+        chosen = guild_service.select_competitive_supplementary(db, group, profile=profile, state=state)
+    elif group == 0:
+        chosen = {}
+    else:
+        spec = guild_combat.supplementary_spec(group)
+        if spec is None:
+            raise ValueError(f'Invalid supplementary skill group: {group}')
+        lvl = int(guild_combat.supplementary_catalog().get('competitive_level', 9))
+        chosen = {'1': dict(group=int(spec['group']), level=lvl, skill=int(spec['competitive_skill_id']))}
+    build = dict(state.get('guild_build') or {})
+    if '1' in chosen:
+        build['1'] = dict(chosen['1'])
+    else:
+        build.pop('1', None)
+    state['guild_build'] = build
+    return guild_combat.command(build)
+
+
+def supplementary_command(state):
+    from bangbang.gameplay.modifiers import guild_combat
+    return guild_combat.command(state.get('guild_build') or {})

@@ -1,6 +1,12 @@
 // CrystalTool.getSchemeAttrDesc/getCrystalSchemeTotalLevel: sum by (type,valueType),
 // display one decimal with a trailing zero removed. This is draft preview only.
 export const CRYSTAL_ATTRIBUTE_NAMES={2:'Phòng thủ',4:'Tấn công vật lý',5:'Tấn công năng lượng',6:'Giáp vật lý',7:'Giáp năng lượng',8:'Xuyên giáp vật lý',9:'Xuyên giáp năng lượng',10:'Tốc độ bắn',11:'Tốc độ di chuyển',12:'HP',16:'Hồi chiêu kỹ năng tank',26:'Hồi HP mỗi 5 giây',27:'Chí mạng đánh thường',28:'Hút máu đánh thường',29:'Hút máu kỹ năng'};
+export const COMPETITIVE_ATTRIBUTE_IDS=Object.freeze([4,5,26,28,29,12,8,9,27,6,7,11,10,16]);
+export const COMPETITIVE_COLOR_ATTRIBUTES=Object.freeze({
+ 2:Object.freeze([4,5,26,28,29]),
+ 3:Object.freeze([12,8,9,27]),
+ 4:Object.freeze([6,7,11,10,16])
+});
 export function crystalAttributeText(type,valueType,value){
  const v=Number(value),scaled=valueType===2?v*100:v;
  return `${CRYSTAL_ATTRIBUTE_NAMES[type]||`Thuộc tính ${type}`}: ${v<0?'':'+'}${scaled.toFixed(1).replace(/\.0$/,'')}${valueType===2?'%':''}`;

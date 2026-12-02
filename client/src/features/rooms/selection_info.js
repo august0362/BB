@@ -23,8 +23,10 @@ export function selectionTankInfo(catalog,tank) {
     const prior=byId.get(skill.skillId);
     if(!prior||(skill.sourceOrdinal??0)>=(prior.sourceOrdinal??0))byId.set(skill.skillId,skill);
   }
-  return {name:nativeText(name),intro:nativeText([TYPE_TEXT[base.type],role].filter(Boolean).join('\n')),
-    // Current native server makes skins appearance-only. Keep base mechanics,
+  const skinNote=skin?'Trang phục: Ngoại hình thuần túy trong PvP (không cộng chỉ số).':'';
+  return {name:nativeText(name),intro:nativeText([TYPE_TEXT[base.type],role,skinNote].filter(Boolean).join('\n')),
+    skinCosmeticOnlyPvp:!!skin,
+    // Competitive PvP makes skins cosmetic-only. Keep base mechanics,
     // while retaining the skin's native icon/name for the same existing slot.
     skills:[ids.nSkill4>0?'nSkill4':'nSkill3','nSkill1','nSkill2'].map(key=>{
       const id=ids[key],skill=byId.get(id),appearance=byId.get(overrides?.[key])||skill;

@@ -1,4 +1,5 @@
 import {fetchCatalogJson} from '../catalog_cache.ts';
+import {mergeM10ABattleCatalog, mergeM10AHudCatalog, mergeM10AMenuCatalog} from './m10a_combat_overlay.js';
 
 // M31 exact Vietnamese display overrides. Never translate player names,
 // filenames, IDs, stats, raw templates or source audit/native* fields.
@@ -66,13 +67,13 @@ export function mergeM81331BattleLocale(catalog,locale){
     if(translated!==row.base.szName)catalog.tanks[id]={...row,base:{...row.base,szName:translated}};
   }
   catalog.localizedText={...catalog.localizedText,...locale.translations};
-  return catalog;
+  return mergeM10ABattleCatalog(catalog);
 }
 
 export function mergeM81331HudLocale(hud,locale){
   applyRows(hud.skills,locale.scoped.menu?.hudSkills);
   hud.localizedText={...hud.localizedText,...locale.translations};
-  return hud;
+  return mergeM10AHudCatalog(hud);
 }
 
 export function mergeM81331MenuLocale(ui,locale){
@@ -82,7 +83,7 @@ export function mergeM81331MenuLocale(ui,locale){
   mergeM81331HudLocale(ui.hud,locale);
   for(const table of ['cosmetics','guildItems','guildLevels','guildSkills','military'])
     translateNamedRows(ui.account?.[table],locale);
-  return ui;
+  return mergeM10AMenuCatalog(ui);
 }
 
 /** NPC actor names can arrive from the native wire. Translate only when they

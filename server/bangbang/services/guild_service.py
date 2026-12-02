@@ -129,10 +129,12 @@ def name_checked(name):
 
 @lru_cache(maxsize=4)
 def tables(path):
+    from bangbang.persistence import template_repo
     skills = {(int(r['nGuildSkillId']), int(r['nLevel'])): r
-              for r in storage.template_rows('GuildSkillTemplate_table.xml')}
+              for r in template_repo.table_rows_merged('GuildSkillTemplate_table.xml')}
     levels = {int(r['nLevel']): r for r in storage.template_rows('GuildTemplate_table.xml')}
-    types = {int(r['nId']): int(r.get('nType', 0)) for r in storage.template_rows('SkillTemplate_table.xml')}
+    types = {int(r['nId']): int(r.get('nType', 0))
+             for r in template_repo.table_rows_merged('SkillTemplate_table.xml')}
     return skills, levels, types
 
 
@@ -140,18 +142,148 @@ def config():
     return tables(str(storage.database_path()))
 
 
-def battle_build(db, profile=None):
-    """Freeze the equipped, learned, researched build at match entry."""
-    a, mine = account(db, profile), member(db, profile)
-    if mine is None:
+def supplementary_catalog():
+    from bangbang.gameplay.modifiers.guild_combat import supplementary_catalog as _cat
+    return _cat()
+
+
+def supplementary_groups():
+    from bangbang.gameplay.modifiers.guild_combat import supplementary_groups as _groups
+    return _groups()
+
+
+def _is_pve_room(state):
+    if not isinstance(state, dict):
+        return False
+    room = state.get('room')
+    if not isinstance(room, dict):
+        return False
+    from bangbang.engine.ruleset import resolve_ruleset
+    return not resolve_ruleset(
+        room.get('map_id'),
+        room_type=room.get('room_type'),
+        mode=room.get('mode'),
+    ).competitive_supplementary
+
+
+def _pve_flags(a):
+    return int(a.get('pve_flags', a.get('flags', 0)))
+
+
+def _pve_slot1_entry(a):
+    if 'pve_slot_1' in a:
+        return a['pve_slot_1']
+    if a.get('competitive_slot_1') is not None:
+        return None
+    return a.get('slots', {}).get('1')
+
+
+def _resolve_pve_slot1(a, researched):
+    entry = _pve_slot1_entry(a)
+    if not entry or not (_pve_flags(a) & (1 << 1)):
+        return None
+    group, selected = int(entry[0]), int(entry[1])
+    level = min(selected, a['learned'].get(str(group), 0), researched.get(str(group), 0))
+    row = config()[0].get((group, level))
+    if not row:
+        return None
+    return dict(group=group, level=level, skill=int(row['nSkillTpltPvpId']))
+
+
+def competitive_supplementary_build(db, profile=None, *, selected_group=None):
+    """Return fixed Balance V1 competitive slot '1' build without requiring guild membership."""
+    from bangbang.gameplay.modifiers.guild_combat import supplementary_spec
+    if selected_group is None:
+        a = account(db, profile)
+        selected_group = a.get('competitive_slot_1')
+        if selected_group is None:
+            slot1 = a.get('slots', {}).get('1')
+            if slot1:
+                selected_group = int(slot1[0])
+    if not selected_group:
         return {}
-    researched = guild(db, mine['guild'])['research']
+    spec = supplementary_spec(int(selected_group))
+    if spec is None:
+        raise ValueError('Kỹ năng bổ trợ không hợp lệ.')
+    lvl = int(supplementary_catalog().get('competitive_level', 9))
+    return {'1': dict(group=int(spec['group']), level=lvl, skill=int(spec['competitive_skill_id']))}
+
+
+def select_competitive_supplementary(db, group, profile=None, *, state=None):
+    """Freely equip any of the 16 supplementary skills before match start; locked in battle."""
+    if isinstance(state, dict) and state.get('battle'):
+        raise ValueError('Không thể đổi kỹ năng bổ trợ khi trận đấu đã bắt đầu.')
+    from bangbang.gameplay.modifiers.guild_combat import supplementary_spec
+    group = int(group)
+    a = account(db, profile)
+    if 'pve_flags' not in a:
+        a['pve_flags'] = int(a.get('flags', 0))
+    if 'pve_slot_1' not in a and '1' in a.get('slots', {}) and a.get('competitive_slot_1') is None:
+        a['pve_slot_1'] = list(a['slots']['1'])
+    if group == 0:
+        a.pop('competitive_slot_1', None)
+        a['slots'].pop('1', None)
+        save_account(db, a, profile)
+        return {}
+    spec = supplementary_spec(group)
+    if spec is None:
+        raise ValueError('Kỹ năng bổ trợ không hợp lệ.')
+    lvl = int(supplementary_catalog().get('competitive_level', 9))
+    a['competitive_slot_1'] = group
+    a['slots']['1'] = [group, lvl]
+    a['flags'] = int(a.get('flags', 0)) | (1 << 1)
+    save_account(db, a, profile)
+    return {'1': dict(group=group, level=lvl, skill=int(spec['competitive_skill_id']))}
+
+
+def battle_build(db, profile=None, *, competitive=None, ruleset=None, state=None):
+    """Freeze the equipped build at match entry, separating PvP competitive from PvE guild progression."""
+    if ruleset is not None:
+        from bangbang.engine.ruleset import CombatRuleset
+        competitive = bool(CombatRuleset.from_dict(ruleset).competitive_supplementary)
+    elif competitive is None and isinstance(state, dict) and (state.get('room') or state.get('ruleset')):
+        from bangbang.engine.ruleset import get_arena_ruleset
+        competitive = bool(get_arena_ruleset(state).competitive_supplementary)
+
+    a, mine = account(db, profile), member(db, profile)
+    if competitive is True:
+        return competitive_supplementary_build(db, profile)
+
     equipped = {}
-    for slot, (group, selected) in a['slots'].items():
-        level = min(selected, a['learned'].get(str(group), 0), researched.get(str(group), 0))
-        row = config()[0].get((group, level))
-        if row and int(slot) in SLOTS and a['flags'] & (1 << int(slot)):
-            equipped[slot] = dict(group=group, level=level, skill=int(row['nSkillTpltPvpId']))
+    pve_slot1 = None
+    if mine is not None:
+        researched = guild(db, mine['guild'])['research']
+        pve_flags = _pve_flags(a)
+        pve_slot1 = _resolve_pve_slot1(a, researched)
+        if pve_slot1 is not None:
+            equipped['1'] = pve_slot1
+        for slot, (group, selected) in a['slots'].items():
+            if str(slot) == '1':
+                continue
+            level = min(selected, a['learned'].get(str(group), 0), researched.get(str(group), 0))
+            row = config()[0].get((group, level))
+            if row and int(slot) in SLOTS and pve_flags & (1 << int(slot)):
+                equipped[slot] = dict(group=group, level=level, skill=int(row['nSkillTpltPvpId']))
+
+    if competitive is False:
+        return equipped
+
+    # Default (ruleset resolved later at arena start): preserve PvE build and carry any
+    # competitive-only slot '1' choice tagged with pve_fallback so PvE never leaks free unlocks.
+    comp_group = a.get('competitive_slot_1')
+    if comp_group is not None:
+        from bangbang.gameplay.modifiers.guild_combat import supplementary_spec
+        spec = supplementary_spec(int(comp_group))
+        if spec is not None:
+            if pve_slot1 is None or pve_slot1['group'] != int(comp_group):
+                lvl = int(supplementary_catalog().get('competitive_level', 9))
+                equipped['1'] = dict(
+                    group=int(spec['group']),
+                    level=lvl,
+                    skill=int(spec['competitive_skill_id']),
+                    competitive_only=True,
+                    pve_fallback=pve_slot1,
+                )
     return equipped
 
 
@@ -256,19 +388,25 @@ def skills(db, state, mid, values):
         a['learned'][str(group)] = level
     elif mid == 321:
         slot = values[0]
-        if slot not in SLOTS or a['flags'] & (1 << slot):
+        pve_flags = _pve_flags(a)
+        if slot not in SLOTS or pve_flags & (1 << slot):
             raise ValueError('Ô kỹ năng không hợp lệ hoặc đã mở.')
         cost = 750 * SLOTS.index(slot)**2
         if mine['merit'] < cost:
             raise ValueError('Không đủ cống hiến mở ô kỹ năng.')
         mine['merit'] -= cost
-        a['flags'] |= 1 << slot
+        a['pve_flags'] = pve_flags | (1 << slot)
+        a['flags'] = int(a.get('flags', 0)) | (1 << slot)
     else:
         slot, group, level = values
-        if slot not in SLOTS or not a['flags'] & (1 << slot):
+        pve_flags = _pve_flags(a)
+        if slot not in SLOTS or not pve_flags & (1 << slot):
             raise ValueError('Ô kỹ năng chưa mở.')
         if group == level == 0:
             a['slots'].pop(str(slot), None)
+            if slot == 1:
+                a['pve_slot_1'] = None
+                a.pop('competitive_slot_1', None)
         else:
             maximum = min(a['learned'].get(str(group), 0), g['research'].get(str(group), 0))
             if not 1 <= level <= a['learned'].get(str(group),0) or maximum==0:
@@ -283,6 +421,9 @@ def skills(db, state, mid, values):
             if any(int(k) != slot and v[0] == group for k, v in a['slots'].items()):
                 raise ValueError('Kỹ năng này đã được xếp ở ô khác.')
             a['slots'][str(slot)] = [group, level]
+            if slot == 1:
+                a['pve_slot_1'] = [group, level]
+                a['competitive_slot_1'] = group
     save(db, 'guild_members', mine)
     save_account(db, a)
 
@@ -475,10 +616,28 @@ def mutate(db, state, mid, payload, online=()):
                            (gid, profile, inviter[:100]))
                 packets.append(wallet.tip(mid, 'Đã gửi đơn xin vào Guild.'))
         return gid, packets, events
+    if mid == 322:
+        values = [r.number() for _ in range(3)]
+        r.end()
+        slot, group, level = values
+        if slot == 1 and not _is_pve_room(state):
+            mine_opt = member(db)
+            if mine_opt is not None and group > 0:
+                a_opt = account(db)
+                g_opt = guild(db, mine_opt['guild'])
+                max_pve = min(a_opt['learned'].get(str(group), 0), g_opt['research'].get(str(group), 0))
+                if (_pve_flags(a_opt) & (1 << 1)) and 1 <= level <= max_pve:
+                    skills(db, state, 322, values)
+                    return mine_opt['guild'], packets, events
+            select_competitive_supplementary(db, group, state=state)
+            return (mine_opt['guild'] if mine_opt is not None else None), packets, events
+        mine, g = require_member(db)
+        skills(db, state, 322, values)
+        return g['id'], packets, events
     mine, g = require_member(db)
     gid = g['id']
-    if mid in (320, 321, 322):
-        values = [r.number() for _ in range(3 if mid == 322 else 1)]
+    if mid in (320, 321):
+        values = [r.number()]
         r.end()
         skills(db, state, mid, values)
     elif mid == 672:

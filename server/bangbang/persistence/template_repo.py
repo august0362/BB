@@ -8,7 +8,46 @@ Missing fields remain absent. Consumers must not silently invent a stat/skill.
 from __future__ import annotations
 
 from functools import lru_cache
+import json
 from bangbang.persistence.storage import template_rows, database_path
+
+_OVERLAY_KEYS = {
+    'GuildSkillTemplate_table.xml': ('nGuildSkillId', 'nLevel'),
+    'SkillTemplate_table.xml': ('nId',),
+    'BuffTemplate_table.xml': ('nBuffId',),
+    'SceneItem_Templet.xml': ('nItemId',),
+    'PropsTemplate_table.xml': ('nTemplateId',),
+}
+_OVERLAY_FILES = ('supplementary_skills.json', 'map_buffs_v1.json')
+
+
+@lru_cache(maxsize=4)
+def _load_overlay_json(name: str) -> dict:
+    from bangbang.application.paths import GAMEPLAY_DATA_DIR
+    return json.loads((GAMEPLAY_DATA_DIR / name).read_text(encoding='utf-8'))
+
+
+def _merge_m10a_overlays(filename: str, rows: tuple[dict[str, str], ...]) -> tuple[dict[str, str], ...]:
+    """Apply read-only in-memory M10A Balance V1 additions without mutating SQLite."""
+    key_fields = _OVERLAY_KEYS.get(filename)
+    if key_fields is None:
+        return rows
+    additions = []
+    for name in _OVERLAY_FILES:
+        entries = _load_overlay_json(name).get('template_overlays', {}).get(filename)
+        if entries:
+            additions.extend(entries)
+    if not additions:
+        return rows
+    result = [dict(row) for row in rows]
+    existing = {tuple(row.get(k) for k in key_fields) for row in result}
+    for entry in additions:
+        row = {k: str(v) for k, v in entry.items() if v is not None}
+        key = tuple(row.get(k) for k in key_fields)
+        if key not in existing:
+            result.append(row)
+            existing.add(key)
+    return tuple(result)
 
 
 class _TableRows(tuple):
@@ -28,21 +67,30 @@ class _TableRows(tuple):
         return self.indexes[field].get(str(value), ())
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=32)
 def _rows(filename: str, database: str) -> tuple[dict[str, str], ...]:
     from bangbang.gameplay.modes.world_boss.data import merge_rows
-    return _TableRows(merge_rows(filename, template_rows(filename)))
+    merged = merge_rows(filename, template_rows(filename))
+    return _TableRows(_merge_m10a_overlays(filename, merged))
+
+
+def table_rows_merged(filename: str) -> tuple[dict[str, str], ...]:
+    """Return read-only cached rows including World Boss and M10A in-memory overlays."""
+    return _rows(filename, str(database_path()))
 
 
 def preload():
     """Read static combat tables before accepting players, not on first hit."""
+    for name in _OVERLAY_FILES:
+        _load_overlay_json(name)
     database = str(database_path())
     # World Boss NPCs spawn after the native introduction. Warm their three
     # static tables here, before accepting sockets, rather than opening SQLite
     # for the first spawn/fireball inside a live combat tick.
     for table in ('TankBase', 'TankUp', 'TankStrengthen', 'Skill', 'Effect', 'Buff',
-                  'AINpc', 'AINpcArms', 'AINpcLevel'):
+                  'GuildSkill', 'Props', 'AINpc', 'AINpcArms', 'AINpcLevel'):
         _rows(table + 'Template_table.xml', database)
+    _rows('SceneItem_Templet.xml', database)
 
 
 @lru_cache(maxsize=4096)

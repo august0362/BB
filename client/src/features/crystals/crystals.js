@@ -1,4 +1,6 @@
 import {crystalBoardPreview,crystalAttributeText,CRYSTAL_DIALOG_GEOMETRY,crystalSaleWindow} from './crystal_attributes.js';
+import {COMPETITIVE_CRYSTAL_CONFIG,COMPETITIVE_TYPE_BY_ID,createCompetitiveCrystalState,
+  competitiveTypeLabel,competitiveBoardPreview,validateCompetitiveBoard,upgradeCompetitiveCrystal} from './competitive_crystals.js';
 import {createNativePanel} from '../lobby/native_panel.js';
 import {createCommonAsk,createMessageBox} from '../lobby/common_ask.js';
 import {M84_CRYSTAL_STYLE,crystalRecommendationTank,crystalRecommendationTanks,
@@ -62,6 +64,25 @@ const STYLE = `
 .cr-native .cr-page-boards .cr-board-toolbar>.cr-native-rename{left:217px;top:78px}
 .cr-native .cr-scheme-name{font-size:12px;color:#fdfdfd;font-weight:bold;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.cr-scheme-label{text-align:right;font-size:16px;font-weight:bold;color:#bddde6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cr-scheme-list{overflow:hidden}
 .cr-native .cr-native-check{appearance:none;border:0;border-radius:0;padding:0;margin:0;background-color:transparent;background-size:100% 100%;cursor:pointer}.cr-native .cr-native-check:disabled{opacity:.5;cursor:default}.cr-native .cr-native-check:focus-visible,.cr-native .cr-native-button:focus-visible{outline:2px solid #ffe88a;outline-offset:1px}
+.m8-crystals .cr-mode-switch{display:flex;gap:.4rem;align-items:center;margin:.35rem 0}
+.m8-crystals .cr-mode-switch button.is-active{outline:2px solid #efca68;background:#0d4966;color:#fff}
+.cr-native .cr-mode-switch{position:absolute;right:20px;top:37px;margin:0;z-index:4}
+.cr-native .cr-mode-switch button{font:bold 11px Tahoma,sans-serif;padding:4px 9px;background:#072a3d;color:#bddde6;border:1px solid #4ca6cf;cursor:pointer}
+.m8-crystals .cr-comp-banner{padding:.45rem .65rem;margin:.35rem 0;border:1px solid #4ca6cf88;border-radius:5px;background:#05283a99;font-size:12px;line-height:1.4;color:#d6f3ff}
+.cr-native .cr-page-competitive .cr-comp-banner{position:absolute;left:262px;top:72px;width:520px;margin:0;padding:4px 8px;box-sizing:border-box;font-size:11px;z-index:2}
+.cr-native .cr-page-competitive .cr-comp-workspace{position:relative;width:954px;height:550px}
+.cr-native .cr-page-competitive .cr-board{position:absolute;left:259px;top:130px;width:526px;height:360px}
+.cr-native .cr-page-competitive .cr-comp-catalog{position:absolute;left:10px;top:74px;width:244px;height:418px;display:flex;flex-direction:column;gap:4px;z-index:2}
+.cr-native .cr-page-competitive .cr-comp-list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.cr-native .cr-page-competitive .cr-comp-summary{position:absolute;left:792px;top:114px;width:152px;height:382px;overflow:auto;padding:6px;box-sizing:border-box;background:#052030cc;border:1px solid #4ca6cf66;border-radius:4px;font-size:11px;line-height:1.45;white-space:pre-line}
+.m8-crystals .cr-comp-item{display:flex;align-items:center;gap:.45rem;padding:.35rem .45rem;border:1px solid #4ca6cf55;border-radius:4px;background:#062130cc}
+.m8-crystals .cr-comp-equip{flex:1;display:flex;align-items:center;gap:.4rem;background:transparent;border:0;color:inherit;text-align:left;padding:0;cursor:pointer;min-width:0}
+.m8-crystals .cr-comp-equip:disabled{opacity:.5;cursor:default}
+.m8-crystals .cr-comp-upgrade{flex:0 0 auto;padding:3px 6px;font-size:11px;border:1px solid #efca68aa;background:#16425b;color:#ffe9a8;border-radius:3px;cursor:pointer}
+.m8-crystals .cr-comp-upgrade:disabled{opacity:.45;cursor:default;border-color:#63878d55;color:#9bb6bf}
+.m8-crystals .cr-comp-meta{display:flex;flex-direction:column;min-width:0;font-size:11px;line-height:1.3}
+.m8-crystals .cr-comp-level{color:#ffe59c;font-weight:bold}
+.m8-crystals .cr-comp-caps{margin-top:.5rem;padding-top:.4rem;border-top:1px solid #4ca6cf44;color:#9fd8ee;font-size:11px}
 `;
 
 /** Mounted outside the battle renderer. All mutations use the authenticated
@@ -69,11 +90,13 @@ const STYLE = `
  * the actual acknowledgement and matching native board snapshot arrive.
  */
 export class M8Crystals {
-  constructor({host, client, catalog, assets, run, onClose = () => {}, onStageSize = () => {}}) {
+  constructor({host, client, catalog, assets, run, mode = 'competitive', onClose = () => {}, onStageSize = () => {}}) {
     this.onClose = onClose; this.onStageSize=onStageSize; this.host = host; this.client = client; this.catalog = catalog; this.assets = assets;
     this.run = run || (work => work()); this.snapshot = null; this.disposed = false;
     this.epoch = 0; this.identity = null; this.pending = ''; this.notice = '';
     this.connectionGeneration = client.generation;
+    this.mode = mode === 'pve' ? 'pve' : 'competitive';
+    this.competitive = null;
     this.tab = 'boards'; this.boardId = null; this.drafts = {}; this.names = {};
     this.selectedSlot = null; this.itemType = 0; this.tankUuid = '';
     this.recommendation=false;this.recommendLevel=3;this.recommendTankId=null;
@@ -152,6 +175,7 @@ export class M8Crystals {
     const identity = snapshot.accountId ?? snapshot.meta?.character?.accountId ?? null;
     if (identity !== this.identity || this.client.generation !== this.connectionGeneration) {
       this.epoch += 1; this.identity = identity; this.boardId = null; this.drafts = {};
+      this.competitive = null;
       this.names = {}; this.sellCounts = {}; this.sellSelection=null; this.closePrompt=false; this.pending = ''; this.notice = ''; this.tankUuid = '';
       this.recommendation=false;this.recommendLevel=3;this.recommendTankId=null;this.auxDialog=null;
       this.releaseRecommendationPortrait();
@@ -171,6 +195,9 @@ export class M8Crystals {
       this.boardId=this.crystals.boards[primary?.crystalSchemeId]?.boardId??Object.values(this.crystals.boards)[0]?.boardId??null;
     }
     if (!owned.some(t => t.uuid === this.tankUuid)) this.tankUuid = (owned.find(t => t.selected) || owned[0])?.uuid || '';
+    if (!this.competitive && this.crystals.detailsReady) {
+      this.competitive = createCompetitiveCrystalState(this.meta, this.crystals, this.catalog?.slots);
+    }
     const recommendation=crystalRecommendationTank(this.meta,this.recommendTankId);
     this.recommendTankId=recommendation?.tankId??null;
     const renderKey=JSON.stringify([identity,this.client.generation,snapshot.phase,snapshot.play?.phase,snapshot.play?.busy,
@@ -371,6 +398,199 @@ export class M8Crystals {
       });
   }
 
+  setMode(mode) {
+    if (this.pending) return;
+    this.mode = mode === 'pve' ? 'pve' : 'competitive';
+    this.tab = 'boards';
+    this.selectedSlot = null;
+    this.notice = '';
+    if (this.mode === 'competitive' && !this.competitive) {
+      this.competitive = createCompetitiveCrystalState(this.meta, this.crystals, this.catalog?.slots);
+    }
+    this.render();
+  }
+
+  get competitiveBoard() {
+    if (!this.competitive) this.competitive = createCompetitiveCrystalState(this.meta, this.crystals, this.catalog?.slots);
+    return this.competitive.boards[this.competitive.activeBoardId] || Object.values(this.competitive.boards)[0];
+  }
+
+  get competitiveSilver() {
+    return Math.max(0, Number(this.meta.character?.currency?.silver || 0) - (this.competitive?.spentSilver || 0));
+  }
+
+  equipCompetitiveCrystal(typeId) {
+    if (!this.mutable) return;
+    const type = COMPETITIVE_TYPE_BY_ID[typeId];
+    const board = this.competitiveBoard;
+    if (!type || !board) return;
+    const slots = [...board.slots];
+    const preferred = this.catalog.slots.find(s => s.position === this.selectedSlot
+      && s.type === type.color && !slots[s.position - 1]);
+    const slot = preferred || this.catalog.slots.find(s => s.type === type.color && !slots[s.position - 1]);
+    if (!slot) { this.notice = 'Không còn ô trống cùng màu (tối đa 10 ô mỗi màu).'; this.render(); return; }
+    slots[slot.position - 1] = typeId;
+    const check = validateCompetitiveBoard(slots, this.competitive, this.catalog.slots);
+    if (!check.valid) { this.notice = check.errors[0]; this.render(); return; }
+    board.slots = slots;
+    this.selectedSlot = null;
+    this.notice = '';
+    this.render();
+  }
+
+  clickCompetitiveSlot(position) {
+    if (!this.mutable) return;
+    const board = this.competitiveBoard;
+    if (!board) return;
+    const slots = [...board.slots];
+    if (slots[position - 1]) {
+      slots[position - 1] = null;
+      board.slots = slots;
+      this.selectedSlot = null;
+    } else {
+      this.selectedSlot = position;
+      this.itemType = this.catalog.slots.find(s => s.position === position)?.type || 0;
+    }
+    this.notice = '';
+    this.render();
+  }
+
+  clearCompetitiveBoard() {
+    if (!this.mutable) return;
+    const board = this.competitiveBoard;
+    if (!board) return;
+    board.slots = Array(30).fill(null);
+    this.selectedSlot = null;
+    this.notice = 'Đã làm trống bảng tinh thể thi đấu (đổi miễn phí ngoài trận).';
+    this.render();
+  }
+
+  upgradeCompetitive(typeId) {
+    if (!this.mutable) return;
+    if (!this.competitive) this.competitive = createCompetitiveCrystalState(this.meta, this.crystals, this.catalog?.slots);
+    const result = upgradeCompetitiveCrystal(this.competitive, typeId, this.competitiveSilver);
+    if (!result.ok) {
+      this.notice = result.error;
+      this.render();
+      return;
+    }
+    this.competitive = result.state;
+    const type = COMPETITIVE_TYPE_BY_ID[typeId];
+    this.notice = `Đã nâng cấp ${type.nameVi} lên Lv${result.nextLevel} (100% thành công · ${result.cost} xu khóa tạm thời).`;
+    this.render();
+  }
+
+  renderCompetitiveBoards(section) {
+    const board = this.competitiveBoard;
+    const background = this.nativePanel ? this.assets.get('crystal.background') : null;
+    if (background) section.prepend(assetImage(background, '', 'cr-native-background'));
+    const banner = element('div',
+      'Chế độ Thi đấu (PvP) · 30 ô mở sẵn · 14 loại tinh thể · Lv1→Lv3 chắc chắn 100% (không gacha) · Đổi miễn phí ngoài trận (chỉ số & giá tạm thời)',
+      'cr-comp-banner');
+    banner.dataset.testid = 'cr-comp-banner';
+    section.append(banner);
+    const workspace = element('div', null, 'cr-workspace cr-comp-workspace');
+    const catalogWrap = element('div', null, 'cr-comp-catalog');
+    const boardKeys = Object.values(this.competitive.boards);
+    const boardRow = element('div', null, 'cr-toolbar');
+    const boardSelect = selectInput(boardKeys.map(b => ({value: b.boardId, label: b.name || `Bảng ${b.boardId}`})),
+      board.boardId, 'Bảng thi đấu');
+    boardSelect.dataset.crFocus = 'comp-board';
+    boardSelect.disabled = !!this.pending;
+    boardSelect.addEventListener('change', () => {
+      this.competitive.activeBoardId = Number(boardSelect.value);
+      this.selectedSlot = null;
+      this.render();
+    });
+    const filter = selectInput(Object.entries(TYPE_NAMES).map(([value, label]) => ({value, label})),
+      this.itemType, 'Lọc màu');
+    filter.dataset.crFocus = 'comp-filter';
+    filter.addEventListener('change', () => { this.itemType = Number(filter.value); this.render(); });
+    boardRow.append(boardSelect, filter, this.button('Xóa bảng', () => this.clearCompetitiveBoard(),
+      {disabled: !this.mutable, testId: 'cr-comp-clear'}));
+    catalogWrap.append(boardRow);
+    const list = element('div', null, 'cr-comp-list');
+    list.setAttribute('aria-label', '14 loại tinh thể thi đấu');
+    const silver = this.competitiveSilver;
+    const shown = COMPETITIVE_CRYSTAL_CONFIG.types.filter(t => !this.itemType || t.color === this.itemType);
+    for (const type of shown) {
+      const lv = this.competitive.levels[type.id] || 1;
+      const nativeItem = this.catalog.items[type.nativeLv5ItemId];
+      const costSpec = COMPETITIVE_CRYSTAL_CONFIG.upgradeCosts[lv] || null;
+      const row = element('div', null, 'cr-comp-item');
+      row.dataset.testid = `cr-comp-type-${type.id}`;
+      const equip = this.button('', () => this.equipCompetitiveCrystal(type.id), {
+        disabled: !this.mutable,
+        className: 'cr-comp-equip',
+        testId: `cr-comp-equip-${type.id}`,
+        title: `${type.nameVi} (Lv${lv}/3) — Bấm để lắp vào ô ${TYPE_NAMES[type.color]}`,
+      });
+      if (nativeItem?.icon) equip.append(assetImage(nativeItem.icon, '', 'cr-icon'));
+      const meta = element('span', null, 'cr-comp-meta');
+      meta.append(
+        element('span', `${type.nameVi} · Lv${lv}/3`, 'cr-comp-level'),
+        element('span', competitiveTypeLabel(type.id, lv)),
+      );
+      equip.append(meta);
+      const upgradeLabel = costSpec ? `↑Lv${costSpec.toLevel} (${costSpec.amount})` : 'Tối đa';
+      const upgradeBtn = this.button(upgradeLabel, () => this.upgradeCompetitive(type.id), {
+        disabled: !this.mutable || !costSpec || silver < costSpec.amount,
+        className: 'cr-comp-upgrade',
+        testId: `cr-comp-upgrade-${type.id}`,
+        title: costSpec
+          ? `Nâng cấp chắc chắn lên Lv${costSpec.toLevel} (${costSpec.amount} xu khóa tạm thời, 0% thất bại)`
+          : 'Đã đạt cấp tối đa Lv3',
+      });
+      row.append(equip, upgradeBtn);
+      list.append(row);
+    }
+    catalogWrap.append(list);
+
+    const boardEl = element('div', null, 'cr-board');
+    boardEl.setAttribute('aria-label', '30 ô tinh thể thi đấu');
+    boardEl.append(assetImage(this.catalog.layout.background, '', 'cr-board-art'));
+    for (const slot of this.catalog.slots) {
+      const typeId = board.slots[slot.position - 1];
+      const type = typeId ? COMPETITIVE_TYPE_BY_ID[typeId] : null;
+      const lv = type ? (this.competitive.levels[type.id] || 1) : 0;
+      const nativeItem = type ? this.catalog.items[type.nativeLv5ItemId] : null;
+      const label = type
+        ? `Ô ${slot.position}: ${type.nameVi} Lv${lv}. Bấm để gỡ.`
+        : `Ô ${slot.position}, màu ${TYPE_NAMES[slot.type]}, đã mở khóa, trống.`;
+      const btn = this.button('', () => this.clickCompetitiveSlot(slot.position), {
+        disabled: !this.mutable,
+        className: `cr-slot${this.selectedSlot === slot.position ? ' is-selected' : ''}`,
+        title: label,
+        testId: `cr-comp-slot-${slot.position}`,
+      });
+      btn.setAttribute('aria-label', label);
+      Object.assign(btn.style, {
+        left: `${slot.x / this.catalog.layout.width * 100}%`,
+        top: `${slot.y / this.catalog.layout.height * 100}%`,
+        width: `${this.catalog.layout.slotWidth / this.catalog.layout.width * 100}%`,
+        height: `${this.catalog.layout.slotHeight / this.catalog.layout.height * 100}%`,
+      });
+      btn.append(assetImage(this.catalog.layout.grids[slot.type], '', 'cr-grid'));
+      if (type) {
+        if (nativeItem?.icon) btn.append(assetImage(nativeItem.icon, '', 'cr-slot-icon'));
+        btn.append(element('span', `Lv${lv}`, 'cr-slot-level'));
+      }
+      boardEl.append(btn);
+    }
+
+    const preview = competitiveBoardPreview(board.slots, this.competitive);
+    const summary = element('div', null, 'cr-comp-summary');
+    summary.dataset.testid = 'cr-comp-summary';
+    summary.append(
+      element('strong', `Thi đấu · Lv ${preview.level}/${preview.maxLevel}`),
+      note(`Ô đã lắp: ${preview.filledSlots}/${preview.maxSlots} (mở sẵn)`),
+      note(preview.text || 'Chưa lắp tinh thể nào.'),
+      note('Giới hạn PvP: Giảm hồi chiêu tối đa 45% · Chí mạng tối đa 100%. Bảng cố định khi vào trận.', 'cr-comp-caps'),
+    );
+    workspace.append(catalogWrap, boardEl, summary);
+    section.append(workspace);
+  }
+
   render() {
     if (this.disposed) return;
     if(this.tab!=='boards'||!this.recommendation)this.releaseRecommendationPortrait();
@@ -379,28 +599,43 @@ export class M8Crystals {
     const focused = document.activeElement;
     const focusKey = this.content.contains(focused) ? focused.dataset.crFocus : null;
     const caret = focusKey && typeof focused.selectionStart === 'number' ? focused.selectionStart : null;
-    const section = element('div',null,'cr-page cr-page-'+this.tab);
-    if(this.nativePanel){const g=CRYSTAL_DIALOG_GEOMETRY[this.tab];section.style.width=g.contentWidth+'px';section.style.height=g.contentHeight+'px';}
+    const pageClass = this.mode === 'competitive' ? 'cr-page cr-page-competitive' : 'cr-page cr-page-'+this.tab;
+    const section = element('div',null,pageClass);
+    if(this.nativePanel){const g=CRYSTAL_DIALOG_GEOMETRY[this.mode==='competitive'?'boards':this.tab];section.style.width=g.contentWidth+'px';section.style.height=g.contentHeight+'px';}
     const heading = element('div', null, 'cr-toolbar cr-heading');
     heading.append(element('h3', 'Tinh thể'), element('span',
-      `Xu khóa: ${numberText(this.meta.character?.currency?.silver)} · Mảnh: ${numberText(this.pieces)}`, 'cr-summary'));
+      `Xu khóa: ${numberText(this.mode === 'competitive' ? this.competitiveSilver : this.meta.character?.currency?.silver)} · Mảnh: ${numberText(this.pieces)}`, 'cr-summary'));
     section.append(heading);
-    const tabs = element('div', null, 'cr-tabs');
-    for (const [id, label] of [['boards', 'Bảng tinh thể'], ['craft', 'Chế tạo'], ['exchange', 'Đổi tinh thể'], ['sell', 'Bán tinh thể']]) {
-      const b = this.button(label, () => { this.tab = id;if(id==='boards')this.recommendation=false; this.notice = ''; this.render(); },
-        {className: this.tab === id ? 'is-active' : '', testId: `cr-tab-${id}`});
-      b.setAttribute('aria-pressed', String(this.tab === id)); tabs.append(b);
+    const modeSwitch = element('div', null, 'cr-mode-switch');
+    for (const [m, label] of [['competitive', 'Thi đấu PvP (Lv1–3)'], ['pve', 'PvE (Lv1–5)']]) {
+      const b = this.button(label, () => this.setMode(m),
+        {className: this.mode === m ? 'is-active' : '', testId: `cr-mode-${m}`, disabled: !!this.pending});
+      b.setAttribute('aria-pressed', String(this.mode === m));
+      modeSwitch.append(b);
     }
-    section.append(tabs);
+    section.append(modeSwitch);
+    if (this.mode === 'pve') {
+      const tabs = element('div', null, 'cr-tabs');
+      for (const [id, label] of [['boards', 'Bảng tinh thể'], ['craft', 'Chế tạo'], ['exchange', 'Đổi tinh thể'], ['sell', 'Bán tinh thể']]) {
+        const b = this.button(label, () => { this.tab = id;if(id==='boards')this.recommendation=false; this.notice = ''; this.render(); },
+          {className: this.tab === id ? 'is-active' : '', testId: `cr-tab-${id}`});
+        b.setAttribute('aria-pressed', String(this.tab === id)); tabs.append(b);
+      }
+      section.append(tabs);
+    }
     if (!this.crystals.namesReady || !this.crystals.detailsReady) {
       section.append(note('Đang đồng bộ các bảng tinh thể từ máy chủ.'));
     } else {
       if (!['lobby', 'room'].includes(this.snapshot?.play?.phase))
-        section.append(note('Về sảnh hoặc phòng chờ để thay bảng, chế tạo và đổi tinh thể.'));
-      if (this.tab === 'boards') this.renderBoards(section);
-      if (this.tab === 'craft') this.renderCraft(section);
-      if (this.tab === 'exchange') this.renderExchange(section);
-      if (this.tab === 'sell') this.renderSell(section);
+        section.append(note('Đang trong trận đấu: bảng tinh thể đã cố định. Về sảnh hoặc phòng chờ để chỉnh sửa.'));
+      if (this.mode === 'competitive') {
+        this.renderCompetitiveBoards(section);
+      } else {
+        if (this.tab === 'boards') this.renderBoards(section);
+        if (this.tab === 'craft') this.renderCraft(section);
+        if (this.tab === 'exchange') this.renderExchange(section);
+        if (this.tab === 'sell') this.renderSell(section);
+      }
     }
     const status = note(this.pending || this.notice, 'cr-status');
     status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); section.append(status);

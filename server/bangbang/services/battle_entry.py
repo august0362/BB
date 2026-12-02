@@ -58,9 +58,17 @@ def _self_snapshot_parts(state: dict, actor=None) -> tuple[bytes, int]:
     # location; do not claim these are the official spawns for a 5v5 PvP map.
     positions = {1: (444, 612), 2: (780, 804)}
     camp = room.get("camp", 1)
-    tank_id, level = state["tank_id"], state["tank_level"]
+    from bangbang.engine.ruleset import get_arena_ruleset
+    rs = get_arena_ruleset(actor if actor is not None else state)
+    tank_id = actor.info["tank_id"] if actor is not None else state["tank_id"]
+    if actor is not None:
+        level = actor.info["tank_level"]
+        strength = actor.info.get("tank_strength", 0)
+    else:
+        level = rs.standard_tank_level if rs.standard_tank_level is not None else state["tank_level"]
+        strength = 0 if not rs.allow_tank_strength else state.get("tank_strength", 0)
     base = _table_row("TankBaseTemplate_table.xml", nTankId=tank_id)
-    stats = tank_stats(tank_id,level,state.get('tank_strength',0))
+    stats = tank_stats(tank_id, level, strength)
     hp = int(stats["iHp"])
     mp = int(stats.get("iMp", "0"))
     player = _tank_info(1, state["char_id"], state["name"], level,
@@ -178,25 +186,29 @@ def entry_packets(state: dict, arena=None, viewer=None) -> list[tuple[int, bytes
     camp = room.get("camp", 1)
     positions = {1: (444, 612), 2: (780, 804)}
     others = []
+    from bangbang.engine.ruleset import get_arena_ruleset
+    rs = get_arena_ruleset(arena if arena is not None else state)
     bot = state["bot"]
     if bot.get("in_room", True):
         bot_camp = 2 if camp == 1 else 1
+        bot_level = rs.standard_tank_level if rs.standard_tank_level is not None else bot["tank_level"]
         bot_stats = _table_row("TankUpTemplate_table.xml", nTankId=bot["tank_id"],
-                               nLevel=bot["tank_level"])
+                               nLevel=bot_level)
         if arena is not None:
             others.append(actor_info(arena.bot,arena.clock()))
         else:
             bot["hp"] = bot["max_hp"] = int(bot_stats["iHp"])
             others.append(_tank_info(BOT_OBJECT_ID, bot["acct_id"], bot["name"],
-                                bot["tank_level"], bot_camp, positions[bot_camp],
+                                bot_level, bot_camp, positions[bot_camp],
                                 bot["max_hp"], int(bot_stats.get("iMp", "0"))))
     ally = state.get('ally_bot')
     if ally and ally.get('in_room',True):
         if arena is not None:
             others.append(actor_info(arena.actors[3],arena.clock()))
         else:
-            stats = _table_row('TankUpTemplate_table.xml',nTankId=ally['tank_id'],nLevel=ally['tank_level'])
-            others.append(_tank_info(3,ally['acct_id'],ally['name'],ally['tank_level'],camp,
+            ally_level = rs.standard_tank_level if rs.standard_tank_level is not None else ally['tank_level']
+            stats = _table_row('TankUpTemplate_table.xml',nTankId=ally['tank_id'],nLevel=ally_level)
+            others.append(_tank_info(3,ally['acct_id'],ally['name'],ally_level,camp,
                                     (660,804) if camp==1 else (540,612),int(stats['iHp'])))
     return [
         # GateManager handles 1586 synchronously, creating the battle view and

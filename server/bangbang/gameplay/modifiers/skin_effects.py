@@ -12,6 +12,16 @@ SETTING = 'skin_effect_maps'
 _maps = {}
 
 
+def skin_stat_bonuses_allowed(arena_or_ruleset=None) -> bool:
+    """Return whether skin stat bonuses are allowed under the active ruleset.
+
+    In `pvp_competitive`, skin stat bonuses are strictly disabled while cosmetic
+    visual presentation (`translate_packets` / `present_packets`) remains active.
+    """
+    from bangbang.engine.ruleset import get_arena_ruleset
+    return get_arena_ruleset(arena_or_ruleset).allow_skin_bonuses
+
+
 def preload(db):
     global _maps
     _support, effects = skin_catalog_overrides.load(db)

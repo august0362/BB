@@ -116,26 +116,34 @@ def update_packet(value):
     return 85, struct.pack('<BIH', 27, value, 0)
 
 
-def apply_flat(stats, info):
+def apply_flat(stats, info, *, ruleset=None):
+    if ruleset is not None and not ruleset.allow_military_rank:
+        return
     for attr, kind, value in info.get('military', {}).get('attributes', []):
         if kind == 1:
             for field in FLAT.get(attr, ()):
                 stats[field] = str(D(stats[field]) + D(value))
 
 
-def equipped(ident, info):
+def equipped(ident, info, *, ruleset=None):
+    if ruleset is not None and not ruleset.allow_military_rank:
+        return False
     from bangbang.ai.loadouts import eligible
     if not eligible(ident, info):
         return False
     if info.get('human', ident == 1):
-        return True
+        return bool(info.get('military'))
     stars = info.get('military_star', 0)
     return (type(stars) is int and stars > 0
             and info.get('military', {}).get('stars') == stars)
 
 
 def cooldown_rate(actor):
-    if not equipped(actor.id, actor.info):
+    from bangbang.engine.ruleset import get_arena_ruleset
+    rs = get_arena_ruleset(actor)
+    if not rs.allow_military_rank:
+        return D(0)
+    if not equipped(actor.id, actor.info, ruleset=rs):
         return D(0)
     return sum((D(value) for attr, kind, value in
                 actor.info.get('military', {}).get('attributes', [])

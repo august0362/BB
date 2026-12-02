@@ -1,3 +1,5 @@
+import {mergeM10AGuildPresentation} from './m10a_combat_overlay.js';
+
 /** Additional native Guild art. No gameplay values or ownership are created. */
 export async function loadNativeGuildCatalog(url) {
   const response = await fetch(url, {cache: 'no-store'});
@@ -45,6 +47,7 @@ export function mergeNativeGuildCatalog(catalog, extra, baseSha256) {
     }
   }
   catalog.guildPresentation = {groups: extra.groups, passivePreload: extra.passivePreload};
+  mergeM10AGuildPresentation(catalog);
   return catalog;
 }
 
@@ -53,8 +56,12 @@ export function mergeNativeGuildCatalog(catalog, extra, baseSha256) {
  * still decides which buffs exist. A command does not unlock any input slot.
  */
 export function guildSceneManifests(catalog, scene) {
-  const guild = catalog.guildPresentation;
+  let guild = catalog.guildPresentation;
   if (!guild) return [];
+  if (!guild.groups?.['3400']) {
+    mergeM10AGuildPresentation(catalog);
+    guild = catalog.guildPresentation;
+  }
   const manifests = [guild.passivePreload].filter(Boolean);
   for (const actor of scene.characters || []) {
     const command = Number(actor.commandSkill || 0);

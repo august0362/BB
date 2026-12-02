@@ -78,6 +78,12 @@ class HeadlessMatchConfig:
     max_steps: int = 12_000
     start_time_ms: int = 10_000
     scene_id: int = 99_001
+    ruleset: Any = "pvp_competitive"
+    disable_skills: bool = False
+    disabled_slots: tuple[int, ...] = ()
+    disable_passives: bool = False
+    disable_map_buffs: bool = False
+    custom_base_stats: Mapping[Any, Mapping[str, Any]] | None = None
 
 
 @dataclass
@@ -166,9 +172,12 @@ class SimulationWorld:
 
         from bangbang.ai import cosmetics as bot_cosmetics
         from bangbang.ai import loadouts as bot_loadouts
+        from bangbang.services import crystal_service
         from bangbang.services import military_rank
         bot_cosmetics.catalog()
         bot_loadouts.catalog()
+        if hasattr(crystal_service, "competitive_catalog"):
+            crystal_service.competitive_catalog()
         military_rank._catalog(db_str)
 
         # Pre-import hot simulation and persistence modules so first step has no import stall.
@@ -248,6 +257,37 @@ class SimulationWorld:
         mode = _MAP_MODES.get(cfg.map_id, 3)
         slot1_camp = 1 if rl_c1 > 0 else 2
 
+        from bangbang.engine.ruleset import CombatRuleset, resolve_ruleset
+        if cfg.ruleset is None:
+            rs = resolve_ruleset(cfg.map_id, room_type=2, mode=mode)
+        else:
+            rs = CombatRuleset.from_dict(cfg.ruleset)
+        ruleset_dict = rs.to_dict()
+
+        ablations: dict[str, Any] = {}
+        if cfg.disable_skills:
+            ablations["disable_skills"] = True
+        if cfg.disabled_slots:
+            ablations["disabled_slots"] = [int(s) for s in cfg.disabled_slots]
+        if cfg.disable_passives:
+            ablations["disable_passives"] = True
+        if cfg.disable_map_buffs:
+            ablations["disable_map_buffs"] = True
+        if cfg.custom_base_stats:
+            ablations["custom_base_stats"] = {
+                (k if isinstance(k, (int, str)) else str(k)): {
+                    str(sk): str(sv) for sk, sv in spec.items()
+                }
+                for k, spec in cfg.custom_base_stats.items()
+            }
+
+        eff_tank_level = (
+            int(rs.standard_tank_level)
+            if rs.standard_tank_level is not None
+            else int(cfg.tank_level)
+        )
+        eff_tank_strength = 0 if not rs.allow_tank_strength else int(cfg.tank_strength)
+
         room: dict[str, Any] = {
             "room_id": 1001,
             "map_id": cfg.map_id,
@@ -265,6 +305,7 @@ class SimulationWorld:
             "bot_crystals": bool(cfg.bot_crystals),
             "bot_military": bool(cfg.bot_military),
             "bot_ai_camps": {"1": ai_c1, "2": ai_c2},
+            "ruleset": ruleset_dict,
         }
         if cfg.bot_ai == ai_policy.ELITE:
             room["bot_ai"] = ai_policy.ELITE
@@ -273,16 +314,26 @@ class SimulationWorld:
         rl_military_build = None
         if cfg.rl_guild or cfg.rl_crystals:
             rl_builds_catalog = bot_loadouts.catalog()[0]
-        if cfg.rl_military:
+        if cfg.rl_military and rs.allow_military_rank:
             rl_military_build = military_rank.maximum_build()
 
         def attach_rl_loadout(target_state: dict[str, Any], tank_id: int) -> None:
             if rl_builds_catalog is not None and tank_id in rl_builds_catalog:
                 build = rl_builds_catalog[tank_id]
                 if cfg.rl_guild:
-                    target_state["guild_build"] = deepcopy(build["guild"])
+                    if rs.allow_guild_passives:
+                        target_state["guild_build"] = deepcopy(build["guild"])
+                    elif "1" in build["guild"]:
+                        target_state["guild_build"] = {"1": deepcopy(build["guild"]["1"])}
                 if cfg.rl_crystals:
-                    target_state["crystal_build"] = deepcopy(build["crystals"])
+                    board = list(build["board"])
+                    crystal_attrs = deepcopy(build["crystals"])
+                    if rs.competitive_crystals:
+                        from bangbang.services import crystal_service
+                        converter = getattr(crystal_service, "competitive_build_from_legacy_board", None)
+                        if callable(converter):
+                            crystal_attrs = converter(board)
+                    target_state["crystal_build"] = crystal_attrs
             if rl_military_build is not None:
                 target_state["military_build"] = deepcopy(rl_military_build)
 
@@ -320,24 +371,29 @@ class SimulationWorld:
         slot1_oid, slot1_side, slot1_tank = rl_entries[0]
         assert slot1_oid == 1
 
+        battle_dict: dict[str, Any] = {
+            "scene_id": int(cfg.scene_id),
+            "map_id": cfg.map_id,
+            "mode": mode,
+            "room_type": 2,
+            "entered": True,
+            "loaded": 100,
+            "entered_at": int(cfg.start_time_ms),
+            "ruleset": ruleset_dict,
+        }
+        if ablations:
+            battle_dict["ablations"] = ablations
+
         state: dict[str, Any] = {
             "char_id": 100_001,
             "name": "RL_C{}_1".format(slot1_side),
             "tank_id": slot1_tank,
-            "tank_level": int(cfg.tank_level),
-            "tank_strength": int(cfg.tank_strength),
+            "tank_level": eff_tank_level,
+            "tank_strength": eff_tank_strength,
             "tank_ext": AI_EXTERNALS.get(slot1_tank, 0),
             "multiplayer_left": False,
             "room": room,
-            "battle": {
-                "scene_id": int(cfg.scene_id),
-                "map_id": cfg.map_id,
-                "mode": mode,
-                "room_type": 2,
-                "entered": True,
-                "loaded": 100,
-                "entered_at": int(cfg.start_time_ms),
-            },
+            "battle": battle_dict,
         }
         attach_rl_loadout(state, slot1_tank)
 
@@ -348,8 +404,8 @@ class SimulationWorld:
                 "char_id": 100_000 + oid,
                 "name": f"RL_C{side}_{oid}",
                 "tank_id": tid,
-                "tank_level": int(cfg.tank_level),
-                "tank_strength": int(cfg.tank_strength),
+                "tank_level": eff_tank_level,
+                "tank_strength": eff_tank_strength,
                 "tank_ext": AI_EXTERNALS.get(tid, 0),
                 "multiplayer_left": False,
                 "room": member_room,
@@ -366,6 +422,10 @@ class SimulationWorld:
 
         bot_setup_flags = {
             "ranked": False,
+            "map_id": cfg.map_id,
+            "room_type": 2,
+            "mode": mode,
+            "ruleset": ruleset_dict,
             "bot_guild": bool(cfg.bot_guild),
             "bot_crystals": bool(cfg.bot_crystals),
             "bot_military": bool(cfg.bot_military),
@@ -379,16 +439,16 @@ class SimulationWorld:
                 "char_uuid": f"headless-bot-{oid}",
                 "name": f"{AI_TANKS.get(tid, 'Bot')} {oid}",
                 "tank_id": tid,
-                "tank_level": int(cfg.tank_level),
+                "tank_level": eff_tank_level,
                 "tank_ext": AI_EXTERNALS.get(tid, 0),
-                "tank_strength": int(cfg.tank_strength),
+                "tank_strength": eff_tank_strength,
                 "side": bot_side,
                 "camp": side,
                 "ready": 1,
                 "in_room": True,
             }
             bot_cosmetics.roll(bot_dict, setup_rng)
-            bot_loadouts.apply(bot_dict, bot_setup_flags)
+            bot_loadouts.apply(bot_dict, bot_setup_flags, ruleset=rs)
             bots.append(bot_dict)
         state["bots"] = bots
 

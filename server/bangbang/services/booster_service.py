@@ -343,7 +343,13 @@ def other_brief(state, db=None):
                 bt_atk=build.get('score', 0))
 
 
-def apply_flat(stats, info, room):
+def apply_flat(stats, info, room, *, ruleset=None):
+    if ruleset is not None and not ruleset.allow_pve_boosters:
+        return
+    if room and room.get('ruleset') is not None:
+        from bangbang.engine.ruleset import CombatRuleset
+        if not CombatRuleset.from_dict(room['ruleset']).allow_pve_boosters:
+            return
     build = info.get('booster', {})
     if not is_pve(room) or build.get('version') != 1 or build.get('map_id') != room.get('map_id'):
         return

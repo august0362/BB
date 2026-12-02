@@ -50,7 +50,7 @@ export function createCombatState(scene, accountId, now) {
     characters: (scene.characters ?? []).map(normalizeCharacter),
     actors: {}, objects: {}, actorOrder: [], objectOrder: [],
     objectsReady: false, accountObjects: {}, projectiles: {}, effects: [],
-    portals: {}, flags:{}, mapNotice: null, deathRound:null,
+    portals: {}, flags:{}, mapNotice: null, supplyDropWarning: null, deathRound:null,
     effectSequence: 0, skills: {}, respawns: {}, stats: {}, scores: {camp1: null, camp2: null},
     result: null, finishedAt: null, startedAt: scene.startedAt ?? null,
     selfSpeed: null, selfFireRate: null, fireReadyAt: null, selfSnapshotReceived: false,
@@ -736,7 +736,17 @@ export function applyCombatPacket(state, packet, now) {
     }
     case 'sceneOthers': for (const actor of packet.actors) replaceActor(state, actor, now); break;
     case 'sceneAdd': replaceActor(state, packet.actor, now); break;
-    case 'sceneObjectAdd': replaceObject(state, packet.object, now); break;
+    case 'sceneObjectAdd': {
+      const added = replaceObject(state, packet.object, now);
+      if ((added.objectId >>> 26) === 4 && state.supplyDropWarning) {
+        const dx = (added.x ?? 0) - (state.supplyDropWarning.x ?? 0);
+        const dy = (added.y ?? 0) - (state.supplyDropWarning.y ?? 0);
+        if (state.supplyDropWarning.x == null || Math.hypot(dx, dy) <= 64) {
+          state.supplyDropWarning = null;
+        }
+      }
+      break;
+    }
     case 'sceneStop': {
       const actor = knownEntity(state, packet.objectId);
       if (actor) { const before = visualPosition(actor, now);
@@ -934,11 +944,19 @@ export function applyCombatPacket(state, packet, now) {
           state.portals[key(portal.index)] = {...portal, changedAt: now};
       }
       break;
-    case 'systemError':
-      state.mapNotice = {text: packet.params[0], receivedAt: now};
-      if([30,40].includes(Number(state.mapId))&&packet.params[0].startsWith('Hòa vòng —'))
+    case 'systemError': {
+      const rawNotice = packet.params[0];
+      const supply = parseSupplyDropNotice(rawNotice, now);
+      if (supply) {
+        state.supplyDropWarning = supply;
+        state.mapNotice = {text: supply.text, receivedAt: now};
+      } else {
+        state.mapNotice = {text: rawNotice, receivedAt: now};
+      }
+      if([30,40].includes(Number(state.mapId))&&rawNotice.startsWith('Hòa vòng —'))
         state.deathRound={...(state.deathRound||{}),phase:'draw',winner:0,resultAt:now};
       break;
+    }
     case 'battleEnd': {
       state.result = packetData(packet); state.finishedAt = now;
       for (const actor of [...Object.values(state.actors), ...Object.values(state.objects)]) {
@@ -1038,9 +1056,61 @@ export function beginPredictedStep(state, direction, now, geometry) {
     direction: actual, endX: to.x, endY: to.y, durationMs: actor.motion.durationMs};
 }
 
+const M10A_SAFE_BUFF_ROWS = Object.freeze({
+  30111: {nBuffId: 30111, nEffectType: 201, nTypeParam: 4, iAspect: 1, nBuffShowType: null},
+  30112: {nBuffId: 30112, nEffectType: 201, nTypeParam: 20, iAspect: 1, nBuffShowType: null},
+  30113: {nBuffId: 30113, nEffectType: 201, nTypeParam: 16, iAspect: 1, nBuffShowType: null},
+  511120: {nBuffId: 511120, nEffectType: 201, nTypeParam: 11, iAspect: 1, nBuffShowType: null},
+  511121: {nBuffId: 511121, nEffectType: 201, nTypeParam: 11, iAspect: -1, nBuffShowType: null},
+});
+
+function parseSupplyDropNotice(rawText, now) {
+  if (typeof rawText !== 'string' || !/tiếp\s*tế/i.test(rawText)) return null;
+  const coordMatch = rawText.match(/[\[\(]\s*(-?\d+)\s*,\s*(-?\d+)\s*[\]\)]/);
+  const secMatch = rawText.match(/(\d+(?:\.\d+)?)\s*(?:giây|s\b)/i);
+  const seconds = secMatch ? Math.max(1, Math.min(30, Number(secMatch[1]))) : 5;
+  const durationMs = Math.round(seconds * 1000);
+  const cleanText = rawText.replace(/\s*[\[\(]\s*-?\d+\s*,\s*-?\d+\s*[\]\)]\s*$/, '').trim()
+    || 'Tiếp tế sắp rơi sau 5 giây!';
+  return {
+    x: coordMatch ? Number(coordMatch[1]) : null,
+    y: coordMatch ? Number(coordMatch[2]) : null,
+    text: cleanText,
+    rawText,
+    receivedAt: now,
+    durationMs,
+    expiresAt: now + durationMs,
+  };
+}
+
+export function activeSupplyDropWarning(state, now) {
+  requireTime(now);
+  const warning = state?.supplyDropWarning;
+  if (!warning || state?.result || !Number.isFinite(warning.expiresAt) || now >= warning.expiresAt) {
+    return null;
+  }
+  const remainingMs = Math.max(0, warning.expiresAt - now);
+  const durationMs = Math.max(1, Number(warning.durationMs) || 5000);
+  return {
+    ...warning,
+    remainingMs,
+    remainingSeconds: Math.max(0.1, remainingMs / 1000),
+    progress: Math.max(0, Math.min(1, 1 - remainingMs / durationMs)),
+  };
+}
+
 function catalogRow(catalog, id) {
-  if (Array.isArray(catalog)) return catalog.find(row => Number(row.nBuffId ?? row.nSkillId ?? row.id) === id);
-  return catalog?.[key(id)];
+  if (Array.isArray(catalog)) {
+    const found = catalog.find(row => Number(row.nBuffId ?? row.nSkillId ?? row.id) === id);
+    if (found) return found;
+  } else if (catalog?.[key(id)]) {
+    return catalog[key(id)];
+  }
+  const numeric = Number(id);
+  if (numeric >= 511601 && numeric <= 511609) {
+    return {nBuffId: numeric, nEffectType: 0, iAspect: 1, nBuffShowType: null};
+  }
+  return M10A_SAFE_BUFF_ROWS[numeric] || null;
 }
 
 /** Input/visibility presentation from verified BUFF_TYPE and BUFF_SHOW_TYPE,

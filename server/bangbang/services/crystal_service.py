@@ -1,8 +1,10 @@
 """Native crystal ownership, boards and crafting; no live-battle writes."""
 from collections import Counter, defaultdict
 from copy import deepcopy
+from decimal import Decimal
 from functools import lru_cache
 import json
+from pathlib import Path
 import random
 import struct
 import time
@@ -14,6 +16,9 @@ from bangbang.services import cosmetic_shop_service as shop
 from bangbang.persistence.storage_import import tank_instance_payload
 
 SETTING = 'crystal_profile'
+COMPETITIVE_SETTING = 'competitive_crystal_profile'
+COMPETITIVE_CONFIG_PATH = Path(__file__).resolve().parent.parent / 'gameplay' / 'data' / 'competitive_crystals.json'
+COMPETITIVE_MIGRATION_VERSION = 1
 PIECES = 8000024
 # Native CMT values; both packages spend COIN_GIFT, as approved.
 PACKAGES = {5: (0, 1, 10), 6: (0, 5, 40), 3: (1, 1, 20), 4: (1, 5, 90)}
@@ -55,10 +60,12 @@ def catalog():
 
 def initialize():
     catalog()
+    competitive_catalog()
     with storage.connection(write=True) as db:
         if shop._get(db, SETTING) is None:
             shop._set(db, SETTING, {'boards': {str(i): {'name': '', 'items': [0] * 30} for i in (1, 2)},
                                     'rolls': [0, 0]})
+        migrate_competitive_profile(db, commit=False)
 
 
 def snapshot(db):
@@ -322,8 +329,331 @@ def apply(state, mid, payload, db, *, rng=None):
         raise
 
 
-def battle_build(db, tank_uuid):
+@lru_cache(maxsize=4)
+def _load_competitive_config(config_path):
+    raw = json.loads(Path(config_path).read_text(encoding='utf-8'))
+    types = {}
+    by_attr = {}
+    by_native_lv5 = {}
+    legacy_to_type = {}
+    for entry in raw['types']:
+        cid = entry['id']
+        types[cid] = entry
+        by_attr[int(entry['attr_type'])] = entry
+        by_native_lv5[int(entry['native_lv5_item_id'])] = entry
+        for legacy_id in entry.get('legacy_item_ids', ()):
+            legacy_to_type[int(legacy_id)] = cid
+    if len(types) != 14:
+        raise ValueError('Expected exactly 14 competitive crystal types')
+    level_scaling = {int(k): Decimal(str(v)) for k, v in raw['progression']['level_scaling'].items()}
+    legacy_level_map = {int(k): int(v) for k, v in raw['legacy_migration']['level_map'].items()}
+    return {
+        'config': raw,
+        'types': types,
+        'by_attr': by_attr,
+        'by_native_lv5': by_native_lv5,
+        'legacy_to_type': legacy_to_type,
+        'level_scaling': level_scaling,
+        'legacy_level_map': legacy_level_map,
+        'max_level': int(raw['progression']['max_level']),
+        'min_level': int(raw['progression']['min_level']),
+        'upgrade_costs': raw['progression']['upgrade_costs'],
+        'global_caps': raw['global_caps'],
+    }
+
+
+def competitive_catalog():
+    """Return the validated provisional competitive crystal catalog (30 slots, 14 types, Lv1-3)."""
+    return _load_competitive_config(str(COMPETITIVE_CONFIG_PATH))
+
+
+def _format_decimal(value):
+    normalized = format(value.normalize(), 'f')
+    if '.' in normalized:
+        normalized = normalized.rstrip('0').rstrip('.')
+    return normalized or '0'
+
+
+def competitive_attr_value(crystal_id, level):
+    """Compute [attr_type, value_type, scaled_value_str] for a competitive crystal at Lv1..3."""
+    cat = competitive_catalog()
+    entry = cat['types'].get(crystal_id)
+    if entry is None:
+        raise ValueError(f'Tinh thể thi đấu không hợp lệ: {crystal_id}')
+    lv = int(level)
+    if lv not in cat['level_scaling']:
+        raise ValueError(f'Cấp tinh thể thi đấu phải từ {cat["min_level"]} đến {cat["max_level"]}.')
+    scaled = Decimal(str(entry['base_lv3_value'])) * cat['level_scaling'][lv]
+    return [int(entry['attr_type']), int(entry['value_type']), _format_decimal(scaled)]
+
+
+def map_legacy_item_to_competitive(item_id):
+    """Map a legacy 5-level native crystal item ID to (competitive_id, competitive_level) or None."""
+    if not item_id:
+        return None
+    cat = competitive_catalog()
+    cid = cat['legacy_to_type'].get(int(item_id))
+    if cid is None:
+        return None
+    _, crystals, *_ = catalog()
+    row = crystals.get(int(item_id))
+    legacy_lv = int(row['iReuseD']) if row is not None else 1
+    comp_lv = cat['legacy_level_map'].get(legacy_lv, cat['min_level'])
+    return cid, max(cat['min_level'], min(cat['max_level'], comp_lv))
+
+
+def migrate_competitive_profile(db, *, commit=False):
+    """Safely and idempotently initialize/map competitive crystal state from existing PvE data.
+
+    - NEVER deletes, overwrites, or corrupts existing PvE `crystal_profile` or container 10 items.
+    - All 14 competitive types are unlocked immediately at >= Lv1.
+    - Legacy owned/equipped Lv1-5 crystals are mapped cleanly to Lv1-3 (Lv1-2 -> Lv1, Lv3-4 -> Lv2,
+      Lv5 -> Lv3; legacy combined armor attr 2 -> blue_phys_armor).
+    - Existing PvE boards are mirrored into competitive boards without modifying PvE boards.
+    """
+    existing = shop._get(db, COMPETITIVE_SETTING)
+    if isinstance(existing, dict) and existing.get('migration_version', 0) >= COMPETITIVE_MIGRATION_VERSION:
+        return existing
+
+    cat = competitive_catalog()
+    _, _, slots_map, *_ = catalog()
+    levels = {cid: cat['min_level'] for cid in cat['types']}
+
+    # Read-only inspection of legacy PvE inventory (container 10) and boards.
+    try:
+        containers = inventory.load(db)
+    except Exception:
+        containers = {}
+    for item_id, count in owned(containers).items():
+        if count <= 0:
+            continue
+        mapped = map_legacy_item_to_competitive(item_id)
+        if mapped is not None:
+            cid, comp_lv = mapped
+            if comp_lv > levels[cid]:
+                levels[cid] = comp_lv
+
+    pve_profile = shop._get(db, SETTING)
+    pve_boards = pve_profile.get('boards', {}) if isinstance(pve_profile, dict) else {}
+    comp_boards = {}
+    if pve_boards:
+        for board_id, board in pve_boards.items():
+            mapped_slots = [None] * 30
+            raw_items = board.get('items', []) if isinstance(board, dict) else []
+            for pos in range(1, 31):
+                legacy_id = raw_items[pos - 1] if pos - 1 < len(raw_items) else 0
+                mapped = map_legacy_item_to_competitive(legacy_id)
+                if mapped is not None:
+                    cid, comp_lv = mapped
+                    if comp_lv > levels[cid]:
+                        levels[cid] = comp_lv
+                    if int(cat['types'][cid]['color']) == slots_map[pos]:
+                        mapped_slots[pos - 1] = cid
+            comp_boards[str(board_id)] = {
+                'name': board.get('name', '') if isinstance(board, dict) else '',
+                'slots': mapped_slots,
+            }
+    else:
+        for i in (1, 2):
+            comp_boards[str(i)] = {'name': '', 'slots': [None] * 30}
+
+    profile = {
+        'migration_version': COMPETITIVE_MIGRATION_VERSION,
+        'migrated_at': int(time.time()),
+        'source_pve_preserved': True,
+        'levels': levels,
+        'boards': comp_boards,
+        'tank_boards': {},
+    }
+    shop._set(db, COMPETITIVE_SETTING, profile)
+    if commit:
+        db.commit()
+    return profile
+
+
+def competitive_snapshot(db):
+    """Return the competitive crystal profile, safely migrating from PvE data on first access."""
+    existing = shop._get(db, COMPETITIVE_SETTING)
+    if isinstance(existing, dict) and existing.get('migration_version', 0) >= COMPETITIVE_MIGRATION_VERSION:
+        return existing
+    return migrate_competitive_profile(db, commit=True)
+
+
+def validate_competitive_board(slots_list, profile=None):
+    """Validate a 30-slot competitive board (all 30 slots unlocked, 14 types accessible)."""
+    if not isinstance(slots_list, (list, tuple)) or len(slots_list) != 30:
+        raise ValueError('Bảng tinh thể thi đấu phải có đúng 30 ô.')
+    cat = competitive_catalog()
+    _, _, slots_map, *_ = catalog()
+    normalized = []
+    for pos, entry in enumerate(slots_list, 1):
+        if entry in (None, '', 0):
+            normalized.append(None)
+            continue
+        if isinstance(entry, int):
+            mapped = map_legacy_item_to_competitive(entry)
+            if mapped is None:
+                raise ValueError('Tinh thể không thuộc danh mục thi đấu.')
+            cid = mapped[0]
+        else:
+            cid = str(entry)
+        meta = cat['types'].get(cid)
+        if meta is None:
+            raise ValueError('Tinh thể không thuộc 14 loại tinh thể thi đấu.')
+        if int(meta['color']) != slots_map[pos]:
+            raise ValueError('Tinh thể không đúng màu ô.')
+        if profile is not None:
+            lv = int(profile.get('levels', {}).get(cid, 0))
+            if not (cat['min_level'] <= lv <= cat['max_level']):
+                raise ValueError('Tinh thể chưa hợp lệ trong hồ sơ thi đấu.')
+        normalized.append(cid)
+    return normalized
+
+
+def save_competitive_board(db, board_id, slots_list, *, state=None, name=None):
+    """Free loadout editing outside battle; frozen once a match starts."""
+    if state and state.get('battle'):
+        raise ValueError('Không thể thay đổi bảng tinh thể khi đang trong trận đấu.')
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        profile = deepcopy(migrate_competitive_profile(db, commit=False))
+        normalized = validate_competitive_board(slots_list, profile)
+        key = str(int(board_id))
+        if key not in profile['boards']:
+            if int(key) < 1 or int(key) > 255:
+                raise ValueError('Mã bảng tinh thể không hợp lệ.')
+            profile['boards'][key] = {'name': '', 'slots': normalized}
+        else:
+            profile['boards'][key]['slots'] = normalized
+        if name is not None:
+            if len(name) > 32 or any(ord(c) < 32 for c in name):
+                raise ValueError('Tên bảng tinh thể không hợp lệ.')
+            profile['boards'][key]['name'] = name
+        shop._set(db, COMPETITIVE_SETTING, profile)
+        db.commit()
+        return profile
+    except BaseException:
+        db.rollback()
+        raise
+
+
+def assign_competitive_board(db, board_id, tank_uuid, *, state=None):
+    """Assign a competitive board to an owned tank outside battle."""
+    if state and state.get('battle'):
+        raise ValueError('Không thể đổi bảng tinh thể khi đang trong trận đấu.')
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        profile = deepcopy(migrate_competitive_profile(db, commit=False))
+        key = str(int(board_id))
+        if key not in profile['boards']:
+            raise ValueError('Bảng tinh thể thi đấu chưa tồn tại.')
+        row = db.execute('SELECT data FROM garage WHERE profile_id=? AND uuid=?',
+                         (storage.profile_id(), tank_uuid)).fetchone()
+        if row is None:
+            raise ValueError('Tank không thuộc sở hữu của bạn.')
+        profile.setdefault('tank_boards', {})[tank_uuid] = int(key)
+        shop._set(db, COMPETITIVE_SETTING, profile)
+        db.commit()
+        return profile
+    except BaseException:
+        db.rollback()
+        raise
+
+
+def upgrade_competitive_crystal(db, crystal_id, *, state=None):
+    """Deterministic Lv1 -> Lv2 -> Lv3 upgrade (0% failure, no gacha, provisional pricing)."""
+    if state and state.get('battle'):
+        raise ValueError('Không thể nâng cấp tinh thể khi đang trong trận đấu.')
+    cat = competitive_catalog()
+    if crystal_id not in cat['types']:
+        raise ValueError('Loại tinh thể thi đấu không hợp lệ.')
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        profile = deepcopy(migrate_competitive_profile(db, commit=False))
+        wallet = shop.snapshot(db)
+        current_level = int(profile['levels'].get(crystal_id, cat['min_level']))
+        if current_level >= cat['max_level']:
+            raise ValueError('Tinh thể đã đạt cấp tối đa (Lv3).')
+        next_level = current_level + 1
+        cost_key = f'{current_level}_to_{next_level}'
+        cost_spec = cat['upgrade_costs'].get(cost_key)
+        if cost_spec is None:
+            raise ValueError('Chưa cấu hình chi phí nâng cấp cho cấp này.')
+        currency_index = int(cost_spec['currency_index'])
+        amount = int(cost_spec['amount'])
+        if wallet['currency'][currency_index] < amount:
+            raise ValueError('Không đủ tài nguyên để nâng cấp tinh thể.')
+        wallet['currency'][currency_index] -= amount
+        profile['levels'][crystal_id] = next_level
+        shop._set(db, COMPETITIVE_SETTING, profile)
+        shop._set(db, shop.PROFILE, wallet)
+        db.commit()
+        return {
+            'crystal_id': crystal_id,
+            'old_level': current_level,
+            'new_level': next_level,
+            'cost': dict(cost_spec),
+            'profile': profile,
+            'packets': [(1039, struct.pack('<HH6i', 2, 0, *wallet['currency']))],
+        }
+    except BaseException:
+        db.rollback()
+        raise
+
+
+def competitive_build_from_legacy_board(items, *, level=None, max_level=None):
+    """Convert a 30-slot native crystal item board (e.g. bot loadout) into competitive Lv1-3 attrs."""
+    cat = competitive_catalog()
+    cap = cat['max_level'] if max_level is None else min(cat['max_level'], int(max_level))
+    result = []
+    for item_id in list(items or ())[:30]:
+        if not item_id:
+            continue
+        mapped = map_legacy_item_to_competitive(item_id)
+        if mapped is None:
+            continue
+        cid, mapped_lv = mapped
+        lv = max(cat['min_level'], min(cap, int(level) if level is not None else mapped_lv))
+        result.append(competitive_attr_value(cid, lv))
+    return result
+
+
+def competitive_battle_build(db, tank_uuid=None, *, board_id=None):
+    """Snapshot frozen competitive crystal build once at battle entry (never reads SQLite in ticks)."""
+    profile = competitive_snapshot(db)
+    ident = board_id
+    if ident is None and tank_uuid:
+        ident = profile.get('tank_boards', {}).get(tank_uuid)
+        if ident is None:
+            row = db.execute('SELECT data FROM garage WHERE profile_id=? AND uuid=?',
+                             (storage.profile_id(), tank_uuid)).fetchone()
+            if row is not None:
+                ident = json.loads(row[0]).get('crystal_scheme_id') or 1
+    ident = ident or 1
+    board = profile.get('boards', {}).get(str(ident)) or next(iter(profile.get('boards', {}).values()), None)
+    if not board:
+        return []
+    slots_list = validate_competitive_board(board['slots'], profile)
+    levels = profile.get('levels', {})
+    cat = competitive_catalog()
+    return [
+        competitive_attr_value(cid, max(cat['min_level'], min(cat['max_level'], int(levels.get(cid, cat['min_level'])))))
+        for cid in slots_list if cid
+    ]
+
+
+def battle_build(db, tank_uuid, *, competitive=False, ruleset=None):
     """Snapshot once at battle entry, never read SQLite in combat ticks."""
+    use_competitive = bool(competitive)
+    if not use_competitive and ruleset is not None:
+        if isinstance(ruleset, dict):
+            use_competitive = bool(ruleset.get('competitive_crystals', ruleset.get('competitive', False)))
+        elif isinstance(ruleset, str):
+            use_competitive = ruleset == 'pvp_competitive'
+        else:
+            use_competitive = bool(getattr(ruleset, 'competitive_crystals', getattr(ruleset, 'competitive', False)))
+    if use_competitive:
+        return competitive_battle_build(db, tank_uuid)
     row = db.execute('SELECT data FROM garage WHERE profile_id=? AND uuid=?',
                      (storage.profile_id(), tank_uuid)).fetchone()
     if row is None:

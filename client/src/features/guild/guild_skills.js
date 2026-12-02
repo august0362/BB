@@ -5,6 +5,11 @@
  * Accepted account snapshots own levels, funds, costs, slots and permissions. */
 import {element,assetImage,nativeText,numberText} from '../../core/dom_helpers.js';
 import {createNativePanel} from '../lobby/native_panel.js';
+import {
+  COMPETITIVE_SUPPLEMENTARY_BY_GROUP,
+  INDOMITABLE_GROUP_ID,
+  M10A_ICONS,
+} from '../../resources/loaders/m10a_combat_overlay.js';
 export const GUILD_ART = Object.freeze({
   "title": {
     "url": "/html5/assets/m81343/guild/title.png",
@@ -134,16 +139,55 @@ export function nativeGuildButton(ui,label,handler,{kind='greenButton',icon='',.
   if(icon){button.textContent='';const image=assetImage(GUILD_ART[icon],label);image.style.pointerEvents='none';button.append(image);}
   return button;
 }
+function fallbackIndomitableRows() {
+  const entry=COMPETITIVE_SUPPLEMENTARY_BY_GROUP['3400'];
+  const merits=[10,2300,5200,9600,15500,23000,32500,44000,58000];
+  const fees=[0,7600,18600,34000,55000,82000,116000,158000,210000];
+  return Array.from({length:9},(_,idx)=>({
+    nGuildSkillId:INDOMITABLE_GROUP_ID,
+    nLevel:idx+1,
+    nLevelMax:9,
+    nNeedGuildLevel:idx+1,
+    nCharLevelMin:11,
+    nNeedMerit:merits[idx],
+    nResearchFee:fees[idx],
+    nSkillTpltPveId:511601+idx,
+    nSkillTpltPvpId:511601+idx,
+    nWeight:entry.weight,
+    skillType:2,
+    name:entry.name,
+    description:entry.pveDesc,
+    competitiveDescription:entry.competitiveDesc,
+    icon:M10A_ICONS.indomitableSkill,
+  }));
+}
+function normalizedGuildSkillRows(catalog) {
+  const baseRows=catalog?.guildSkills||[];
+  const hasIndomitable=baseRows.some(row=>Number(row?.nGuildSkillId)===INDOMITABLE_GROUP_ID);
+  return hasIndomitable?baseRows:[...baseRows,...fallbackIndomitableRows()];
+}
+export function guildSkillTooltipText(row,{progressText=''}={}) {
+  if(!row)return '';
+  const comp=COMPETITIVE_SUPPLEMENTARY_BY_GROUP[String(row.nGuildSkillId)];
+  const lines=[nativeText(row.name),nativeText(row.description)];
+  if(comp){
+    lines.push(`[PvP Chuẩn V1 — Mở sẵn không cần Guild]: ${comp.competitiveDesc}`);
+  }else if(Number(row.skillType)===3){
+    lines.push('[PvP Thi Đấu]: Không cộng chỉ số bị động Guild trong PvP (chỉ áp dụng PvE).');
+  }
+  if(progressText)lines.push(progressText);
+  return lines.filter(Boolean).join('\n');
+}
 export function guildSkillGroups(catalog) {
   const groups=new Map();
-  for(const row of catalog?.guildSkills||[]){const id=Number(row.nGuildSkillId);if(!groups.has(id))groups.set(id,[]);groups.get(id).push(row);}
+  for(const row of normalizedGuildSkillRows(catalog)){const id=Number(row.nGuildSkillId);if(!groups.has(id))groups.set(id,[]);groups.get(id).push(row);}
   // CorpsSkillData.sortIndex orders by native display weight, then skill id.
   return [...groups].map(([id,rows])=>({id,levels:rows.slice().sort((a,b)=>a.nLevel-b.nLevel)}))
     .sort((a,b)=>Number(b.levels[0].nWeight||0)-Number(a.levels[0].nWeight||0)||a.id-b.id);
 }
 export function availableGuildSkills(account,catalog,slotId) {
   if(!GUILD_SKILL_SLOTS.includes(slotId)||!(account.slotFlags&(1<<slotId)))return [];
-  return (catalog?.guildSkills||[]).filter(row=>row.nLevel===Math.min(Number(account.learned?.[row.nGuildSkillId]||0),Number(account.research?.[row.nGuildSkillId]||0))
+  return normalizedGuildSkillRows(catalog).filter(row=>row.nLevel===Math.min(Number(account.learned?.[row.nGuildSkillId]||0),Number(account.research?.[row.nGuildSkillId]||0))
     && (slotId===1)===[1,2].includes(row.skillType)
     && !Object.values(account.slots||{}).some(slot=>Number(slot.slotId)!==slotId&&Number(slot.skillId)===row.nGuildSkillId));
 }
@@ -183,7 +227,7 @@ export function renderNativeGuildSkills(ui,host,account,member,{onClose}={}) {
     const max=levels.at(-1).nLevel,next=levels.find(row=>row.nLevel===value+1),current=levels.find(row=>row.nLevel===value)||base;
     const cost=Number(next?.[mode==='learn'?'nNeedMerit':'nResearchFee']||0),coin=Number(mode==='learn'?member?.merit:account.guild.coin),officer=isOfficer(ui,account);
     const card=element('article',null,'m43-guild-skill-card');card.dataset.skillId=String(id);card.tabIndex=0;
-    card.title=`${nativeText(base.name)}\n${nativeText(current.description)}\nĐã học: ${learned}/${max} · Guild: ${researched}/${max}`;
+    card.title=guildSkillTooltipText(current,{progressText:`Đã học: ${learned}/${max} · Guild: ${researched}/${max}`});
     const icon=at(ui.image(base.icon,nativeText(base.name)),7,5,50,50);icon.classList.add('m43-guild-skill-icon');card.append(icon);
     const name=at(element('strong',nativeText(base.name),'m43-guild-skill-name'),63,7,187,20);card.append(name);
     guildArt(card,'progress',59,29);
@@ -221,15 +265,15 @@ export function renderNativeGuildSkills(ui,host,account,member,{onClose}={}) {
         const fresh=currentGuild(ui,guildId);if(fresh.slotFlags&(1<<slotId))throw new Error('Ô kỹ năng đã được mở.');return ui.client.guildAction('unlockSlot',{slotId});
       },{success:'Đã mở ô kỹ năng.'}),{icon:'unlock',disabled:!ui.canMutate()||Number(member?.merit||0)<cost,testId:`guild-unlock-${slotId}`,title:`Mở ô: ${numberText(cost)} cống hiến.`});at(unlock,2.5,13.5,66,29);slot.append(unlock);
     }else{
-      const current=account.slots?.[slotId],row=(ui.catalog.guildSkills||[]).find(r=>r.nGuildSkillId===Number(current?.skillId)&&r.nLevel===Number(current?.level));
+      const current=account.slots?.[slotId],row=normalizedGuildSkillRows(ui.catalog).find(r=>r.nGuildSkillId===Number(current?.skillId)&&r.nLevel===Number(current?.level));
       const label=slotId===1?'Chọn kỹ năng chủ động':`Chọn kỹ năng bị động ${index}`;
-      const choose=ui.button('',()=>{ui.fields.guildSkillPickerSlot=slotId;ui.afterRenderFocus='guild-skill-pick-0';ui.render();},{disabled:!ui.canMutate(),testId:`guild-equip-${slotId}`,className:'m43-guild-slot-button',title:row?`${nativeText(row.name)} · Lv ${row.nLevel}\n${nativeText(row.description)}`:label});at(choose,0,0,71,56);choose.setAttribute('aria-label',label);
+      const choose=ui.button('',()=>{ui.fields.guildSkillPickerSlot=slotId;ui.afterRenderFocus='guild-skill-pick-0';ui.render();},{disabled:!ui.canMutate(),testId:`guild-equip-${slotId}`,className:'m43-guild-slot-button',title:row?guildSkillTooltipText(row,{progressText:`Lv ${row.nLevel}`}):label});at(choose,0,0,71,56);choose.setAttribute('aria-label',label);
       if(row){const image=at(ui.image(row.icon,nativeText(row.name)),3,3,50,50);choose.append(image);}
       guildArt(choose,'arrow',53,25,17.25,12.75);slot.append(choose);
     }
   }
   guildArt(body,'merit',32,400);guildArt(body,'label',115,395);const merit=at(element('span',numberText(member?.merit||0),'m43-guild-currency'),115,399,82,22);merit.setAttribute('aria-label','Cống hiến cá nhân');body.append(merit);
-  const help=guildArt(body,'help',203,402);help.title='Cống hiến dùng để học kỹ năng và mở ô bị động.';help.style.pointerEvents='auto';
+  const help=guildArt(body,'help',203,402);help.title='Cống hiến dùng để học kỹ năng và mở ô bị động cho PvE. Trong Đấu trường PvP thi đấu, cả 16 kỹ năng bổ trợ chủ động chuẩn V1 đều mở sẵn không cần Guild; ô bị động Guild không áp dụng trong PvP.';help.style.pointerEvents='auto';
   guildArt(body,'fund',275,400);guildArt(body,'label',338,395);const fund=at(element('span',numberText(account.guild.coin),'m43-guild-currency'),338,399,82,22);fund.setAttribute('aria-label','Quỹ Guild');body.append(fund);
   let picker=null;
   const selected=Number(ui.fields.guildSkillPickerSlot);
@@ -263,7 +307,7 @@ function renderPicker(ui,body,account,slotId,guildId,assets) {
         delete ui.fields.guildSkillPickerSlot;
         return ui.client.guildAction('equipSkill',{slotId,skillId:id,level:actual?.nLevel||0});
       },'Đã lưu ô kỹ năng.');
-    },{testId:`guild-skill-pick-${id}`,className:'m43-guild-pick-option',title:row?`${label}\n${nativeText(row.description)}`:label});
+    },{testId:`guild-skill-pick-${id}`,className:'m43-guild-pick-option',title:row?guildSkillTooltipText(row,{progressText:`Lv ${row.nLevel}`}):label});
     button.setAttribute('aria-label',label);button.setAttribute('aria-pressed',String(Number(account.slots?.[slotId]?.skillId||0)===id));
     button.append(row?ui.image(row.icon,label):assetImage(GUILD_ART.empty,label));grid.append(button);
   }

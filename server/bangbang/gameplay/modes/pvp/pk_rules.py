@@ -156,6 +156,7 @@ def finish(arena,now):
         bases={a.camp:a for a in arena.actors.values() if a.info.get('base')}
         a,b=(bases[c].hp/bases[c].max_hp for c in (1,2))
     pk['winner']=1 if a>b else 2 if b>a else 0
+    pk.pop('air_drop_pending', None)
     # Freeze all simulation; keep the final snapshot for reconnect/result retry.
     for actor in arena.actors.values():
         actor.position=actor.position_at(now)

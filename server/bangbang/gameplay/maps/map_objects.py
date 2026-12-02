@@ -1,10 +1,12 @@
-"""Native destructible map objects. They never count as tank kills or respawn."""
+"""Native destructible map objects and Map Buff Balance V1 pickups. They never count as tank kills or respawn."""
+from functools import lru_cache
+import json
 import math
 import struct
 from copy import deepcopy
 
 from bangbang.engine.battle_runtime import TankActions
-from bangbang.persistence.template_repo import table_row
+from bangbang.persistence.template_repo import table_row, buff_row_ro
 from bangbang.engine.combat_math import D,quantize
 from bangbang.engine.collision import rect_contact
 from bangbang.network.combat_codecs import scene
@@ -14,6 +16,39 @@ from bangbang.network.combat_codecs import scene
 # boxes keep their original rules, even where their legacy type is also 1.
 ORDINARY_TEMPLATES = frozenset((*range(2000,2042),*range(3004,3010),5030,5031,9003))
 PICKUPS = (105,106,412,413,414,417,418)
+COMPETITIVE_PICKUPS = (105,106,412,413,414,417,418,494,495,496)
+SUPPLY_DROP_INTERVAL_MS = 60000
+SUPPLY_DROP_WARNING_MS = 5000
+PICKUP_EXPIRY_MS = 30000
+DESTRUCTIBLE_DROP_CHANCE = 0.30
+
+
+@lru_cache(maxsize=1)
+def map_buffs_config():
+    from bangbang.application.paths import GAMEPLAY_DATA_DIR
+    return json.loads((GAMEPLAY_DATA_DIR / 'map_buffs_v1.json').read_text(encoding='utf-8'))
+
+
+def _is_competitive_map_buffs(arena):
+    rs = getattr(arena, 'ruleset', None)
+    if rs is not None:
+        return bool(rs.competitive)
+    from bangbang.engine.ruleset import is_competitive_arena
+    return bool(is_competitive_arena(arena))
+
+
+def pickup_pool(arena, *, supply=False):
+    base = COMPETITIVE_PICKUPS if _is_competitive_map_buffs(arena) else PICKUPS
+    if supply and arena.geometry.id in (12, 14, 50, 169):
+        return base + (30110,)
+    return base
+
+
+def air_drop_positions(arena):
+    fair = map_buffs_config().get('fair_air_drops', {}).get(str(arena.geometry.id))
+    if fair:
+        return tuple(tuple(p) for p in fair)
+    return tuple(tuple(p) for p in arena.geometry.data['air_drops'])
 
 
 def missile_target_present(target,now):
@@ -134,7 +169,7 @@ class MapObject(TankActions):
                     obj.hp=D(0);obj.info['hp']=0
                     packets.append(scene(removed=(struct.pack('<I',obj.id),)))
             rebuild_geometry(self.arena)
-            packets+=drop_item(self.arena,self.position)
+            packets+=drop_item(self.arena,self.position,now)
             packets+=self.explode(now,credit)
             if self.spider_nest and not self.arena.pk['finished']:
                 from bangbang.gameplay.maps.maya_map import open_nest
@@ -280,20 +315,55 @@ def item_packet(arena,item):
 
 
 def air_drop_tick(arena,now):
-    """Approved map1/map4: one public drop every minute, saved with the arena."""
-    if arena.pk['finished'] or now<arena.pk['air_drop_due_at']:return []
-    item=dict(id=arena.new_id(4),template=arena.rng.choice(PICKUPS+(30110,) if arena.geometry.id in (12,14,50,169) else PICKUPS),
-              pos=tuple(arena.rng.choice(arena.geometry.data['air_drops'])))
-    arena.pk.setdefault('drops',{})[item['id']]=item
-    arena.pk['air_drop_due_at']+=60000
-    return [item_packet(arena,item)]
+    """Balance V1 supply drop: 60s interval, 5s pre-spawn warning at target [x,y], 30s expiry."""
+    if arena.pk['finished'] or getattr(arena, 'disable_map_buffs', False):
+        return []
+    due_at = arena.pk['air_drop_due_at']
+    if now < due_at - SUPPLY_DROP_WARNING_MS:
+        return []
+    pending = arena.pk.get('air_drop_pending')
+    if not isinstance(pending, dict) or pending.get('due_at') != due_at:
+        template = arena.rng.choice(pickup_pool(arena, supply=True))
+        pos = tuple(arena.rng.choice(air_drop_positions(arena)))
+        pending = dict(due_at=due_at, template=template, pos=[pos[0], pos[1]], warned=False)
+        arena.pk['air_drop_pending'] = pending
+    packets = []
+    if not pending.get('warned'):
+        pending['warned'] = True
+        from bangbang.gameplay.maps.quicksand_map import notice
+        x, y = pending['pos']
+        packets.append(notice(f'Tiếp tế sắp rơi sau 5 giây! [{x},{y}]'))
+    if now < due_at:
+        return packets
+    item = dict(
+        id=arena.new_id(4),
+        template=pending['template'],
+        pos=tuple(pending['pos']),
+        spawned_at=now,
+        expires_at=now + PICKUP_EXPIRY_MS,
+    )
+    arena.pk.setdefault('drops', {})[item['id']] = item
+    arena.pk.pop('air_drop_pending', None)
+    arena.pk['air_drop_due_at'] = due_at + SUPPLY_DROP_INTERVAL_MS
+    packets.append(item_packet(arena, item))
+    return packets
 
 
-def drop_item(arena,pos):
+def drop_item(arena,pos,now=None):
+    if getattr(arena, 'disable_map_buffs', False):
+        return []
     draw=arena.rng.random()
-    if draw>=.3:return []
-    template=PICKUPS[min(len(PICKUPS)-1,int(draw/.3*len(PICKUPS)))]
-    item=dict(id=arena.new_id(4),template=template,pos=pos)
+    if draw>=DESTRUCTIBLE_DROP_CHANCE:return []
+    pool=pickup_pool(arena, supply=False)
+    template=pool[min(len(pool)-1,int(draw/DESTRUCTIBLE_DROP_CHANCE*len(pool)))]
+    spawn_time=arena.clock() if now is None else now
+    item=dict(
+        id=arena.new_id(4),
+        template=template,
+        pos=tuple(pos),
+        spawned_at=spawn_time,
+        expires_at=spawn_time + PICKUP_EXPIRY_MS,
+    )
     arena.pk.setdefault('drops',{})[item['id']]=item
     return [item_packet(arena,item)]
 
@@ -314,7 +384,20 @@ def tick(arena,now):
             if (box.camp in (0,tank.camp) and tank.hp<tank.max_hp and now>=getattr(tank,'repair_ready_at',0)
                     and repair_contact(arena,box,pos,now)):
                 packets+=box.start_repair(tank,now);break
-    for ident,item in list(arena.pk.setdefault('drops',{}).items()):
+    for tank in tanks:
+        ammo = getattr(tank, 'map_ammo', None)
+        if ammo and ammo.get('expires_at') is not None and now >= ammo['expires_at']:
+            buff_id = 203 if ammo['template'] == 105 else 204
+            tank.map_ammo = None
+            packets += tank.remove_buff(buff_id, now)
+    drops = arena.pk.setdefault('drops', {})
+    comp = _is_competitive_map_buffs(arena)
+    for ident,item in list(drops.items()):
+        expires_at = item.get('expires_at')
+        if expires_at is not None and now >= expires_at:
+            del drops[ident]
+            packets.append(scene(removed=(struct.pack('<I',ident),)))
+            continue
         for tank in sorted(tanks,key=lambda a:a.id):
             if math.dist(tank.position_at(now),item['pos'])>48:continue
             if item['template']==30110:
@@ -328,18 +411,35 @@ def tick(arena,now):
                 packets+=tank._buff(30101,now,duration=-1)
                 if tank.has_buff(30101,now):tank.map_shield_hits=3
             elif item['template']==414:
+                # Preserved Red Star: +5% phys/energy ATK + pierces map shield 30101; non-stacking, cleared on death.
                 for buff in (30102,30108,30109):packets+=tank._buff(buff,now,duration=-1)
             elif item['template']==417:
+                # Preserved Stealth: 10s invisibility; broken on attack/cast, cleared on death.
                 packets+=tank._buff(30105,now,duration=10000)
             elif item['template']==418:
-                packets+=tank._buff(30106,now,duration=30000)
+                packets+=tank._buff(30106,now,duration=10000 if comp else 30000)
             elif item['template'] in (105,106):
-                for buff in (203,204):packets+=tank.remove_buff(buff,now)
-                tank.map_ammo=dict(template=item['template'],remaining=15)
-                packets+=tank._buff(203 if item['template']==105 else 204,now,duration=-1)
+                # Non-stacking: replace any active map ammo or supplementary multi-shot buff.
+                from bangbang.gameplay.modifiers.guild_combat import clear_multi_shot_buffs
+                packets+=clear_multi_shot_buffs(tank,now)
+                if comp:
+                    tank.map_ammo=dict(template=item['template'],remaining=10,expires_at=now+20000)
+                    packets+=tank._buff(203 if item['template']==105 else 204,now,duration=20000)
+                else:
+                    tank.map_ammo=dict(template=item['template'],remaining=15)
+                    packets+=tank._buff(203 if item['template']==105 else 204,now,duration=-1)
+            elif item['template']==494:
+                # Cuồng Nộ (Fury): +15% outgoing damage for 8s.
+                packets+=tank._buff(30111,now,duration=8000)
+            elif item['template']==495:
+                # Hộ Thể (Protection): 20% incoming DR for 8s (within 80% cap).
+                packets+=tank._buff(30112,now,duration=8000)
+            elif item['template']==496:
+                # Gia Tốc (Haste): 15% CDR for 10s (within 45% CDR cap).
+                packets+=tank._buff(30113,now,duration=10000)
             else:
                 continue
-            del arena.pk['drops'][ident]
+            del drops[ident]
             packets.append(scene(removed=(struct.pack('<I',ident),)))
             break
     return packets
@@ -359,21 +459,40 @@ def repair_contact(arena,box,pos,now):
 def enhance_shot(actor,flight,now):
     ammo=getattr(actor,'map_ammo',None)
     if not ammo or not actor.alive or actor.info.get('npc_template'):return []
-    if (not flight['basic'] or flight['proc'] or flight['reflected']
-            or flight['target'] is not None or flight['hits']):return []
+    if ammo.get('expires_at') is not None and now >= ammo['expires_at']:
+        buff_id = 203 if ammo['template'] == 105 else 204
+        actor.map_ammo = None
+        return actor.remove_buff(buff_id, now)
+    if (not flight['basic'] or flight['proc'] or flight.get('proc_extra') or flight.get('no_proc')
+            or flight['reflected'] or flight['target'] is not None or flight['hits']):return []
     base=table_row('TankBaseTemplate_table.xml',nTankId=actor.info['tank_id'])
     if flight['template']!=int(base['nBullet']):return []
     if flight['template']==386100:return [] # Tsubasa's native bouncing attack.
     # Native replacement, scatter and burst attacks keep their own rules.
+    from bangbang.gameplay.modifiers.guild_combat import ALL_MULTI_SHOT_BUFFS
     for template in actor.buff_started:
-        if template in (203,204) or not actor.has_buff(template,now):continue
-        if int(table_row('BuffTemplate_table.xml',nBuffId=template)['nEffectType']) in (24,25,52):return []
-    if getattr(actor,'map_ammo_shot',None)==flight['attack_key']:return []
+        if template in ALL_MULTI_SHOT_BUFFS or not actor.has_buff(template,now):continue
+        if int(buff_row_ro(template)['nEffectType']) in (24,25,52):return []
+    # Non-stacking guard: never trigger on the same basic attack as supplementary multi-shot.
+    if getattr(actor,'map_ammo_shot',None)==flight['attack_key'] or getattr(actor,'guild_shot',None)==flight['attack_key']:
+        return []
     actor.map_ammo_shot=flight['attack_key']
     ammo['remaining']-=1
+    comp = _is_competitive_map_buffs(actor.arena)
+    if comp:
+        shots = (1, 2) if ammo['template'] == 105 else (1,)
+        scale = D('0.60') if ammo['template'] == 105 else D('0.50')
+    else:
+        shots = (1, 2)
+        scale = None
     packets=[]
-    for i in (1,2):
+    for i in shots:
         extra=dict(flight,id=actor._new_id(2),hits=set(),source_generation=actor.generation)
+        if comp:
+            extra['damage_scale'] = scale
+            extra['proc'] = True
+            extra['proc_extra'] = True
+            extra['no_proc'] = True
         if ammo['template']==105:
             angle=math.atan2(flight['end'][1]-flight['start'][1],flight['end'][0]-flight['start'][0])+math.radians(-15 if i==1 else 15)
             length=math.dist(flight['start'],flight['end'])
@@ -381,7 +500,7 @@ def enhance_shot(actor,flight,now):
             packets+=launch_extra(actor,extra,now)
         else:
             actor._queue(now+i*100,'map_ammo_shot',extra)
-    if ammo['remaining']==0:
+    if ammo['remaining']<=0:
         actor.map_ammo=None
         packets+=actor.remove_buff(203 if ammo['template']==105 else 204,now)
     return packets

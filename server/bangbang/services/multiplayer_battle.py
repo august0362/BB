@@ -398,12 +398,30 @@ class BattleService:
             except BaseException:
                 self._db.rollback()
                 raise
+        from bangbang.engine.ruleset import resolve_ruleset
+        ruleset = resolve_ruleset(room['map_id'], room_type=room['room_type'], mode=room.get('mode'))
+        ruleset_dict = ruleset.to_dict()
         if room['ranked']:
             from bangbang.ai import loadouts as bot_loadouts
             # Template reads / equipment assembly are outside the rank writer.
             for bot,fields in zip(bots,bot_ranks):
                 bot.update(fields)
-                bot_loadouts.apply(bot,room)
+                bot_loadouts.apply(bot,room,ruleset=ruleset)
+        else:
+            for bot in bots:
+                if ruleset.standard_tank_level is not None:
+                    bot['tank_level'] = int(ruleset.standard_tank_level)
+                if not ruleset.allow_tank_strength:
+                    bot['tank_strength'] = 0
+                if not ruleset.allow_military_rank:
+                    bot.pop('military', None)
+                    bot.pop('military_star', None)
+                if not ruleset.allow_guild_passives and isinstance(bot.get('guild'), dict):
+                    active = bot['guild'].get('1')
+                    if active:
+                        bot['guild'] = {'1': dict(active)}
+                    else:
+                        bot.pop('guild', None)
         host_camp=states[owner]['room']['camp']
         accounts=set(states)
         for bot in bots:
@@ -422,7 +440,8 @@ class BattleService:
         now_ms=time.time_ns()//1000000
         scene_id=int(config.get('scene_id',room_id))
         battle=dict(scene_id=scene_id,room_id=room_id,map_id=room['map_id'],loaded=0,
-                    entered=False,shared=True,match_uuid=match_uuid,match_started_at=now_ms//1000)
+                    entered=False,shared=True,match_uuid=match_uuid,match_started_at=now_ms//1000,
+                    ruleset=ruleset_dict)
         policies=dict(room.get('bot_ai_camps') or {
             str(host_camp):room.get('bot_ai_allies',room.get('bot_ai','legacy')),
             str(3-host_camp):room.get('bot_ai_enemies',room.get('bot_ai','legacy'))})
