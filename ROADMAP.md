@@ -24,34 +24,32 @@ Architecture & dev guide: [`DEVELOPMENT.md`](DEVELOPMENT.md) | Provenance & comm
 | **M10A** | Combat Rulesets (`pvp_competitive` vs `pve_progression`), Caps & Overlays | Code Committed | `7fd8cc1` | Ruleset separation (`ruleset.py`), global caps (`combat_math.py`), competitive crystals overlay, Guild active #16 Indomitable (`3400`), pickups `494–496` + 5s warning, Lv2–9 Liên Xạ/Tán Xạ fix, cosmetic PvP skins. |
 | **M10 Task 1** | Centralized Reversible 10-Tank Roster Retirement | Completed | `508fe6b` | `91 -> 81` active tanks via `roster_policy.py` & `roster_policy.js` (Daredevil `10000115` kept active); zero DB mutation; rollback via 2 boolean flags. See [`docs/ROSTER_RETIREMENT.md`](docs/ROSTER_RETIREMENT.md). |
 | **M10 Task 2 & Final** | IP/Copyright Audit, Doc Consolidation & Graphify | Completed | `abf8670`+ | Scenario C (Original Successor) identified as viable commercial path; docs consolidated; `graphify-out/` refreshed against committed tree. |
+| **M10A Stage 2 & Reconcile** | Kaggle B/S/P Calibration, Golden Digests & Roster Sync | Completed | `9aa83bb` | Stage 2 `2,902,441` ticks (`62.4 min`) across 91 tanks + `B/S/P` columns; `PHYSICAL_CARRIER_ID = 10000019`; `tests/golden_combat_baseline.json` enforced; `GET /api/roster_policy` synced. |
+| **M11** | Tank Extensibility, Ability Composition & Asset/CLI SDK | Completed | `df16291`–HEAD | Unified `REGISTRY` (`registry.py`), extended in-memory overlays, `ComposableTankActions` + 5 ability primitives + `ChargePool`/`ResourcePool`/`CastPreparation`, non-SWF post-chain custom asset pipeline, `tools/tank_sdk` CLI, dev-only fixtures `aegis_vanguard` (`10000991`) & `volt_striker` (`10000992`); `81` active / `10` retired preserved. |
 
 ---
 
-## 2. Active Unresolved Items & Blockers
+## 2. Resolved M10 Items & Remaining Blockers
 
-1. **Kaggle Stage 2 B/S/P Calibration (`tools/balance/`):**
-   - Stage 1 CPU pilot (`kaggle_pilot/results/pilot_benchmark.json`) **passed** on 4-core Kaggle Linux (`803.38 tps` parallel, C++ ABI 1, deterministic).
-   - **Stage 2 (`kaggle_workflow.py --stage calibrate`) has NOT run** (`results/kaggle_calibration/` absent; all 91 tank `B | S | P` columns in [`docs/TANK_ROLE_INVENTORY.md`](docs/TANK_ROLE_INVENTORY.md) remain `Pending Phase 7-8`).
-   - Also note: `tools/balance/b_calibration.py:45` still sets `PHYSICAL_CARRIER_ID = 10000001` (Iron Man, retired in M10), which `SimulationWorld.reset()` now rejects when retirement is enabled.
-2. **Untracked M10A Verification Scripts:**
-   - `tests/test_m10a_combat_foundation.py` passes 8/8 currently, **but** contains a latent dead-branch bug at line `236` (`storage.set_setting` does not exist in `storage.py`).
-   - `tests/test_m10a_frontend.mjs` **fails** at line `196`/`201–205`: feeds `{ id: 1501 }` without `type: 'systemError'`, and calls `nativeControlFlags(array, battleCat)` without actor `{ buffs, hp }` or finite `now` (`combat_state.js:1122`).
-3. **`tests/regression_suite.py` Golden-Hash Gap:** `--skip-golden-hash` (`line 870`) is a no-op CLI flag, and `run_golden_combat_suite()` prints packet/checkpoint hashes without comparing them against a stored baseline digest.
-4. **Map `14 / 21 / 35` Air-Drop Asymmetry:** Documented in [`docs/M10A_COMBAT_AUDIT.md`](docs/M10A_COMBAT_AUDIT.md) §2.8; unadjusted.
-5. **M10B Rework Batch 01 (Unimplemented Design):** Approved Songoku (`10000042`) & Luffy (`10000046`) rework specs live in [`docs/REWORK_BATCH_01.md`](docs/REWORK_BATCH_01.md) pending B/S/P calibration and explicit implementation approval.
-6. **Remote Linux Deploy (M2):** Deferred until staging hosts come back online.
-7. **Server/Client Retirement Policy Drift Risk:** `roster_policy.py` and `roster_policy.js` are separately maintained with no server-to-client sync endpoint yet.
+1. **Kaggle Stage 2 B/S/P Calibration (`tools/balance/`) — Resolved:**
+   - Stage 2 calibration artifacts are committed under `tools/balance/results/kaggle_calibration/` (`b_calibration_*`, `s_diagnostics_*`, `p_evaluation_summary.json`, `p_matches.jsonl`) and populated into [`docs/TANK_ROLE_INVENTORY.md`](docs/TANK_ROLE_INVENTORY.md).
+   - `tools/balance/b_calibration.py` uses active `PHYSICAL_CARRIER_ID = 10000019` (Gundam).
+2. **M10A Verification Scripts, Golden Hash & Roster Policy Sync — Resolved:**
+   - `tests/test_m10a_combat_foundation.py` & `tests/test_m10a_frontend.mjs` pass cleanly.
+   - `tests/regression_suite.py --mode verify` compares `1v1_legacy`, `5v5_legacy`, and `5v5_elite` against `tests/golden_combat_baseline.json` (`golden_hash_status: "matched"`).
+   - `GET /api/roster_policy` synchronizes client [`roster_policy.js`](client/src/gameplay/roster_policy.js) from server [`roster_policy.py`](server/bangbang/persistence/roster_policy.py).
+3. **Map `14 / 21 / 35` Air-Drops — Implemented V1 Symmetry:**
+   - `fair_air_drops` coordinates for maps `14`, `21`, and `35` are active in [`map_buffs_v1.json`](server/bangbang/gameplay/data/map_buffs_v1.json) and `map_objects.py`.
+4. **M10B Rework Batch 01 (Unimplemented Design):** Approved Songoku (`10000042`) & Luffy (`10000046`) rework specs live in [`docs/REWORK_BATCH_01.md`](docs/REWORK_BATCH_01.md) pending explicit balance-tuning authorization.
+5. **Remote Linux Deploy (M2):** Deferred until staging hosts (`100.86.86.83`, `100.91.2.29`) come back online.
 
 ---
 
 ## 3. Forward Roadmap
 
-### M11 — Clean-Room Foundation, Authorship Verification & Minimal Extensibility Prep *(Recommended Next Minimum Scope)*
+### Commercial Decoupling & Authorship Verification *(Next Scope — Not Started)*
 1. **IP & Build Provenance Closure:** Verify/assign authorship of `BangBang_BanGiao_CongThuc_V1/reference/core_math.py` (`combat_math.py:3`) and rebuild `server/native/{geometry,checkpoint}.cpp` in local project CI without external `/opt/codex/runtimes/...` manifest paths.
-2. **Clean-Room Successor Seed (Per [`docs/ip/IP_AUDIT.md`](docs/ip/IP_AUDIT.md) Phases 1–2):** Split out verified reusable systems (`ruleset.py`, verified `combat_math.py`, `headless.py`, `ai/rl_adapter/`, `tools/balance/`, `sprite_surface.js`, `catalog_cache.ts`, `thumbnail_cache.ts`, `graphics_quality.ts`, `runtime_paths.ts`) into a clean Original Successor workspace free of `data/bangbang.sqlite3`, `assets/rez/`, `assets/html5/`, Ruffle, and Sixcube protocol codecs — keeping the current M10 repo strictly for private local research/calibration.
-3. **Minimal Technical Cleanups (Before Further Balance/Tank Work):**
-   - Fix `tools/balance/b_calibration.py:45` (`PHYSICAL_CARRIER_ID`) to use an active physical carrier, resolve or remove the untracked M10A tests, and add real golden-hash comparison / server->client `roster_policy` sync if continuing local M10A/M10B experiments.
-   - Defer heavy framework rewrites (`TankActions` rewrite, full custom-tank SDK, Stage 10.4 fixture `10000999`) unless explicitly scoped for the Original Successor clean engine.
+2. **Clean-Room Successor Seed (Per [`docs/ip/IP_AUDIT.md`](docs/ip/IP_AUDIT.md) Phases 1–2):** Split verified reusable systems (`ruleset.py`, verified `combat_math.py`, `headless.py`, `ai/rl_adapter/`, `tools/balance/`, `abilities/`, `custom_assets.py`, `tools/tank_sdk/`, `sprite_surface.js`, `catalog_cache.ts`, `thumbnail_cache.ts`, `graphics_quality.ts`, `runtime_paths.ts`) into an independent Original Successor workspace free of `data/bangbang.sqlite3`, `assets/rez/`, `assets/html5/`, Ruffle, and Sixcube protocol codecs — keeping this M11 repo strictly as a local research & extensibility workspace.
 
-### Long-Term Original Successor Milestones *(Deferred Beyond M11)*
+### Long-Term Original Successor Milestones *(Deferred)*
 - Clean-room WebSocket protocol, normalized character/ability DB, original 16–24 tank roster + original 2D sprite/UI/audio/maps, and Vietnamese Decree 147/2024/ND-CP & Law 91/2025/QH15 compliance ([`docs/ip/IP_AUDIT.md`](docs/ip/IP_AUDIT.md) §6–7).

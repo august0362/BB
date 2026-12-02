@@ -1,12 +1,13 @@
 # AGENTS.md
 
 ## Purpose
-Bang Bang Tank Online workspace: authoritative Python server (`server/bangbang/`), Vite/PixiJS browser client (`client/`), headless RL/simulation engine, and offline balance analysis tools (`tools/balance/`).
+Bang Bang Tank Online workspace: authoritative Python server (`server/bangbang/`), Vite/PixiJS browser client (`client/`), headless RL/simulation engine, tank development CLI (`tools/tank_sdk/`), and offline balance analysis tools (`tools/balance/`).
 
 ## Mental Model
-- `data/bangbang.sqlite3` is the immutable reference template database; runtime additions or competitive overrides live in in-memory overlays, never DB writes.
+- `data/bangbang.sqlite3` is the immutable reference template database; runtime additions or competitive overrides live in in-memory overlays (`template_repo.py`, `tanks/registry.py`), never DB writes.
+- `REGISTRY` (`server/bangbang/gameplay/tanks/registry.py`) is the single authoritative source for active (`81`), retired (`10`), and opt-in custom/dev-only tanks (`BB_ENABLE_DEV_FIXTURES=1`).
 - Match combat rulesets (`pvp_competitive` vs `pve_progression`) resolve once at match start from the arena/mode and never switch mid-match; bots and headless simulations run the same combat engine (`server/bangbang/engine/`).
-- `tools/balance/` is strictly offline balance/calibration tooling and is never imported by production `server/` or `client/` code.
+- `tools/balance/` and `tools/tank_sdk/cli.py` are offline tooling and are never imported by production `server/` or `client/` code.
 
 ## Key Rules
 - Never mutate `data/bangbang.sqlite3`; run tests on isolated temporary SQLite copies.

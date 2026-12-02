@@ -370,6 +370,7 @@ class TankRegistry:
     def __init__(self) -> None:
         self._definitions: dict[int, TankDefinition] = {}
         self._action_cache: dict[int, type] = {}
+        self._action_classes_cache: dict[int, type] | None = None
         self._summons: dict[int, tuple[str, str]] = dict(_LEGACY_SUMMONS)
         self._summon_cache: dict[int, type] = {}
         self._custom_sources: dict[int, str] = {}
@@ -432,11 +433,25 @@ class TankRegistry:
                     "uuid": f"custom-tank-{d.tank_id}",
                     "tank_id": int(d.tank_id),
                     "level": 6 if d.dev_only else 1,
+                    "n_exp": 0,
+                    "ext_flag": 0,
                     "stth_level": 0,
                     "external_id": int(d.default_external_id),
+                    "war_count": 0,
+                    "week_war_count": 0,
+                    "cont_type": 0,
+                    "cash_hire": 0,
+                    "coin_hire": 0,
+                    "exist_time": 0,
                     "halo_id": 0,
                     "skin_frame_type": 0,
-                    "cont_type": 0,
+                    "own_time": 0,
+                    "stth_count": 0,
+                    "com_skill_id": 0,
+                    "crystal_scheme_id": 0,
+                    "tal_page_uuid": "",
+                    "prof_val": 0,
+                    "battle_gains": 0,
                     "selected": False,
                     "custom": True,
                     "dev_only": bool(d.dev_only),
@@ -544,6 +559,7 @@ class TankRegistry:
             self._custom_sources[defn.tank_id] = src
         self._definitions[defn.tank_id] = defn
         self._action_cache.pop(defn.tank_id, None)
+        self._action_classes_cache = None
         for npc_tpl, sym in defn.summon_classes.items():
             self._summons[int(npc_tpl)] = sym
             self._summon_cache.pop(int(npc_tpl), None)
@@ -555,6 +571,7 @@ class TankRegistry:
         if defn is None:
             return False
         self._action_cache.pop(tid, None)
+        self._action_classes_cache = None
         for npc_tpl in defn.summon_classes:
             self._summons.pop(int(npc_tpl), None)
             self._summon_cache.pop(int(npc_tpl), None)
@@ -638,7 +655,9 @@ class TankRegistry:
 
     def action_classes(self) -> dict[int, type]:
         self.ensure_discovered()
-        return {tid: self.action_class(tid) for tid in self._definitions}
+        if self._action_classes_cache is None:
+            self._action_classes_cache = {tid: self.action_class(tid) for tid in self._definitions}
+        return self._action_classes_cache
 
     def summon_class(self, npc_template: int) -> type | None:
         self.ensure_discovered()
