@@ -534,7 +534,10 @@ export class BattleView {
       for (const object of underSky.sort((a, b) => a.y - b.y || a.x - b.x)) this.drawNpc(object, now);
       if (this.prepared.map.sky) this.drawMapImage(this.prepared.map.sky);
       this.drawProjectiles(state, now, 'above-actors');
-      this.effects.draw('above-actors', now, this.drawSequence, state);
+      this.effects.draw('above-actors', now, this.drawSequence, id => {
+        const actor = state.actors[String(id)];
+        return actor && this.geometry.visibleToSelf(actor, state, now) ? actor : null;
+      });
       this.skillNames?.draw(now, this.drawSequence);
       this.drawLinkBuffs(state, now);
       drawNativeFlags(this,state,now,true);

@@ -190,7 +190,8 @@ export class BattleEffects {
           continue;
         }
         if (!skill) { this.store.recordMissing(`skill:${packet.skillId}`, 'binding_absent'); continue; }
-        const charge = packet.isReady === 1;
+        const luffyFallback = packet.skillId === luffy?.space && luffy.tankId === event.casterTankId;
+        const charge = packet.isReady === 1 && !luffyFallback;
         // EffectLayer.onNotifyUseSkill only enters the execute branch when
         // the primary execute exhibit exists. Charge-only swipes (including
         // Yang Jian Space1/2) keep playing after the server's ready deadline.
@@ -390,13 +391,13 @@ export class BattleEffects {
       {eventKey: `${event.id}:death`, kind: 'death', objectId: event.objectId, sourceSequence: event.sourceSequence});
   }
 
-  draw(layer, now, drawSequence, state = null) {
+  draw(layer, now, drawSequence, visibleActor = null) {
     if (layer === 'above-actors') {
       const {songokuV2, songokuCombat, luffyV2, luffyCombat} = this.store.catalog || {};
       if (luffyV2) this.luffyEffects.draw(luffyCombat, luffyV2, now, item => {
         drawSequence(item.sequence, item.frameIndex, item.x, item.y, item.angle, 1,
           {scaleX: item.scaleX, scaleY: item.scaleY});
-      }, state ? id => state.actors[String(id)] : null);
+      }, visibleActor);
       this.songokuBeams.draw(songokuV2, songokuCombat, now, item => {
         drawSequence(item.sequence, item.frameIndex, item.x, item.y, item.angle, 1,
           {scaleX: item.scaleX, scaleY: item.scaleY});
