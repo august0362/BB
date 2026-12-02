@@ -1,0 +1,97 @@
+import {resolveAssetUrl} from '../../core/runtime_paths.ts';
+import {
+  SONGOKU_ID, SONGOKU_LABELS, songokuAura, songokuBeamFrames, songokuMuzzle, songokuParts,
+} from '../../rendering/songoku_visuals.js';
+import {drawSequence2D} from './sprite_renderer.js';
+
+export class SongokuPreview {
+  constructor(host) {
+    this.host = host;
+    this.stage = 0;
+    this.startedAt = null;
+    this.control = document.createElement('div');
+    this.control.id = 'songoku-preview';
+    this.control.hidden = true;
+    this.forms = document.createElement('select');
+    this.forms.setAttribute('aria-label', 'Saiyan form');
+    for (const [stage, label] of SONGOKU_LABELS.entries()) this.forms.add(new Option(label, stage));
+    this.forms.addEventListener('change', () => {
+      this.stage = Number(this.forms.value);
+      this.startedAt = null;
+      this.updateIcons();
+    });
+    const charge = document.createElement('button');
+    charge.type = 'button';
+    charge.textContent = 'Preview Kamehameha';
+    charge.addEventListener('click', () => { this.startedAt = performance.now(); });
+    this.icons = document.createElement('span');
+    this.control.append(this.forms, charge, this.icons);
+    document.getElementById('appearance-select').after(this.control);
+  }
+
+  select(detail) {
+    this.visuals = Number(detail?.tank?.tankId) === SONGOKU_ID ? this.host.catalog?.songokuV2 : null;
+    this.stage = 0;
+    this.forms.value = '0';
+    this.startedAt = null;
+    this.control.hidden = !this.visuals;
+    this.updateIcons();
+    if (this.visuals) {
+      for (const sequence of [...this.visuals.auras, ...Object.values(this.visuals.beam)]) {
+        this.host.requestImage(sequence.asset);
+      }
+    }
+  }
+
+  updateIcons() {
+    this.icons.replaceChildren();
+    for (const [slot, asset] of Object.entries(this.visuals?.icons[this.stage] || {})) {
+      const icon = document.createElement('img');
+      icon.src = resolveAssetUrl(asset.url);
+      icon.alt = ({passive: 'Saiyan Rage', e: 'Instant Transmission', space: 'Kamehameha', r: 'Saiyan Evolution'})[slot];
+      icon.width = icon.height = 28;
+      this.icons.append(icon);
+    }
+  }
+
+  parts(externalId) {
+    return songokuParts(this.visuals, externalId, this.stage);
+  }
+
+  zoom(x, y, externalId, zoom, now) {
+    if (this.startedAt === null) return zoom;
+    const {beam, dissipate} = this.visuals.beam;
+    if (now - this.startedAt >= 650 + beam.frames.length * beam.frameMs + dissipate.frames.length * dissipate.frameMs) {
+      this.startedAt = null;
+      return zoom;
+    }
+    const distance = this.visuals.muzzles[externalId] || 0;
+    const range = this.visuals.stages[this.stage].beamRange;
+    return Math.min(zoom, (Math.min(x, y) - 22) / (range + distance + 100));
+  }
+
+  draw(ctx, x, y, externalId, cannonAngle, zoom, now) {
+    if (!this.visuals) return;
+    const aura = songokuAura(this.visuals, this.stage);
+    if (aura) {
+      const frame = Math.floor(now / aura.frameMs) % aura.frames.length;
+      drawSequence2D(ctx, this.host, aura, frame, x, y, 0, zoom, 1, {autoCenter: true});
+    }
+    if (this.startedAt === null) return;
+    const angle = (cannonAngle - 90) * Math.PI / 180;
+    const muzzle = songokuMuzzle(this.visuals, externalId, angle, 0, 0);
+    const {beamWidth, beamRange} = this.visuals.stages[this.stage];
+    const geometry = {
+      ...muzzle, endX: muzzle.x + beamRange * Math.cos(angle),
+      endY: muzzle.y + beamRange * Math.sin(angle), width: beamWidth,
+    };
+    for (const item of songokuBeamFrames(this.visuals, this.stage, geometry, now - this.startedAt, 650)) {
+      ctx.save();
+      ctx.translate(x + item.x * zoom, y + item.y * zoom);
+      ctx.rotate(item.angle);
+      ctx.scale(item.scaleX * zoom, item.scaleY * zoom);
+      drawSequence2D(ctx, this.host, item.sequence, item.frameIndex, 0, 0);
+      ctx.restore();
+    }
+  }
+}

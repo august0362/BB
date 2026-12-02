@@ -236,6 +236,7 @@ export class M6Assets extends BattleAssets {
         mergeCustomBattleCatalog(catalog, customBattle);
         const organizedOverrides = await loadOrganizedAssetOverrides(undefined, globalThis.fetch);
         applyOrganizedAssetOverrides(catalog, organizedOverrides, {surface: 'battle'});
+        if (organizedOverrides.songokuV2) catalog.songokuV2 = organizedOverrides.songokuV2;
         Object.defineProperty(catalog, 'm6Hydrated', {value: true});
         if (generation === this.catalogGeneration) {
           this.catalog = catalog; this.catalogSha256 = sha256; this.catalogBytes = bytes;

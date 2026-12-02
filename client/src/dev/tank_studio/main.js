@@ -3,6 +3,7 @@
  */
 import { NativeEffectClock } from '../../rendering/effect_timeline.js';
 import { PracticeController } from './practice_controller.js';
+import { SongokuPreview } from './songoku_preview.js';
 import { renderInspector } from './inspector_panel.js';
 import {
   StudioAssetHost,
@@ -19,6 +20,7 @@ import {
 const $ = (id) => document.getElementById(id);
 
 const host = new StudioAssetHost();
+const songokuPreview = new SongokuPreview(host);
 const practice = new PracticeController(host, {
   onSnapshot: renderPracticeHud,
   onError: (msg) => showOverlayMsg(msg),
@@ -146,6 +148,7 @@ async function selectTank(slug) {
       }),
     ]);
     state.detail = detail;
+    songokuPreview.select(detail);
     const t = detail.tank;
     $('selected-name').textContent = t.name;
     if (t.portraitUrl) $('selected-portrait').src = t.portraitUrl;
@@ -372,9 +375,10 @@ function renderLoop(now) {
       $('cannon-angle-val').textContent = `${Math.round(state.cannonAngle)}°`;
     }
     drawBackdrop(ctx, w, h, state.backdrop);
-    const parts = resolveAppearanceParts(host.catalog, state.detail, state.externalId);
+    const parts = songokuPreview.parts(state.externalId) || resolveAppearanceParts(host.catalog, state.detail, state.externalId);
     const cx = w / 2;
     const cy = h / 2;
+    const zoom = songokuPreview.zoom(cx, cy, state.externalId, state.zoom, now);
     const moving = state.motionState === 'move';
     const fireAge = state.motionState === 'fire'
       ? (now % 650)
@@ -384,22 +388,24 @@ function renderLoop(now) {
 
     let box = { w: 0, h: 0 };
     if (state.partFilter !== 'cannon' && parts.body) {
-      const r = drawTankPart(ctx, host, parts.body, cx, cy, state.bodyAngle, now, { moving, zoom: state.zoom });
+      const r = drawTankPart(ctx, host, parts.body, cx, cy, state.bodyAngle, now, { moving, zoom });
       box = { w: Math.max(box.w, r.w), h: Math.max(box.h, r.h) };
     }
     if (state.partFilter !== 'body' && parts.cannon) {
-      const r = drawTankPart(ctx, host, parts.cannon, cx, cy, state.cannonAngle, now, { fireAgeMs: fireAge, zoom: state.zoom });
+      const r = drawTankPart(ctx, host, parts.cannon, cx, cy, state.cannonAngle, now, { fireAgeMs: fireAge, zoom });
       box = { w: Math.max(box.w, r.w), h: Math.max(box.h, r.h) };
     }
+    songokuPreview.draw(ctx, cx, cy, state.externalId, state.cannonAngle, zoom, now);
+
     if (state.showBbox && box.w > 0 && box.h > 0) {
       ctx.save();
       ctx.strokeStyle = '#f59e0b';
       ctx.lineWidth = 1.25;
       ctx.setLineDash([4, 3]);
-      ctx.strokeRect(cx - (box.w * state.zoom) / 2, cy - (box.h * state.zoom) / 2, box.w * state.zoom, box.h * state.zoom);
+      ctx.strokeRect(cx - (box.w * zoom) / 2, cy - (box.h * zoom) / 2, box.w * zoom, box.h * zoom);
       ctx.restore();
     }
-    if (state.showCollision) drawCollisionCircle(ctx, cx, cy, 36, state.zoom);
+    if (state.showCollision) drawCollisionCircle(ctx, cx, cy, 36, zoom);
     if (state.showPivot) drawPivotCrosshair(ctx, cx, cy);
   } else if (state.mode === 'effects') {
     const item = state.effectItems[state.effectIndex];

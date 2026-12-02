@@ -16,6 +16,7 @@ from typing import Any, Mapping
 from bangbang.application.paths import ASSETS_DIR
 from bangbang.gameplay.tanks.custom_assets import read_png_dimensions, sha256_file
 from bangbang.gameplay.tanks.registry import REGISTRY
+from bangbang.gameplay.tanks.songoku_visuals import build_songoku_visuals
 
 ALLOWED_ORGANIZED_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".wav", ".ogg", ".mp3", ".json"})
 MEDIA_SERVE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".wav", ".ogg", ".mp3"})
@@ -254,7 +255,7 @@ def build_organized_overrides_payload(
         if tank_emitted:
             enabled_tank_slugs.add(slug)
 
-    return {
+    payload = {
         "schemaVersion": 1,
         "mode": eff_mode,
         "enabledTanks": sorted(enabled_tank_slugs),
@@ -265,3 +266,12 @@ def build_organized_overrides_payload(
             "errors": errors,
         },
     }
+    if not env_tanks or "songoku" in env_tanks:
+        try:
+            presentation = build_songoku_visuals(tanks_dir / "songoku")
+        except (OSError, ValueError, KeyError) as exc:
+            errors.append({"slug": "songoku", "semanticKey": "v2", "reason": str(exc)})
+        else:
+            if presentation:
+                payload["songokuV2"] = presentation
+    return payload
