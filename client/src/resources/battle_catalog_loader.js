@@ -254,6 +254,29 @@ export class M6Assets extends BattleAssets {
             if (catalog.skills[id]) Object.assign(catalog.skills[id], {szName: text.name, szDesc: text.description, szDesc2: text.description});
           }
         }
+        const luffy = organizedOverrides.luffyCombat;
+        if (luffy && catalog.skills[luffy.punch]) {
+          catalog.luffyCombat = luffy;
+          if (organizedOverrides.luffyV2) catalog.luffyV2 = organizedOverrides.luffyV2;
+          const dash = catalog.skills[luffy.punch];
+          catalog.skills[luffy.dash] = {...dash, nId: luffy.dash, iSType: 1, iCoolTime: luffy.rushCooldown,
+            iRange: luffy.stages[0].dashRange, iSelectRange: luffy.stages[0].dashRange,
+            iSRangeType: 1, iSRangeParam: 0, iSkillEffectId: 0, iSkillEffectId2: 0};
+          for (const id of [luffy.evolution, luffy.haki]) {
+            catalog.skills[id] = {nId: id, iSType: 0, iCoolTime: id === luffy.haki ? luffy.hakiCooldown : 0};
+          }
+          for (const id of [...luffy.basicVariants.slice(1), ...luffy.hakiBasics]) {
+            catalog.skills[id] = {...catalog.skills[luffy.basic], nId: id};
+          }
+          const maxChannel = Math.max(...luffy.stages.map(stage => stage.channelMs));
+          catalog.skills[luffy.space] = {...catalog.skills[luffy.space], iReadyTime: maxChannel};
+          for (const id of [...luffy.markers.slice(1), ...luffy.hakiMarkers, luffy.channelMarker, luffy.stun]) {
+            catalog.buffs[id] = {nBuffId: id, nEffectType: id === luffy.stun ? 30 : 0};
+          }
+          for (const [id, copy] of Object.entries(luffy.skills)) {
+            if (catalog.skills[id]) Object.assign(catalog.skills[id], {szName: copy.name, szDesc: copy.description, szDesc2: copy.description});
+          }
+        }
         Object.defineProperty(catalog, 'm6Hydrated', {value: true});
         if (generation === this.catalogGeneration) {
           this.catalog = catalog; this.catalogSha256 = sha256; this.catalogBytes = bytes;
@@ -468,6 +491,14 @@ export class M6Assets extends BattleAssets {
       const appearance = catalog.appearances[String(m81338VisualExternal(character,character.externalId))];
       for (const part of [appearance?.body, appearance?.engine, appearance?.cannon]) await this.loadPart(part);
     }
+    // Decode only Base effects and alternate hulls up front. Other atlases
+    // are requested through the same bounded image cache as battle resources.
+    if (catalog.luffyV2 && scene.characters.some(actor => actor.tankId === catalog.luffyCombat.tankId)) {
+      const [base, ...gears] = catalog.luffyV2.forms;
+      const warm = [base.e1_dash, base.e2_punch, base.space_gatling, base.haki_activation];
+      await Promise.all([...warm.map(item => this.loadResource(item.source)),
+        ...gears.flatMap(form => [this.loadPart(form.body), this.loadPart(form.cannon)])]);
+    }
     for (const manifest of selected.manifests) {
       for (const missing of manifest.missing || []) {
         if (missing.logical) this.recordMissing(missing.logical, missing.reason);
@@ -497,7 +528,16 @@ export class M6Assets extends BattleAssets {
     const tasks = [], ensure = (kind, id) => { if (id != null) tasks.push(this.ensureRuntime(kind, id)); };
     if (packet.type === 'skillChanged' || packet.type === 'skillCooldown') ensure('skill', packet.skill?.skillId);
     if (packet.type === 'sceneSelf') for (const skill of packet.skills || []) ensure('skill', skill.skillId);
-    if (packet.type === 'buffAdd') ensure('buff', packet.buff?.templateId);
+    if (packet.type === 'buffAdd') {
+      ensure('buff', packet.buff?.templateId);
+      const kit = this.catalog.luffyCombat, art = this.catalog.luffyV2;
+      const gear = art ? kit.markers.indexOf(packet.buff?.templateId) : -1;
+      if (gear > 0) for (const item of Object.values(art.forms[gear])) this.requestImage(item.source);
+      const tier = art ? kit.hakiMarkers.indexOf(packet.buff?.templateId) : -1;
+      if (tier >= 0) for (const [role, item] of Object.entries(art.forms[tier])) {
+        if (role.startsWith('haki_')) this.requestImage(item.source);
+      }
+    }
     if (packet.type === 'sceneObjectAdd') {
       const object = packet.object, kind = ({3: 'mapNpc', 4: 'scene', 5: 'npc'})[object?.objectId >>> 26];
       if (kind) ensure(kind, object.templateId);

@@ -4,6 +4,7 @@
 import { NativeEffectClock } from '../../rendering/effect_timeline.js';
 import { PracticeController } from './practice_controller.js';
 import { SongokuPreview } from './songoku_preview.js';
+import { LuffyPreview } from './luffy_preview.js';
 import { renderInspector } from './inspector_panel.js';
 import {
   StudioAssetHost,
@@ -21,8 +22,9 @@ const $ = (id) => document.getElementById(id);
 
 const host = new StudioAssetHost();
 const songokuPreview = new SongokuPreview(host);
+const luffyPreview = new LuffyPreview(host);
 const practice = new PracticeController(host, {
-  onSnapshot: (snapshot) => renderPracticeHud(songokuPreview.practiceSnapshot(snapshot)),
+  onSnapshot: (snapshot) => renderPracticeHud(luffyPreview.practiceSnapshot(songokuPreview.practiceSnapshot(snapshot))),
   onError: (msg) => showOverlayMsg(msg),
 });
 
@@ -149,6 +151,7 @@ async function selectTank(slug) {
     ]);
     state.detail = detail;
     songokuPreview.select(detail);
+    luffyPreview.select(detail);
     const t = detail.tank;
     $('selected-name').textContent = t.name;
     if (t.portraitUrl) $('selected-portrait').src = t.portraitUrl;
@@ -375,10 +378,11 @@ function renderLoop(now) {
       $('cannon-angle-val').textContent = `${Math.round(state.cannonAngle)}°`;
     }
     drawBackdrop(ctx, w, h, state.backdrop);
-    const parts = songokuPreview.parts(state.externalId) || resolveAppearanceParts(host.catalog, state.detail, state.externalId);
+    const parts = luffyPreview.parts(state.externalId) || songokuPreview.parts(state.externalId)
+      || resolveAppearanceParts(host.catalog, state.detail, state.externalId);
     const cx = w / 2;
     const cy = h / 2;
-    const zoom = songokuPreview.zoom(cx, cy, state.externalId, state.zoom, now);
+    const zoom = luffyPreview.zoom(cx, cy, songokuPreview.zoom(cx, cy, state.externalId, state.zoom, now));
     const moving = state.motionState === 'move';
     const fireAge = state.motionState === 'fire'
       ? (now % 650)
@@ -386,6 +390,7 @@ function renderLoop(now) {
         ? now - state.lastFireTriggerAt
         : null;
 
+    luffyPreview.aura(ctx, cx, cy, zoom, now);
     let box = { w: 0, h: 0 };
     if (state.partFilter !== 'cannon' && parts.body) {
       const r = drawTankPart(ctx, host, parts.body, cx, cy, state.bodyAngle, now, { moving, zoom });
@@ -396,6 +401,7 @@ function renderLoop(now) {
       box = { w: Math.max(box.w, r.w), h: Math.max(box.h, r.h) };
     }
     songokuPreview.draw(ctx, cx, cy, state.externalId, state.cannonAngle, zoom, now);
+    luffyPreview.draw(ctx, cx, cy, state.externalId, state.cannonAngle, zoom, now);
 
     if (state.showBbox && box.w > 0 && box.h > 0) {
       ctx.save();

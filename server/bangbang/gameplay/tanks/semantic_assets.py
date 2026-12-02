@@ -17,6 +17,8 @@ from bangbang.application.paths import ASSETS_DIR
 from bangbang.gameplay.tanks.custom_assets import read_png_dimensions, sha256_file
 from bangbang.gameplay.tanks.registry import REGISTRY
 from bangbang.gameplay.tanks.songoku_data import kit_payload
+from bangbang.gameplay.tanks.luffy_data import kit_payload as luffy_kit
+from bangbang.gameplay.tanks.luffy_visuals import build_luffy_visuals
 from bangbang.gameplay.tanks.songoku_visuals import build_songoku_visuals
 
 ALLOWED_ORGANIZED_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".wav", ".ogg", ".mp3", ".json"})
@@ -160,6 +162,7 @@ def build_organized_overrides_payload(
             "bySourceUrl": {},
             "byLogical": {},
             "songokuCombat": kit_payload(),
+            "luffyCombat": luffy_kit(),
             "diagnostics": {"overrideCount": 0, "errors": []},
         }
 
@@ -264,6 +267,7 @@ def build_organized_overrides_payload(
         "bySourceUrl": by_source_url,
         "byLogical": by_logical,
         "songokuCombat": kit_payload(),
+        "luffyCombat": luffy_kit(),
         "diagnostics": {
             "overrideCount": len(by_source_url),
             "errors": errors,
@@ -277,4 +281,12 @@ def build_organized_overrides_payload(
         else:
             if presentation:
                 payload["songokuV2"] = presentation
+    if not env_tanks or "luffy" in env_tanks:
+        try:
+            presentation = build_luffy_visuals(tanks_dir / "luffy")
+        except (OSError, ValueError, KeyError) as exc:
+            errors.append({"slug": "luffy", "semanticKey": "v2", "reason": str(exc)})
+        else:
+            if presentation:
+                payload["luffyV2"] = presentation
     return payload

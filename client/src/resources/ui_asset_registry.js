@@ -188,6 +188,10 @@ export class M8UIAssets {
       this.garage.songokuCombat = this.organizedAssetOverrides.songokuCombat;
       this.garage.songokuBaseIcons = this.organizedAssetOverrides.songokuV2?.icons?.[0];
     }
+    if (this.organizedAssetOverrides.luffyCombat) {
+      this.garage.luffyCombat = this.organizedAssetOverrides.luffyCombat;
+      this.garage.luffyBaseIcons = this.organizedAssetOverrides.luffyV2?.icons?.[0];
+    }
     // M10 post-chain overlay: exclude retired tanks from selection/upgrade/recommendation UI
     // while keeping baseline SHA-256 catalogs and battle assets untouched.
     for(const retiredId of getRetiredTankIds()){

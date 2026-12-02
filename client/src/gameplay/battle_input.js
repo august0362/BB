@@ -2,6 +2,7 @@ import {nativeEventKey,nativeInputOptions,INPUT_ACTION_SLOTS,movementKeyLookup} 
 import {gameSettingsStore} from '../core/game_settings.ts';
 import {cooldownView, nativeControlFlags, visualPosition} from './combat_state.js';
 import {songokuSkillRange} from '../rendering/songoku_visuals.js';
+import {luffySkillRange} from '../rendering/luffy_visuals.js';
 import {selectionMode, SELECT, KNOWN_SELECT_MASK, AI_NPC_SHADOW, AI_NPC_TANK,
   nativeTemplateId, isNativeCopyTarget, canCastOnSelf, castPolicy, targetBuffsAllowed,
   cannonAngleTo, turnCannon, projectChannelAim} from './tank_registry.js';
@@ -387,7 +388,8 @@ export class BattleInput {
     const {state, self, geometry} = current;
     const entry = state.skills[String(self.objectId)]?.[String(slot)];
     const catalog = this.client.sceneAssets?.catalog;
-    const skill = songokuSkillRange(catalog?.songokuCombat, self, geometry.skillCatalog?.[String(entry?.skillId)]);
+    const native = geometry.skillCatalog?.[String(entry?.skillId)];
+    const skill = luffySkillRange(catalog?.luffyCombat, self, songokuSkillRange(catalog?.songokuCombat, self, native));
     if (!entry || !skill) return reject('metadata', 'Chưa có dữ liệu chiêu từ server.');
     const mode = selectionMode(skill, entry.skillId);
     if (!mode) return reject('selection', 'Kiểu chọn đích không khớp source hiện hành.', {entry});

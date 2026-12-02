@@ -32,6 +32,7 @@ from bangbang.gameplay.tanks.custom_assets import read_png_dimensions, sha256_fi
 from bangbang.gameplay.tanks.registry import CUSTOM_REGISTRY_FILE, CUSTOM_TANKS_DIR, REGISTRY
 from bangbang.gameplay.tanks.semantic_assets import resolve_organized_asset_path
 from bangbang.gameplay.tanks.songoku_data import BASIC, BEAM, EVOLUTION, PASSIVE, SKILL_TEXT, TANK_ID, TELEPORT, studio_skill_row
+from bangbang.gameplay.tanks import luffy_data
 from bangbang.persistence import template_repo
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
@@ -402,6 +403,11 @@ def _inspect_skills_and_stats(tank_id: int, slug: str, *, origin: str, custom_ma
         slot_candidates = [("basic", 0, BASIC), ("passive", None, PASSIVE), ("e", 1, TELEPORT),
                            ("space", 2, BEAM), ("r", 10, EVOLUTION)]
 
+    if tank_id == luffy_data.TANK_ID:
+        slot_candidates = [("basic", 0, luffy_data.BASIC), ("passive", None, luffy_data.PASSIVE),
+                           ("e", 1, luffy_data.DASH), ("space", 2, luffy_data.SPACE),
+                           ("r", 10, luffy_data.EVOLUTION)]
+
     seen_skill_ids: set[int] = {sid for _, _, sid in slot_candidates if sid > 0}
     if organized_manifest and isinstance(organized_manifest.get("skills"), Mapping):
         for s_entry in organized_manifest["skills"].values():
@@ -438,6 +444,7 @@ def _inspect_skills_and_stats(tank_id: int, slug: str, *, origin: str, custom_ma
         if sid <= 0:
             continue
         srow = studio_skill_row(sid, custom_skills.get(sid) or _table_row_safe("SkillTemplate_table.xml", nId=sid) or {})
+        srow = luffy_data.studio_skill_row(sid, srow)
         ab = abilities_map.get(slot_num) if slot_num is not None else None
         cpool = getattr(ab, "charge_pool", None) if ab is not None else None
         stype = _safe_int(srow.get("iSType"), 0)
@@ -910,6 +917,8 @@ class _PracticeSession:
                 for owner, target, skill_id, sx, sy, dx, dy, ready, _ in vec["skills"]:
                     actor = self.arena.actors.get(owner)
                     form = {"songokuStage": actor.info.get("songoku_stage", 0)} if skill_id == BEAM and actor else {}
+                    if actor and actor.info['tank_id'] == luffy_data.TANK_ID:
+                        form = {"luffyGear": actor.gear, "luffyHaki": actor.haki_gear if actor.haki_active(now) else None}
                     self._push_event("skill", {"ownerId": owner, "targetId": target, "skillId": skill_id, "ready": bool(ready), "start": [sx, sy], "dest": [dx, dy], **form})
                 for bid in vec["blown"]:
                     if bid in self.projectiles:
@@ -948,15 +957,24 @@ class _PracticeSession:
         player = self.arena.player
         now = self.clock.now
         sid = player.slot_skill_id(slot)
+        blocked_slot = player.skill_sealed(slot, now)
+        end_ms = int(player.cooldowns.get(slot, 0))
+        next_charge_in = 0
+        is_luffy = player.info['tank_id'] == luffy_data.TANK_ID
+        if is_luffy:
+            _, payload = player._cooldown(slot, now=now)
+            sid, _, count, end_ms, next_charge = struct.unpack_from('<IBbQQ', payload)
+            blocked_slot = blocked_slot or count == 0
+            next_charge_in = max(0, next_charge - now)
         srow = _table_row_safe("SkillTemplate_table.xml", nId=sid) or {}
         srow = studio_skill_row(sid, srow, player.info.get("songoku_stage", 0))
-        end_ms = int(player.cooldowns.get(slot, 0))
+        if is_luffy:
+            srow = luffy_data.studio_skill_row(sid, srow, player.gear)
         ready_in = max(0, end_ms - now)
         ab_map = getattr(player, "ABILITIES", None)
         ab = ab_map.get(slot) if isinstance(ab_map, Mapping) else None
         charges = None
         max_charges = 0
-        next_charge_in = 0
         if ab is not None and getattr(ab, "charge_pool", None) is not None:
             st = player.ability_state.get(slot, {})
             ab.charge_pool.sync(player, st, now)
@@ -975,7 +993,7 @@ class _PracticeSession:
             "charges": charges,
             "maxCharges": max_charges,
             "nextChargeInMs": next_charge_in,
-            "sealed": bool(player.skill_sealed(slot, now)),
+            "sealed": bool(blocked_slot),
             "range": _safe_int(srow.get("iRange") or player.stats.get("nFireRange")),
             "selectRange": _safe_int(srow.get("iSelectRange")),
             "rangeType": _safe_int(srow.get("iSRangeType")),

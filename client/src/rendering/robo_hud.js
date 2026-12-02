@@ -8,6 +8,7 @@ import {isDeathMap,deathBannerView} from './death.js';
 import {m81338VisualExternal} from '../resources/loaders/level_looks.js';
 import {resolveAssetUrl} from '../core/runtime_paths.ts';
 import {songokuEvolutionStatus, songokuEvolutionText, songokuStage} from './songoku_visuals.js';
+import {luffyGear, luffyHaki, luffyIcon, luffyRText, luffyStatus} from './luffy_visuals.js';
 import {
   M10A_ICONS,
   MAP_PICKUP_SPECS,
@@ -250,6 +251,8 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
   const q = entries[String(SLOT.Commander)] ? SLOT.Commander : SLOT.Q;
   const kit = self.tankId === catalog?.songokuCombat?.tankId ? catalog.songokuCombat : null;
   const formIcons = kit ? catalog.songokuV2?.icons[songokuStage(self)] : null;
+  const luffy = self.tankId === catalog?.luffyCombat?.tankId ? catalog.luffyCombat : null;
+  const haki = luffyHaki(luffy, self, now);
   return [first, ['E', SLOT.E], ['Space', SLOT.Space], ['Q', q]].map(([key, slot], index) => {
     const skill = cooldownView(state, self.objectId, slot, now);
     const compSkill = competitiveHudSkillOverride(skill?.skillId, state);
@@ -260,7 +263,8 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
     const icon = hudCatalog?.skills?.[String(skill?.skillId)];
     const path = icon?.logical || (icon?.szIconPath1 || template?.szIconPath1
       ? `zh_CN/icon/skills/${icon?.szIconPath1 || template.szIconPath1}` : '');
-    const formIcon = formIcons?.[({P: 'passive', R: 'r', E: 'e', Space: 'space'})[key]];
+    const role = ({P: 'passive', R: 'r', E: 'e', Space: 'space'})[key];
+    const formIcon = luffyIcon(luffy, catalog?.luffyV2, self, role, skill?.skillId) || formIcons?.[role];
     const resolvedIcon = (formIcon ? {...formIcon, url: resolveAssetUrl(formIcon.url)} : null)
       || (path ? roboHudAsset(hudCatalog, path) : null)
       || icon?.asset
@@ -270,14 +274,21 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
     const actionCode=({R:82,E:69,Space:32,Q:81})[key],bound=keyBindings?.[actionCode];
     const remapped=bound!=null&&bound!==actionCode;
     const keyLabel=!remapped?key:bound===1000?'Chuột trái':bound===1001?'Chuột phải':bound===32?'Space':bound>=96&&bound<=105?`Num ${bound-96}`:String.fromCharCode(bound);
-    const currentText = kit && skill?.skillId === kit.evolution
+    let currentText = kit && skill?.skillId === kit.evolution
       ? songokuEvolutionText(kit) : kit?.skills[skill?.skillId];
+    if (luffy && key === 'R' && skill) currentText = luffyRText(luffy, skill.skillId, luffyGear(luffy, self), state.mapId);
+    else if (luffy?.skills[skill?.skillId]) {
+      currentText = luffy.skills[skill.skillId];
+      if (haki && (skill.skillId === luffy.space || skill.skillId === luffy.punch)) {
+        currentText = {...currentText, description: `${currentText.description}\nĐang cường hóa bằng Haki.`};
+      }
+    }
     const tooltip = (currentText ? {...currentText, skillId: skill.skillId, cooldownMs: template?.iCoolTime} : null) || compSkill
       || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]
       || (template ? {skillId: skill.skillId, name: template.szName, description: template.szDesc, cooldownMs: template.iCoolTime, mpCost: template.iMpCost} : null);
     return {key:keyLabel,passive:key==='P',remapped,keycap:remapped&&NATIVE_KEYCAPS[bound]?.pixelVerified?NATIVE_KEYCAPS[bound]:null, slot, x: [150, 211, 272, 333][index], skill, template,
-      icon: resolvedIcon, availability,
-      locked: (!skill && key !== 'P') || (key === 'R' && kit && skill?.count === 0), cooldownText: availability.cooldownIgnored && availability.ready
+      icon: resolvedIcon, availability, haki: !!haki && (key === 'Space' || key === 'R' || skill?.skillId === luffy?.punch),
+      locked: (!skill && key !== 'P') || (key === 'R' && (kit || luffy) && skill?.count === 0), cooldownText: availability.cooldownIgnored && availability.ready
         ? '' : nativeCooldownText(skill?.remainingMs),
       tooltip,
       name: currentText?.name || compSkill?.name || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]?.name || template?.szName || (key === 'P' ? 'Nội tại' : `${key}: chưa có kỹ năng`)};
@@ -756,8 +767,12 @@ export class RoboHud {
     const songoku = catalog.songokuCombat;
     const evolutionSlot = state.skills[String(self.objectId)]?.[String(SLOT.R)];
     const kit = songoku && self.tankId === songoku.tankId && evolutionSlot?.skillId === songoku.evolution ? songoku : null;
-    this.evolution.hidden = !kit;
-    if (kit) {
+    const luffy = self.tankId === catalog.luffyCombat?.tankId ? catalog.luffyCombat : null;
+    this.evolution.hidden = !kit && !luffy;
+    if (luffy) {
+      text(this.evolution, luffyStatus(luffy, self, state.mapId, cooldownView(state, self.objectId, SLOT.R, now),
+        cooldownView(state, self.objectId, SLOT.E, now), now));
+    } else if (kit) {
       text(this.evolution, songokuEvolutionStatus(kit, songokuStage(self), state.mapId,
         connected && !self.dead && !state.result && this.castAvailability?.(10, now).ready));
     }
@@ -808,6 +823,7 @@ export class RoboHud {
         ()=>({width:this.root.clientWidth||1000,height:this.root.clientHeight||600})):null;
     }
     this.bindImage(node.icon, row.icon, false); this.bindImage(node.border, 'imgSkillCellMask');
+    node.button.classList.toggle('m7-skill-haki', !!row.haki);
     this.bindImage(node.mp, 'MPmask'); node.mp.hidden = row.availability.reason !== 'mp';
     this.bindImage(node.ban, 'skillBan'); node.ban.hidden = row.availability.reason !== 'control';
     this.bindImage(node.lock, 'locked'); node.lock.hidden = !row.locked;

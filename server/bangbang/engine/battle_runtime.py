@@ -757,6 +757,9 @@ class TankActions:
     def blocks_projectile(self, flight, now):
         return False
 
+    def attack_penetration_pct(self, school, now):
+        return self.attr_bonus((34,), now)
+
     def modify_incoming_damage(self, source, raw, school, basic, now):
         return ()
 
@@ -1776,7 +1779,7 @@ class TankActions:
                                critical=crit,can_critical=basic and school!='true',
                                reduction_pct=armor_reduction,
                                penetration_flat=self.combat_stat(pen,now),
-                               penetration_pct=max(D(0),self.attr_bonus((34,),now)
+                               penetration_pct=max(D(0),self.attack_penetration_pct(school,now)
                                                    -(D('.15') if school=='physical' and self.has_buff(358913,now) else D(0))
                                                    +(D('.5') if school=='physical' and self.has_buff(377121,now) else D(0))),
                                inverse_armor=inverse_armor,

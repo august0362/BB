@@ -8,6 +8,7 @@ import {nativeFileFrame} from './file_timeline.js';
 import {isPveMap} from '../network/codecs/pve_companion_protocol.js';
 import {OfflinePveEffects, isOfflineBossCue, isLocalDookuSkill} from './pve_effects.js';
 import {SongokuBeams} from './songoku_visuals.js';
+import {LuffyEffects, luffyCastState} from './luffy_visuals.js';
 
 // ProcessManager.normalTick follows the current TankLoader's 24fps stage.
 // This is the source-defined nominal cadence, not a measured Flash runtime FPS.
@@ -79,6 +80,7 @@ export class BattleEffects {
     this.chargeSkills = new Map(); this.unstableSkills = new Map();
     this.pveMapMovies = new Set();
     this.songokuBeams = new SongokuBeams();
+    this.luffyEffects = new LuffyEffects();
     this.offlinePve = new OfflinePveEffects();
     this.announcer = new NativeAnnouncerQueue(this.onSound);
   }
@@ -176,6 +178,17 @@ export class BattleEffects {
             event.startPosition, event.endPosition, now, kit);
           continue;
         }
+        const luffy = catalog.luffyCombat;
+        const caster = state.actors[String(packet.casterId)];
+        if (luffy?.tankId === event.casterTankId && caster && this.luffyEffects.receive(luffy, catalog.luffyV2,
+          packet.casterId, packet.skillId, now, event.startPosition, event.endPosition, luffyCastState(luffy, caster, now))) {
+          const exhibit = catalog.exhibits[String(skill?.iSkillEffectId)];
+          this.onSound(exhibit?.resources?.szFireSound, event.casterPosition,
+            {eventKey: `${event.id}:skill`, kind: 'skill', casterId: packet.casterId, sourceSequence: event.sourceSequence});
+          if (packet.skillId === luffy.punch && luffyCastState(luffy, caster, now).gear === 2)
+            this.onShake(1, packet.casterId, now, event.casterPosition);
+          continue;
+        }
         if (!skill) { this.store.recordMissing(`skill:${packet.skillId}`, 'binding_absent'); continue; }
         const charge = packet.isReady === 1;
         // EffectLayer.onNotifyUseSkill only enters the execute branch when
@@ -210,6 +223,7 @@ export class BattleEffects {
           `${skill.iChargeEffectId}:${packet.casterId}`, now, 'charge-finished');
       } else if (event.kind === 'skillStopped') {
         if (event.skillId === catalog.songokuCombat?.space) this.songokuBeams.stop(event.casterId);
+        if (event.skillId === catalog.luffyCombat?.space) this.luffyEffects.stop(event.casterId, event.skillId);
         // MSG_NOTIFY_SKILL_STOP removes the unstable execute key only. It
         // does not remove a finite charge movie or an impact at the target.
         this.removeIndexed(this.unstableSkills, `${event.skillId}:${event.casterId}`, now, 'server-stop');
@@ -232,6 +246,7 @@ export class BattleEffects {
         }
         if (Number(exhibit?.nBulletLoopType) !== 2) retireProjectile(state, bullet.bulletId);
       } else if (event.kind === 'objectRemoved') {
+        this.luffyEffects.stop(event.objectId);
         const object = event.objectState || state.objects?.[String(event.objectId)];
         this.lastFire.delete(event.objectId);
         const template = sceneItemTemplate(catalog, object);
@@ -296,6 +311,7 @@ export class BattleEffects {
               objectId: event.objectId, sourceSequence: event.sourceSequence});
         }
       } else if (event.kind === 'death') {
+        this.luffyEffects.stop(event.objectId);
         const actor = state.actors[String(event.objectId)], object = state.objects[String(event.objectId)];
         const entity = actor || object;
         // AINpcObject/TankShadow death movies follow NPC_REMOVE, including
@@ -374,9 +390,13 @@ export class BattleEffects {
       {eventKey: `${event.id}:death`, kind: 'death', objectId: event.objectId, sourceSequence: event.sourceSequence});
   }
 
-  draw(layer, now, drawSequence) {
+  draw(layer, now, drawSequence, state = null) {
     if (layer === 'above-actors') {
-      const {songokuV2, songokuCombat} = this.store.catalog || {};
+      const {songokuV2, songokuCombat, luffyV2, luffyCombat} = this.store.catalog || {};
+      if (luffyV2) this.luffyEffects.draw(luffyCombat, luffyV2, now, item => {
+        drawSequence(item.sequence, item.frameIndex, item.x, item.y, item.angle, 1,
+          {scaleX: item.scaleX, scaleY: item.scaleY});
+      }, state ? id => state.actors[String(id)] : null);
       this.songokuBeams.draw(songokuV2, songokuCombat, now, item => {
         drawSequence(item.sequence, item.frameIndex, item.x, item.y, item.angle, 1,
           {scaleX: item.scaleX, scaleY: item.scaleY});

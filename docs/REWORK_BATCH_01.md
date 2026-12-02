@@ -1,6 +1,6 @@
 # Bang Bang — Rework Batch 01: Saiyan Evolution & Gear/Haki
 
-Songoku V2 is implemented in M12.1 with provisional tuning. Luffy remains at the approved design stage.
+Songoku V2 and Luffy M12 are implemented locally with provisional tuning. Luffy uses the approved `luffy_v2.zip` artwork.
 **Scope:** M10B, first rework batch. Preserve existing game engine, 2D renderer, PvP/PvE separation and M10A global combat rules.
 
 ## 1. Decisions and scope
@@ -13,7 +13,7 @@ Songoku V2 is implemented in M12.1 with provisional tuning. Luffy remains at the
 | Iron Man | 10000001 | **Retired in M10 — planned rework cancelled.** |
 | Apocalypse / Strike | 10000072 | **Retired in M10 — planned rework cancelled.** |
 | Songoku | 10000042 | M12.1 implements persistent in-match Saiyan Evolution, Kamehameha, and stage-dependent visuals. |
-| Luffy | 10000046 | Rework specification approved (pending implementation): two-stage E, Gear progression, contextual Haki R, stage-dependent visuals. |
+| Luffy | 10000046 | Two-stage E, Gear progression, contextual Haki R, and Gear-dependent visuals. |
 
 In M10 Task 1, Teddy Bear (`10000032`), Superman (`10000053`), Iron Man (`10000001`), and Apocalypse / Strike (`10000072`) were retired from the active 81-tank roster and all planned reworks for them were cancelled. Sponge (`10000045`) retains its current kit without adding Soap Slide R.
 
@@ -110,7 +110,7 @@ Source: [luffy_actions.py](https://github.com/VuongGiaKayn98/BangBang_Offline/bl
 
 | Slot | Design |
 |---|---|
-| Passive | Retain rubber-body survival identity. Existing 3s immunity and 30s ICD are baseline, not guaranteed final values; validate against expanded kit. |
+| Passive | Retain rubber-body survival identity. 3 seconds of immunity and a 30-second internal cooldown. |
 | Basic | Rubber punches, visibly change with Gear and Haki. |
 | E | Rubber Rush: E1 fast dash, E2 rubber punch/knockback. |
 | Space | Barrage: retain five-hit concept; Gear changes cadence/reach/area as appropriate. |
@@ -118,44 +118,40 @@ Source: [luffy_actions.py](https://github.com/VuongGiaKayn98/BangBang_Offline/bl
 
 ### 3.3 E — Rubber Rush
 
-- E1: fast directional dash, candidate distance 336, can be used to engage, evade or retreat. Respect map bounds and collision; no automatic immunity or wall traversal.
-- E2: recast within 3s to launch extended punch; preserve knockback and bounded wall/tank collision mechanism from original E. Start with existing punch coefficient/collision damage for testing.
-- Initial CD candidate 8s after E2 or recast expiry. No repeated free dash. Recast expiry/death/interrupt behavior must be explicit.
-- Gear-specific visual and mechanical variations below. Exact dash speed/range, punch width/range and recovery timing need calibration.
+- E1 dashes in the chosen direction and stops at map bounds or blockers. The dash grants no immunity.
+- E2 is available for 3 seconds from the start of E1. The 8-second cooldown starts when E2 is accepted, the recast expires, or death closes the recast. Punch knockback retains the original wall and tank collision damage and stun.
+- Space applies five 91% ATK hits, for 455% total before mitigation. Visual punches follow the 24 FPS atlas and add no damage events. The cooldown is 25 seconds.
 
 ### 3.4 Contextual R
 
 When R is pressed, resolve state server-side:
 
-- **Out of combat:** advance one Gear if eligible; otherwise show requirement and do not consume the ability. Use elapsed battle time on non-level maps and in-match level on level maps as a proposed progression policy; exact Luffy thresholds not yet agreed. Acquired Gear persists in this match (candidate, consistent with progression direction), survives death, and resets on match end.
-- **In combat:** activate Haki tier appropriate to current Gear, if ready. Candidate duration 6s and CD 18s.
-- Candidate combat predicate: dealt or received qualifying hostile damage in past 4s, OR team-visible enemy tank within 480. Do not reveal hidden enemy presence via R mode. Distinguish NPC/objects/periodic damage consistently with mode rules; finalize predicate and behavior during combat-state changes.
-- Maintain distinct evolution eligibility and Haki cooldown state so mode switching cannot bypass cooldowns. HUD shows which action R will perform and why it is unavailable. Form/Haki state and timers are authoritative and persist correctly across reconnect.
+- **Out of combat:** advance one Gear when eligible. Progress persists through death, round transitions and reconnect in the same match. Each new match starts at Base.
+- **In combat:** activate current Gear's Haki for 6 seconds with a separate 18-second cooldown. Combat means damage dealt to or taken from a hostile opponent in the past 4 seconds, including shield damage, or a team-visible enemy tank within 480 units. Hostile PvE NPCs qualify through damage.
 
 ### 3.5 Gear progression
 
-| Stage | Distinct identity | Candidate skill change | Required visible distinction |
-|---|---|---|---|
-| Base / Gear 1 (game label) | Basic rubber fighter | E1 dash + E2 punch; standard barrage | Original appearance, elastic arm effects |
-| Gear 2 | Speed | Longer/faster E1, faster Space hits | Red/pink glow, steam, speed streaks, rapid punches |
-| Gear 3 | Strength | Enlarged E2 fist, stronger positional knockback | Giant fist projectile/impact and heavier animation |
-| Gear 4 | Strength + mobility | Fast approach, wider E2 punch/area | Distinct Boundman-inspired silhouette, Haki patterns, rebound effects |
-| Gear 5 | Future expansion | Out of scope | Out of scope |
+| Gear | In-match level or elapsed time | Walk multiplier | Basic speed / damage | E1 distance / speed | E2 reach / width / push | E2 damage, windup / recovery | Space duration |
+|---|---|---:|---:|---:|---:|---|---:|
+| Base | 1 or immediately | 1.00 | 1.00 / 1.00 | 336 / 1050 | 360 / 72 / 240 | 124% ATK, 65 / 120 ms | 1.00 s |
+| Gear 2 | 4 or 1 min | 1.12 | 1.25 / 1.00 | 380 / 1540 | 375 / 80 / 220 | 124% ATK, 35 / 70 ms | 0.75 s |
+| Gear 3 | 8 or 3 min | 0.96 | 0.90 / 1.12 | 336 / 875 | 400 / 118 / 285 | 147% ATK, 125 / 180 ms | 1.35 s |
+| Gear 4 | 12 or 5 min | 1.16 | 1.40 / 1.16 | 408 / 1730 | 420 / 104 / 265 | 139% ATK, 30 / 55 ms | 0.60 s |
 
-Gear 1 is a convenience label for ordinary Luffy, not a formal anime transformation. Gear 2–4 effects replace earlier stage profiles, not indiscriminately stack every stat. Keep a meaningful weakness and counterplay per stage. Do not add separate mana or a complex skill tree. Gear 5 deferred. Candidate faster barrage for Gear 2: 5 hits in 0.75s, no automatic damage increase; final tuning pending.
+Map type selects either the level or the elapsed-time condition. Adjust provisional profiles in `server/bangbang/gameplay/tanks/luffy_data.py`.
 
 ### 3.6 Haki progression
 
 | Stage eligibility | Haki effect (provisional) | Visual effect |
 |---|---|---|
 | Base / Gear 1–2 | Armament Haki: +20% physical penetration (percentage penetration, not flat 20), 15% physical damage reduction | Black-coated fist, black highlights |
-| Gear 3 | Advanced Armament: +30% physical penetration replaces +20%; E2 and Space damage enhancement, coefficient TBD | Black coating with colored aura, stronger impact |
-| Gear 4 | Armament plus Conqueror's Haki: one activation pulse, radius 216, stun 0.75s; retain appropriate Armament tier | Black/red lightning, visible activation shockwave and empowered punches |
+| Gear 3 | Advanced Armament: +30% physical penetration, 15% physical damage reduction | Black coating with colored aura, stronger impact |
+| Gear 4 | Armament plus Conqueror's Haki: one activation pulse, radius 216, stun 0.75s; +30% physical penetration and 15% physical damage reduction | Black/red lightning, visible activation shockwave and empowered punches |
 
 - No repeated Conqueror stun per hit. Respect CC immunity, targeting and damage-reduction rules.
 - Haki is temporary, Gear is persistent; visuals must layer correctly and clear at Haki expiry. Do not unintentionally lose Gear on Haki expiry or death.
 - Armor penetration cannot create or worsen negative armor per M10A rules. Respect shared mitigation/CDR/speed/fire-rate/healing/shield caps.
-- Exact advanced Haki bonuses, stacking and cooldowns are not final. No automatic all-damage immunity from Haki.
+Install the supplied artwork with `python tools/tank_sdk/import_luffy_v2.py`. The installer verifies `assets/tanks/New version/luffy_v2.zip`, preserves the original appearances and manifests, and activates the art through the organized asset sidecar. The supplied archive and extracted artwork follow the repository's existing asset provenance restrictions. `BB_ORGANIZED_ASSETS_MODE=off` disables the artwork override.
 
 ## 4. Shared implementation and art requirements
 

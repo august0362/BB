@@ -1,6 +1,7 @@
 import {visualPosition} from '../gameplay/combat_state.js';
 import {resourceSequence} from './battle_effects.js';
 import {songokuMuzzle, songokuSkillRange} from './songoku_visuals.js';
+import {luffySkillRange} from './luffy_visuals.js';
 
 /** SelfTank.showSkillRange; ranges are presentation metadata, never hit tests. */
 export function nativeSkillPreview(skill,from,to) {
@@ -34,7 +35,8 @@ export function drawNativeTargeting(view,state,now) {
   const slot=warning?input.rangeFeedback.slot:hover?input.hoveredSkill.slot:input.selectedSlot;
   const entry=slots[String(slot)];
   const catalog=view.prepared.catalog;
-  const skill=songokuSkillRange(catalog.songokuCombat,self,catalog.skills[String(entry?.skillId)]);
+  const native = catalog.skills[String(entry?.skillId)];
+  const skill = luffySkillRange(catalog.luffyCombat, self, songokuSkillRange(catalog.songokuCombat, self, native));
   const from=visualPosition(self,now);
   let aim=input.aim;
   if(warning||hover){

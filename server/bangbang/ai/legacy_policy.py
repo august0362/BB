@@ -629,7 +629,12 @@ def _native_perform(arena,actor,slot,dest,target,now):
             ai15 and bot_ai15.recast(actor,slot,now) or ai16 and bot_ai16.recast(actor,slot,now) or ai17 and bot_ai17.recast(actor,slot,now))
     cleanse=actor.info['tank_id']==10000081 and slot==10 or ai11 and bot_ai11.cleanse(actor,slot,now)
     if not (repeat or cleanse) and actor.skill_sealed(slot,now):return []
-    if not repeat and actor.cooldowns.get(slot,now+1)>now:return []
+    cooldown = actor.cooldowns.get(slot, now + 1)
+    if slot == 10 and actor.info['tank_id'] == bot_ai04.LUFFY:
+        _, count, cooldown = actor.r_action(now)
+        if not count:
+            return []
+    if not repeat and cooldown > now:return []
     arena.damage_context=(actor.id,actor.generation,0,arena.new_id(2));arena.current_slot=slot
     try:
         packets=actor.cast(slot,actor.position_at(now),dest,target,now)

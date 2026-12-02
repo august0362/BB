@@ -115,6 +115,7 @@
 .m7-has-mp .m7-vital-hp,.m7-has-mp .m7-hp-word { top:29px; }.m7-has-mp .m7-self-life { top:2px; }
 .m7-bottom .m7-skill { position:absolute; top:20px; width:50px; height:50px; overflow:visible; }
 .m7-skill-icon { position:absolute; left:0; top:0; width:50px; height:50px; }
+.m7-skill-haki .m7-skill-icon { outline:2px solid #f84453; outline-offset:-3px; border-radius:5px; }
 .m7-skill-border { position:absolute; left:-6px; top:-6px; }
 .m7-skill-mp-mask,.m7-skill-ban { position:absolute; left:0; top:0; }
 .m7-skill-lock { position:absolute; left:10px; top:5px; }

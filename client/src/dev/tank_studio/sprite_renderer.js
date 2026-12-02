@@ -191,6 +191,117 @@ export function drawFrame2D(ctx, host, asset, frame, cx, cy, rotation = 0, zoom 
   return true;
 }
 
+/** Draw one frame from a derived/catalog/sprite sequence matching battle_view drawSequence. */
+export function drawSequence2D(ctx, host, sequence, frameIndex, cx, cy, rotation = 0, zoom = 1, alpha = 1, { autoCenter = false, prefetchAhead = 4 } = {}) {
+  if (!sequence?.frames?.length) return { drawn: false, box: null };
+  const idx = ((frameIndex % sequence.frames.length) + sequence.frames.length) % sequence.frames.length;
+  let frame = sequence.frames[idx];
+  if (!frame) return { drawn: false, box: null };
+
+  // Pre-warm upcoming atlas pages cleanly.
+  if (prefetchAhead > 0 && sequence.derived?.mode !== 'distance-frames') {
+    for (let aheadIdx = 1; aheadIdx <= prefetchAhead; aheadIdx += 1) {
+      const nextFrame = sequence.frames[(idx + aheadIdx) % sequence.frames.length];
+      if (!nextFrame) continue;
+      const nextAsset = nextFrame.asset || (nextFrame.assetIndex != null ? sequence.assets?.[nextFrame.assetIndex] : null) || sequence.asset;
+      if (nextAsset) host.requestImage(nextAsset);
+    }
+  }
+
+  const additive = nativeSequenceAdditive(sequence);
+
+  if (frame.nativeLayers) {
+    let ox = 0;
+    let oy = 0;
+    if (autoCenter && sequence.derived) {
+      const offset = sequence.derived.autoCenterOffset;
+      const rect = sequence.derived.originalStageRect;
+      if (offset) {
+        ox = offset.x ?? offset[0] ?? 0;
+        oy = offset.y ?? offset[1] ?? 0;
+      } else if (rect) {
+        if (rect[2] - rect[0] > 1) ox = Math.floor(-(rect[2] - rect[0]) / 2);
+        if (rect[3] - rect[1] > 1) oy = Math.floor(-(rect[3] - rect[1]) / 2);
+      }
+    }
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    let anyDrawn = false;
+    for (const layer of frame.nativeLayers) {
+      if (layer.empty || layer.nativeAlpha === 0) continue;
+      const matrix = layer.nativeAffineMatrix || { a: 1, b: 0, c: 0, d: 1, x: 0, y: 0 };
+      const tx = ox + matrix.x;
+      const ty = oy + matrix.y;
+      const placement = {
+        a: matrix.a,
+        b: matrix.b,
+        c: matrix.c,
+        d: matrix.d,
+        x: cos * tx - sin * ty,
+        y: sin * tx + cos * ty,
+        preserveMatrix: true,
+      };
+      const asset = layer.asset || (layer.assetIndex != null ? sequence.assets?.[layer.assetIndex] : null) || sequence.asset;
+      const ok = drawFrame2D(ctx, host, asset, layer, cx, cy, rotation, zoom, alpha * (layer.nativeAlpha ?? 1), placement, additive);
+      if (ok) anyDrawn = true;
+    }
+    return { drawn: anyDrawn, box: { w: 120, h: 120, ox: -60, oy: -60 } };
+  }
+
+  const affine = frame.nativeAffineMatrix;
+  if (sequence.derived?.mode === 'm81335-static-affine' && frame.empty === true) {
+    return { drawn: false, box: null };
+  }
+
+  let offsetX = 0;
+  let offsetY = 0;
+  if (autoCenter && sequence.derived) {
+    const offset = sequence.derived.autoCenterOffset;
+    if (offset) {
+      offsetX = offset.x ?? offset[0] ?? 0;
+      offsetY = offset.y ?? offset[1] ?? 0;
+    } else {
+      const rect = sequence.derived.originalStageRect;
+      const width = rect ? rect[2] - rect[0] : 1;
+      const height = rect ? rect[3] - rect[1] : 1;
+      if (width > 1) offsetX = Math.floor(-width / 2);
+      if (height > 1) offsetY = Math.floor(-height / 2);
+    }
+    if (!affine) {
+      frame = { ...frame, offsetX: (frame.offsetX || 0) + offsetX, offsetY: (frame.offsetY || 0) + offsetY };
+    }
+  }
+
+  let placement = null;
+  if (affine) {
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    const tx = offsetX + affine.x;
+    const ty = offsetY + affine.y;
+    placement = {
+      a: affine.a,
+      b: affine.b,
+      c: affine.c,
+      d: affine.d,
+      x: cos * tx - sin * ty,
+      y: sin * tx + cos * ty,
+      preserveMatrix: true,
+    };
+  }
+
+  const asset = frame.asset || (frame.assetIndex != null ? sequence.assets?.[frame.assetIndex] : null) || sequence.asset;
+  const drawn = drawFrame2D(ctx, host, asset, frame, cx, cy, rotation, zoom, alpha, placement, additive);
+  return {
+    drawn,
+    box: {
+      w: frame.drawWidth ?? frame.w ?? 0,
+      h: frame.drawHeight ?? frame.h ?? 0,
+      ox: frame.offsetX || 0,
+      oy: frame.offsetY || 0,
+    },
+  };
+}
+
 export function drawTankPart(ctx, host, part, cx, cy, angleDeg, nowMs, {
   moving = false,
   fireAgeMs = null,

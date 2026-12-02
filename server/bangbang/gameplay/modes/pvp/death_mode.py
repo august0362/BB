@@ -99,6 +99,8 @@ def reset_round(arena, now):
     navigation_seed=getattr(arena,'_multiplayer_navigation_seed',None)
     forms = {ident: actor.info['songoku_stage'] for ident, actor in arena.actors.items()
              if actor.info.get('songoku_stage')}
+    luffy_gears = {ident: (actor.gear, actor.cooldowns[10]) for ident, actor in arena.actors.items()
+                   if actor.info['tank_id'] == 10000046}
     state['bots']=copy.deepcopy(old['initial_bots'])
     # Reconstruct every kit through its existing constructor. This also resets
     # borrowed E sessions, life-saving passives, map collision and summons.
@@ -113,6 +115,11 @@ def reset_round(arena, now):
         actor = arena.actors.get(ident)
         if actor is not None and actor.info['tank_id'] == 10000042:
             actor.info['songoku_stage'] = stage
+    for ident, (gear, haki_cooldown) in luffy_gears.items():
+        actor = arena.actors.get(ident)
+        if actor is not None and actor.info['tank_id'] == 10000046:
+            actor.info['luffy_gear'] = gear
+            actor.cooldowns[10] = haki_cooldown
     arena.pk['round_number']=sum(arena.pk['scores'].values())+1
     if state.get('multiplayer_players'):
         from bangbang.engine.viewers import human, private
@@ -126,6 +133,10 @@ def reset_round(arena, now):
         packets += self_snapshot_packets(state,arena.player)+[
                     (1551,struct.pack('<H',len(others))+b''.join(others))]
     packets += static_packets(arena)+score_packets(arena)
+    for ident in luffy_gears:
+        actor = arena.actors.get(ident)
+        if actor is not None and actor.info['tank_id'] == 10000046:
+            packets.extend(actor.evolution_presentation(now))
     for ident in forms:
         actor = arena.actors.get(ident)
         if actor is not None and actor.info['tank_id'] == 10000042:

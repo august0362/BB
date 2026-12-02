@@ -13,6 +13,7 @@ import {renderHaloDialog} from '../../rendering/halos.js';
 import {TANK_SKIN_CLOSE_LAYOUT as SKIN_CLOSE} from '../rooms/room_layout.js';
 import {isRetiredTank} from '../../gameplay/roster_policy.js';
 import {songokuEvolutionText} from '../../rendering/songoku_visuals.js';
+import {luffyRText} from '../../rendering/luffy_visuals.js';
 
 const GROUP = { 1: 'attack', 2: 'panzer', 3: 'assist', 4: 'panzer', 5: 'attack', 6: 'attack' };
 const GROUPS = [['all', 'Tất cả'], ['attack', 'Tấn công'], ['panzer', 'Phòng thủ'], ['assist', 'Hỗ trợ']];
@@ -26,21 +27,25 @@ const strengthKey = (tank, strength = tank.strengthenLevel) => `${tank.tankId}:$
 export function garageSkillDisplay(catalog,tank) {
   const ids=catalog.tanks?.[tank.tankId]?.skills||{},overrides=catalog.skinAttributes?.[tank.externalId]?.skills||{};
   const rework=tank.tankId===catalog.songokuCombat?.tankId ? catalog.songokuCombat : null;
+  const luffy = tank.tankId === catalog.luffyCombat?.tankId ? catalog.luffyCombat : null;
   const slots = [
     {field: ids.nSkill4 ? 'nSkill4' : 'nSkill3', key: 'P', icon: 'passive'},
     {field: 'nSkill1', key: 'E', icon: 'e'},
     {field: 'nSkill2', key: 'Space', icon: 'space'},
   ];
-  const skills = slots.slice(rework ? 1 : 0).map(({field, key, icon}) => {
+  const skills = slots.slice(rework || luffy ? 1 : 0).map(({field, key, icon}) => {
     const base=catalog.skills?.[`${ids[field]}:1`],visual=catalog.skills?.[`${overrides[field]}:1`]||base;
     if (!base) return null;
-    const text=rework?.skills[ids[field]];
+    const text = luffy?.skills[key === 'E' ? luffy.dash : luffy.space] || rework?.skills[ids[field]];
     return {...base, name: text?.name || visual?.name || base.name, description: text?.description ?? base.description,
       icon: visual?.icon || base.icon,
-      ...(rework ? {key, iconAsset: catalog.songokuBaseIcons?.[icon]} : {})};
+      ...(luffy ? {key, iconAsset: catalog.luffyBaseIcons?.[key === 'E' ? 'e1' : icon]}
+        : rework ? {key, iconAsset: catalog.songokuBaseIcons?.[icon]} : {})};
   });
   if (rework) skills.push({...songokuEvolutionText(rework), key: 'R',
     iconAsset: catalog.songokuBaseIcons?.r, icon: skills[1]?.icon});
+  if (luffy) skills.push({...luffyRText(luffy, luffy.evolution), key: 'R',
+    iconAsset: catalog.luffyBaseIcons?.rNextGear, icon: skills[1]?.icon});
   return skills;
 }
 

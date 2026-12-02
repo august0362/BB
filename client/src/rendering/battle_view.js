@@ -39,6 +39,7 @@ import {isWorldBossScene,WORLD_BOSS_MAP} from '../network/codecs/world_boss_prot
 import {drawWorldBossHud} from './worldboss_hud.js';
 import {nativeSequenceAdditive} from './visual_fixes.js';
 import {songokuAura, songokuEvolutionStatus, songokuEvolutionText, songokuKiScale, songokuStage} from './songoku_visuals.js';
+import {luffyAuras, luffyGear, luffyProjectile, luffyRText, luffyStatus} from './luffy_visuals.js';
 import {actorHasIndomitable, INDOMITABLE_RADIUS_UNITS} from '../resources/loaders/m10a_combat_overlay.js';
 
 const $ = id => document.getElementById(id);
@@ -533,7 +534,7 @@ export class BattleView {
       for (const object of underSky.sort((a, b) => a.y - b.y || a.x - b.x)) this.drawNpc(object, now);
       if (this.prepared.map.sky) this.drawMapImage(this.prepared.map.sky);
       this.drawProjectiles(state, now, 'above-actors');
-      this.effects.draw('above-actors', now, this.drawSequence);
+      this.effects.draw('above-actors', now, this.drawSequence, state);
       this.skillNames?.draw(now, this.drawSequence);
       this.drawLinkBuffs(state, now);
       drawNativeFlags(this,state,now,true);
@@ -965,7 +966,8 @@ export class BattleView {
       this.positions.get(actor.objectId).cannonAngle = cannon;
       this.positions.get(actor.objectId).nativeCannon = nativeCannon;
     }
-    const charge = actor.readyCast && actor.readyCast.skillId === catalog.songokuCombat?.space && actor.lastSkillAim;
+    const charge = actor.readyCast && (actor.readyCast.skillId === catalog.songokuCombat?.space
+      || actor.readyCast.skillId === catalog.luffyCombat?.space) && actor.lastSkillAim;
     if (charge) {
       cannon = angle(charge.startX, charge.startY, charge.x, charge.y);
       this.positions.get(actor.objectId).cannonAngle = cannon;
@@ -1022,6 +1024,10 @@ export class BattleView {
   }
 
   drawBuffs(actor, position, facing, cannon, now, bottom, alpha, staticNpc = false) {
+    const {luffyV2, luffyCombat} = this.prepared.catalog;
+    if (bottom) for (const cue of luffyAuras(luffyCombat, luffyV2, actor, now)) {
+      this.drawSequence(cue.sequence, cue.index, position.x, position.y, 0, alpha * cue.alpha);
+    }
     const stage = songokuStage(actor);
     const aura = songokuAura(this.prepared.catalog.songokuV2, stage);
     if (aura && !bottom && !actor.dead) {
@@ -1269,7 +1275,9 @@ export class BattleView {
     for (const bullet of Object.values(state.projectiles)) {
       const exhibit = bulletExhibit(this.prepared.catalog, bullet, state);
       if (!exhibit || exhibitLifecycle(exhibit).layer !== layer) continue;
-      const sequence = resourceSequence(this.store, exhibit.resources?.szBulletImage, {kind: 'bullet', exhibit});
+      const {luffyV2, luffyCombat} = this.prepared.catalog;
+      const fist = luffyProjectile(luffyCombat, luffyV2, bullet.templateId);
+      const sequence = fist?.sequence || resourceSequence(this.store, exhibit.resources?.szBulletImage, {kind: 'bullet', exhibit});
       const destination = projectileDestination(bullet, this.prepared.catalog.skills[String(bullet.templateId)], this.geometry);
       const position = visualProjectilePosition(bullet, now, destination);
       if (!sequence) {
@@ -1302,7 +1310,7 @@ export class BattleView {
         index = Math.min(sequence.frames.length - 1, Math.floor(total ? travelled / total * (sequence.frames.length - 1) : 0));
       } else index = timelineSample(sequence.frames.length, now - bullet.startedAt, sequence.frameMs, true).index;
       const scale = songokuKiScale(this.prepared.catalog.songokuCombat, bullet.templateId);
-      const drawn = this.drawSequence(sequence, index, position.x, position.y, rotation, 1, {scaleX: scale, scaleY: scale});
+      const drawn = this.drawSequence(sequence, index, position.x, position.y, rotation, 1, {scaleX: fist?.scaleX ?? scale, scaleY: scale});
       this.recordResourceDraw(`bullet:${bullet.bulletId}:${bullet.startedAt}`, sequence, index, now, drawn,
         {kind: 'projectile', objectId: bullet.bulletId, templateId: bullet.templateId,
           casterId: bullet.objectId, nativeReceivedAt: bullet.startedAt});
@@ -1504,6 +1512,10 @@ export class BattleView {
       flags.push(songokuEvolutionStatus(kit, songokuStage(self), state.mapId,
         this.input.castAvailability(10, now).ready));
     }
+    const luffy = this.prepared.catalog.luffyCombat;
+    const isLuffy = luffy?.tankId === self.tankId;
+    if (isLuffy) flags.push(luffyStatus(luffy, self, state.mapId,
+      cooldownView(state, self.objectId, 10, now), cooldownView(state, self.objectId, 1, now), now));
     $('battle-self-status').textContent = flags.join(' · ');
     for (const [id, slot] of [['skill-e', 1], ['skill-r', 10], ['skill-space', 2]]) {
       const node = $(id), skill = cooldownView(state, self.objectId, slot, now);
@@ -1511,7 +1523,8 @@ export class BattleView {
       const key = slot === 1 ? 'E' : slot === 10 ? 'R' : 'Space';
       const label = `${key} · ${row?.szName || 'Chưa có kỹ năng'}`;
       node.querySelector('.skill-name').textContent = label;
-      const reworkText = kit && skill?.skillId === kit.evolution ? songokuEvolutionText(kit) : null;
+      const reworkText = isLuffy && slot === 10 && skill ? luffyRText(luffy, skill.skillId, luffyGear(luffy, self), state.mapId)
+        : kit && skill?.skillId === kit.evolution ? songokuEvolutionText(kit) : null;
       node.title = reworkText?.description || row?.szDesc2 || row?.szName || label;
       const availability = this.input.castAvailability(slot, now), ready = availability.ready;
       node.disabled = !ready; node.classList.toggle('ready', ready);

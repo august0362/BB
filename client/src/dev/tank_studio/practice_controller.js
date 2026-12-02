@@ -8,11 +8,14 @@ import {
   drawBackdrop,
   drawCollisionCircle,
   drawFrame2D,
+  drawSequence2D,
   drawTankPart,
   resolveAppearanceParts,
   resolveProjectileSequence,
 } from './sprite_renderer.js';
 import {drawSongokuFrame2D} from './songoku_preview.js';
+import {drawLuffyFrame2D} from './luffy_preview.js';
+import {LuffyEffects, luffyAuras, luffyParts, luffyProjectile} from '../../rendering/luffy_visuals.js';
 import {SongokuBeams, songokuAura, songokuKiScale, songokuParts, songokuStage} from '../../rendering/songoku_visuals.js';
 
 // Matches DIRECTIONS in battle_runtime.py and MOVE_DIRECTIONS in combat_state.js.
@@ -32,6 +35,8 @@ export class PracticeController {
   constructor(host, callbacks = {}) {
     this.host = host;
     this.songokuBeams = new SongokuBeams();
+    this.luffyEffects = new LuffyEffects();
+    this.lastLuffyEvent = 0;
     this.lastSongokuEvent = 0;
     this.onSnapshot = callbacks.onSnapshot || (() => {});
     this.onError = callbacks.onError || (() => {});
@@ -121,6 +126,8 @@ export class PracticeController {
     this.paused = false;
     this.lastFireByActor.clear();
     this.songokuBeams.byCaster.clear();
+    this.luffyEffects.active.clear();
+    this.lastLuffyEvent = 0;
     this.lastSongokuEvent = 0;
     if (!tankDetail?.tank?.practiceSupported) {
       this.onError(tankDetail?.tank?.practiceNote || 'Practice not supported for disabled custom tank.');
@@ -181,6 +188,7 @@ export class PracticeController {
   applySnapshot(snap) {
     this.snapshot = snap;
     const kit = this.host.catalog?.songokuCombat;
+    const luffy = this.host.catalog?.luffyCombat, art = this.host.catalog?.luffyV2;
     for (const ev of snap.events || []) {
       if (kit && ev.skillId === kit.space && ev.seq > this.lastSongokuEvent) {
         this.lastSongokuEvent = ev.seq;
@@ -189,6 +197,16 @@ export class PracticeController {
           const [x, y] = ev.start, [endX, endY] = ev.dest;
           this.songokuBeams.receive(ev.ownerId, ev.songokuStage, ev.ready,
             {x, y}, {x: endX, y: endY}, ev.timeMs, kit);
+        }
+      }
+      if (luffy && art && ev.seq > this.lastLuffyEvent) {
+        this.lastLuffyEvent = ev.seq;
+        if (ev.kind === 'cast_interrupted' && ev.skillId === luffy.space) {
+          this.luffyEffects.stop(ev.actorId, ev.skillId);
+        } else if (ev.kind === 'skill' && ev.luffyGear != null) {
+          const [x, y] = ev.start, [endX, endY] = ev.dest;
+          this.luffyEffects.receive(luffy, art, ev.ownerId, ev.skillId, ev.timeMs,
+            {x, y}, {x: endX, y: endY}, {gear: ev.luffyGear, hakiGear: ev.luffyHaki});
         }
       }
       if (ev.kind === 'fire' && ev.ownerId != null) {
@@ -361,7 +379,8 @@ export class PracticeController {
       const alpha = actor.alive ? 1 : 0.35;
       const extId = actor.isSelf ? p.activeExternalId : actor.externalId;
       const stage = songokuStage(actor);
-      const evolvedParts = songokuParts(catalog?.songokuV2, extId, stage);
+      const evolvedParts = luffyParts(catalog?.luffyCombat, catalog?.luffyV2, actor, extId)
+        || songokuParts(catalog?.songokuV2, extId, stage);
       const aura = songokuAura(catalog?.songokuV2, stage);
       const cast = this.songokuBeams.byCaster.get(actor.objectId);
       const beamAim = cast?.charge
@@ -374,6 +393,9 @@ export class PracticeController {
       const fireAt = this.lastFireByActor.get(actor.objectId);
       const fireAge = fireAt != null ? snap.timeMs - fireAt : null;
 
+      for (const cue of luffyAuras(catalog?.luffyCombat, catalog?.luffyV2, actor, snap.timeMs)) {
+        drawSequence2D(ctx, this.host, cue.sequence, cue.index, scr.x, scr.y, 0, this.zoom, alpha * cue.alpha);
+      }
       if (parts.body || parts.cannon) {
         drawTankPart(ctx, this.host, parts.body, scr.x, scr.y, ang, snap.timeMs, {
           zoom: this.zoom,
@@ -443,8 +465,11 @@ export class PracticeController {
       }
       const seq = resolveProjectileSequence(this.host, catalog, proj.templateId, p.activeExternalId);
       const frame = seq?.frames?.[0];
-      const drawn = frame
-        ? drawFrame2D(
+      const fist = luffyProjectile(catalog?.luffyCombat, catalog?.luffyV2, proj.templateId);
+      const drawn = fist ? drawLuffyFrame2D(ctx, this.host, {sequence: fist.sequence, frameIndex: 0,
+        angle: Math.atan2(proj.end[0] - proj.start[0], -(proj.end[1] - proj.start[1])),
+        scaleX: fist.scaleX, scaleY: 1}, pScr.x, pScr.y, this.zoom)
+        : frame ? drawFrame2D(
             ctx,
             this.host,
             frame.asset || seq.asset,
@@ -465,6 +490,10 @@ export class PracticeController {
       }
     }
 
+    if (catalog?.luffyV2) this.luffyEffects.draw(catalog.luffyCombat, catalog.luffyV2, snap.timeMs, item => {
+      const point = worldToScreen(item.x, item.y);
+      drawLuffyFrame2D(ctx, this.host, item, point.x, point.y, this.zoom);
+    }, id => snap.actors.find(actor => actor.objectId === id));
     // Aim reticle
     this.songokuBeams.draw(catalog?.songokuV2, catalog?.songokuCombat, snap.timeMs, item => {
       const point = worldToScreen(item.x, item.y);
