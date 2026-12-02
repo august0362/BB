@@ -18,6 +18,7 @@ from bangbang.gameplay.tanks.custom_assets import read_png_dimensions, sha256_fi
 from bangbang.gameplay.tanks.registry import REGISTRY
 from bangbang.gameplay.tanks.songoku_data import kit_payload
 from bangbang.gameplay.tanks.songoku_visuals import build_songoku_visuals
+from bangbang.gameplay.tanks.luffy_visuals import build_luffy_visuals
 
 ALLOWED_ORGANIZED_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".wav", ".ogg", ".mp3", ".json"})
 MEDIA_SERVE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".wav", ".ogg", ".mp3"})
@@ -277,4 +278,12 @@ def build_organized_overrides_payload(
         else:
             if presentation:
                 payload["songokuV2"] = presentation
+    if not env_tanks or "luffy" in env_tanks:
+        try:
+            presentation = build_luffy_visuals(tanks_dir / "luffy")
+        except (OSError, ValueError, KeyError) as exc:
+            errors.append({"slug": "luffy", "semanticKey": "v3", "reason": str(exc)})
+        else:
+            if presentation:
+                payload["luffyV3"] = presentation
     return payload
