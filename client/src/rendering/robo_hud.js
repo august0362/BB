@@ -7,7 +7,7 @@ import {modeScoreView} from './objectives.js';
 import {isDeathMap,deathBannerView} from './death.js';
 import {m81338VisualExternal} from '../resources/loaders/level_looks.js';
 import {resolveAssetUrl} from '../core/runtime_paths.ts';
-import {songokuEvolutionStatus, songokuStage} from './songoku_visuals.js';
+import {songokuEvolutionStatus, songokuEvolutionText, songokuStage} from './songoku_visuals.js';
 import {
   M10A_ICONS,
   MAP_PICKUP_SPECS,
@@ -270,7 +270,8 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
     const actionCode=({R:82,E:69,Space:32,Q:81})[key],bound=keyBindings?.[actionCode];
     const remapped=bound!=null&&bound!==actionCode;
     const keyLabel=!remapped?key:bound===1000?'Chuột trái':bound===1001?'Chuột phải':bound===32?'Space':bound>=96&&bound<=105?`Num ${bound-96}`:String.fromCharCode(bound);
-    const currentText = kit?.skills[skill?.skillId];
+    const currentText = kit && skill?.skillId === kit.evolution
+      ? songokuEvolutionText(kit) : kit?.skills[skill?.skillId];
     const tooltip = (currentText ? {...currentText, skillId: skill.skillId, cooldownMs: template?.iCoolTime} : null) || compSkill
       || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]
       || (template ? {skillId: skill.skillId, name: template.szName, description: template.szDesc, cooldownMs: template.iCoolTime, mpCost: template.iMpCost} : null);
@@ -365,8 +366,6 @@ export class RoboHud {
     this.bottom = this.make('div', 'm7-bottom');
     this.evolution = this.make('div', 'm7-songoku-evolution', this.bottom);
     this.evolution.hidden = true;
-    this.evolutionPassive = this.image('', this.evolution);
-    this.evolutionLabel = this.make('span', '', this.evolution);
     this.info = this.make('div', 'm7-self-info', this.bottom);
     this.life = this.make('div', 'm7-self-life', this.info);
     this.hpWord = this.image('m7-hp-word', this.info);
@@ -759,11 +758,7 @@ export class RoboHud {
     const kit = songoku && self.tankId === songoku.tankId && evolutionSlot?.skillId === songoku.evolution ? songoku : null;
     this.evolution.hidden = !kit;
     if (kit) {
-      const stage = songokuStage(self);
-      const icon = catalog.songokuV2?.icons[stage]?.passive;
-      this.bindImage(this.evolutionPassive, icon ? {...icon, url: resolveAssetUrl(icon.url)} : null, false);
-      this.evolutionPassive.title = kit.skills[316101].description;
-      text(this.evolutionLabel, songokuEvolutionStatus(kit, stage, state.mapId,
+      text(this.evolution, songokuEvolutionStatus(kit, songokuStage(self), state.mapId,
         connected && !self.dead && !state.result && this.castAvailability?.(10, now).ready));
     }
     this.updateBuffs(self, catalog, now, state);

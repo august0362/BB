@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {garageSkillDisplay} from '../client/src/features/garage/garage.js';
+import {roboHudSkills} from '../client/src/rendering/robo_hud.js';
 
 const catalog = {
   tanks: {
@@ -11,7 +12,7 @@ const catalog = {
   songokuCombat: {
     tankId: 10000042, evolution: 316401,
     skills: {
-      316101: {name: 'Saiyan Rage'},
+      316101: {name: 'Saiyan Rage', description: 'Gain attack speed near enemies.'},
       316201: {name: 'Instant Transmission'},
       316301: {name: 'Kamehameha'},
       316401: {name: 'Saiyan Evolution', description: 'Advance one form.'},
@@ -22,10 +23,20 @@ const catalog = {
 };
 
 const songoku = garageSkillDisplay(catalog, {tankId: 10000042, externalId: 275});
-assert.deepEqual(songoku.map(skill => skill.name), ['Saiyan Rage', 'Instant Transmission', 'Kamehameha', 'Saiyan Evolution']);
-assert.deepEqual(songoku.map(skill => skill.key), ['P', 'E', 'Space', 'R']);
-assert.deepEqual(songoku.map(skill => skill.iconAsset), Object.values(catalog.songokuBaseIcons));
-assert.equal(songoku[3].description, 'Advance one form.');
+const evolutionDescription = 'Advance one form.\n\nNội tại — Saiyan Rage\nGain attack speed near enemies.';
+assert.deepEqual(songoku.map(skill => skill.name), ['Instant Transmission', 'Kamehameha', 'Saiyan Evolution']);
+assert.deepEqual(songoku.map(skill => skill.key), ['E', 'Space', 'R']);
+assert.deepEqual(songoku.map(skill => skill.iconAsset), ['e', 'space', 'r'].map(key => catalog.songokuBaseIcons[key]));
+assert.equal(songoku[2].description, evolutionDescription);
+
+const state = {
+  selfObjectId: 1,
+  actors: {1: {objectId: 1, tankId: 10000042}},
+  skills: {1: {10: {skillId: 316401, count: 0, endTime: '0', nextChargeTime: '0'}}},
+  clock: {serverTimeMs: '1000', receivedAt: 0},
+};
+const evolution = roboHudSkills(state, catalog, {}, 10).find(skill => skill.slot === 10);
+assert.equal(evolution.tooltip.description, evolutionDescription);
 
 const legacy = garageSkillDisplay(catalog, {tankId: 10000019});
 assert.deepEqual(legacy.map(skill => skill.icon), ['legacy/3', 'legacy/1', 'legacy/2']);

@@ -38,7 +38,7 @@ import {isPveMap} from '../network/codecs/pve_companion_protocol.js';
 import {isWorldBossScene,WORLD_BOSS_MAP} from '../network/codecs/world_boss_protocol.js';
 import {drawWorldBossHud} from './worldboss_hud.js';
 import {nativeSequenceAdditive} from './visual_fixes.js';
-import {songokuAura, songokuEvolutionStatus, songokuKiScale, songokuStage} from './songoku_visuals.js';
+import {songokuAura, songokuEvolutionStatus, songokuEvolutionText, songokuKiScale, songokuStage} from './songoku_visuals.js';
 import {actorHasIndomitable, INDOMITABLE_RADIUS_UNITS} from '../resources/loaders/m10a_combat_overlay.js';
 
 const $ = id => document.getElementById(id);
@@ -1511,7 +1511,8 @@ export class BattleView {
       const key = slot === 1 ? 'E' : slot === 10 ? 'R' : 'Space';
       const label = `${key} · ${row?.szName || 'Chưa có kỹ năng'}`;
       node.querySelector('.skill-name').textContent = label;
-      node.title = row?.szDesc2 || row?.szName || label;
+      const reworkText = kit && skill?.skillId === kit.evolution ? songokuEvolutionText(kit) : null;
+      node.title = reworkText?.description || row?.szDesc2 || row?.szName || label;
       const availability = this.input.castAvailability(slot, now), ready = availability.ready;
       node.disabled = !ready; node.classList.toggle('ready', ready);
       node.querySelector('.skill-timer').textContent = skill?.remainingMs == null ? '—'

@@ -12,6 +12,7 @@ import {M88TankLevelEffect,acknowledgedTankAdvance,prepareTankLevelEffect} from 
 import {renderHaloDialog} from '../../rendering/halos.js';
 import {TANK_SKIN_CLOSE_LAYOUT as SKIN_CLOSE} from '../rooms/room_layout.js';
 import {isRetiredTank} from '../../gameplay/roster_policy.js';
+import {songokuEvolutionText} from '../../rendering/songoku_visuals.js';
 
 const GROUP = { 1: 'attack', 2: 'panzer', 3: 'assist', 4: 'panzer', 5: 'attack', 6: 'attack' };
 const GROUPS = [['all', 'Tất cả'], ['attack', 'Tấn công'], ['panzer', 'Phòng thủ'], ['assist', 'Hỗ trợ']];
@@ -30,7 +31,7 @@ export function garageSkillDisplay(catalog,tank) {
     {field: 'nSkill1', key: 'E', icon: 'e'},
     {field: 'nSkill2', key: 'Space', icon: 'space'},
   ];
-  const skills = slots.map(({field, key, icon}) => {
+  const skills = slots.slice(rework ? 1 : 0).map(({field, key, icon}) => {
     const base=catalog.skills?.[`${ids[field]}:1`],visual=catalog.skills?.[`${overrides[field]}:1`]||base;
     if (!base) return null;
     const text=rework?.skills[ids[field]];
@@ -38,8 +39,8 @@ export function garageSkillDisplay(catalog,tank) {
       icon: visual?.icon || base.icon,
       ...(rework ? {key, iconAsset: catalog.songokuBaseIcons?.[icon]} : {})};
   });
-  if (rework) skills.push({...rework.skills[rework.evolution], key: 'R',
-    iconAsset: catalog.songokuBaseIcons?.r, icon: skills[2]?.icon});
+  if (rework) skills.push({...songokuEvolutionText(rework), key: 'R',
+    iconAsset: catalog.songokuBaseIcons?.r, icon: skills[1]?.icon});
   return skills;
 }
 
@@ -407,9 +408,8 @@ export class M8Garage {
       { disabled: !this.canMutate(), testId: 'garage-primary' }), 467, 371.5));
 
     const skills = garageSkillDisplay(this.catalog,tank);
-    const skillPositions = skills.length === 4 ? [386, 445, 504, 563] : [415, 475, 534];
     skills.forEach((skill, index) => {
-      const x = skillPositions[index], y = (index === 0 ? 409 : 410) - (skill?.key ? 4 : 0);
+      const x = [415, 475, 534][index], y = (index === 0 ? 409 : 410) - (skill?.key ? 4 : 0);
       if (skill) {
         const label = skill.key ? `${skill.key} — ${skill.name}` : skill.name;
         const img = assetImage(skill.iconAsset || this.assets.get(skill.icon), label);

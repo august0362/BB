@@ -2,6 +2,13 @@ export const SONGOKU_ID = 10000042;
 export const SONGOKU_FORMS = ['base', 'ssj1', 'ssj2', 'ssj3', 'ssj4'];
 export const SONGOKU_LABELS = ['Base', 'SSJ1', 'SSJ2', 'SSJ3', 'SSJ4'];
 
+export function songokuEvolutionText(kit) {
+  const evolution = kit.skills[kit.evolution];
+  const passive = kit.skills[316101];
+  if (!evolution || !passive?.description) return evolution;
+  return {...evolution, description: `${evolution.description}\n\nNội tại — ${passive.name}\n${passive.description}`};
+}
+
 export function songokuStage(actor) {
   if (Number(actor?.tankId) !== SONGOKU_ID) return 0;
   let stage = 0;
