@@ -362,12 +362,17 @@ function createFakeDom() {
   };
 
   try {
-    const menuAudio = new M82MenuAudio({ settingsStore: store });
+    const host = new FakeEventTarget();
+    const button = {disabled: false, closest: () => button};
+    host.contains = node => node === button;
+    const menuAudio = new M82MenuAudio({ host, settingsStore: store });
     menuAudio.catalog = {
-      screens: { lobby: 'bgm_lobby' },
+      screens: { lobby: 'bgm_lobby', room: 'room' },
       assets: {
         bgm_lobby: { url: '/audio/lobby.mp3' },
+        room: { url: '/audio/gameroom.mp3' },
         common: { url: '/audio/click.mp3' },
+        levelUp: { url: '/audio/level-up.mp3' },
       },
     };
     menuAudio.unlocked = true;
@@ -379,8 +384,13 @@ function createFakeDom() {
     store.updateAudio({ masterVolume: 50 });
     assert.ok(Math.abs(menuAudio.music.volume - 0.125) < 1e-6);
 
-    // Play UI click -> volume is 0.5 * 0.6 = 0.3
-    menuAudio.effect('common');
+    host.dispatchEvent({type: 'pointerdown', target: button});
+    host.dispatchEvent({type: 'pointermove', target: button});
+    host.dispatchEvent({type: 'click', target: button});
+    assert.equal(audioInstances.length, 1);
+
+    // The explicit level-up cue still uses the UI SFX volume.
+    menuAudio.effect('levelUp');
     const sfxVoice = audioInstances.at(-1);
     assert.ok(Math.abs(sfxVoice.volume - 0.3) < 1e-6);
 
@@ -401,6 +411,9 @@ function createFakeDom() {
     assert.equal(menuAudio.music.paused, false);
     assert.ok(Math.abs(menuAudio.music.volume - effectiveMusicGain(store.get().audio)) < 1e-6);
     assert.ok(Math.abs(effectiveUiSfxGain(store.get().audio) - 0.4) < 1e-6);
+
+    menuAudio.setScreen('room', 'room');
+    assert.equal(menuAudio.music, null);
 
     menuAudio.dispose();
   } finally {

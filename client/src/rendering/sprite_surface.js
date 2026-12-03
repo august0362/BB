@@ -335,18 +335,22 @@ export class SpriteSurface {
   }
 
   async prepareTextures(urls,images,{current=()=>true,progress=()=>{},
-    maxBytes=384*1024*1024,batchMs=4}={}) {
-    // Only already verified/decoded pages belonging to this roster/map. This
-    // creates no new downloads, image copies, or unbounded atlas-page cache.
+    priorityUrls=[],maxBytes=384*1024*1024,batchMs=4}={}) {
+    // Upload opening textures first, then the rest of the match within the
+    // graphics budget. Excess pages remain available from the decoded cache.
     const begun=performance.now(),result={count:0,bytes:0,skipped:0,cancelled:false,elapsedMs:0};
     if(!this.gl||this.lost){this.prewarmResult=result;return result;}
     let bytes=this.textureBytes;
+    const priority=new Set(priorityUrls);
     const queue=[];
-    for(const url of new Set(urls||[])){
+    for(const url of new Set([...priority,...(urls||[])])){
       const image=images.get(url);if(!image)continue;
-      const size=(image.naturalWidth||image.width)*(image.naturalHeight||image.height)*4;
+      const width=image.naturalWidth||image.width,height=image.naturalHeight||image.height;
+      const size=width*height*4;
       if(this.textures.has(image))continue;
-      if(bytes+size>maxBytes){result.skipped++;continue;}
+      if(bytes+size>maxBytes||width>this.maxTextureSize||height>this.maxTextureSize){
+        result.skipped++;continue;
+      }
       bytes+=size;queue.push({url,image,size});
     }
     let index=0;progress({stage:'graphics',completed:0,total:queue.length});
@@ -363,8 +367,9 @@ export class SpriteSurface {
         if(images.get(item.url)!==item.image){result.skipped++;continue;}
         this.texture(item.image,{warm:true});result.count++;result.bytes+=item.size;
       }while(index<queue.length&&performance.now()-batch<batchMs);
-      this.gl.flush();progress({stage:'graphics',completed:index,total:queue.length});
+      progress({stage:'graphics',completed:index,total:queue.length});
     }
+    if(result.count>0&&!this.lost)this.gl.flush();
     result.elapsedMs=performance.now()-begun;
     if(current())this.prewarmResult=result;
     return result;

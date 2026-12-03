@@ -25,9 +25,10 @@ from bangbang.services import ranked_service as ranked_matches
 from bangbang.engine.battle_runtime import SUPPORTED_TANKS
 from bangbang.services.room_service import HUB, REQUEST, REPLY, RoomError, decode_request, encode_reply
 from bangbang.services.multiplayer_battle import service
+from bangbang.network.combat_codecs import MAP_PING_REQUEST
 
 log = logging.getLogger(__name__)
-INPUT_MESSAGES = frozenset((501, 503, 510, 514))
+INPUT_MESSAGES = frozenset((501, 503, 510, 514, MAP_PING_REQUEST))
 ROOM_MESSAGES = frozenset((200, 203, 204, 207, 210, 215, 304, 350, 509, 512, 552,
                            600, 601, 602, 603, 605, 607, 610, 611, 613, 614))
 
@@ -690,6 +691,10 @@ class MultiplayerGate:
                         return True
                     if mid != 613 and (len(payload) < 4 or struct.unpack_from('<I', payload)[0] != status['scene_id']):
                         raise ValueError('Mã trận cần rời không khớp.')
+                    if mid == 512 and len(payload) == 5:
+                        self.battles.surrender(self.profile, status['scene_id'], payload[4])
+                        self.poll(force=True)
+                        return True
                     self._leave(forfeit=bool(status and not status['finished']))
                 elif room['phase'] == 'selecting':
                     self._leave()

@@ -3,6 +3,7 @@ import {DEATH_MAPS,isDeathMap} from '../rendering/death.js';
 import {isPveMap} from '../network/codecs/pve_companion_protocol.js';
 import {WORLD_BOSS_MAP} from '../network/codecs/world_boss_protocol.js';
 import {resolveAssetUrl} from '../core/runtime_paths.ts';
+import {fetchCatalogJson} from '../resources/catalog_cache.ts';
 
 export const OBJECTIVE_MAPS=Object.freeze([
   {mapId:12,mode:'base_mineral',name:'Tranh Đoạt Tinh Khoáng',group:'Phá trụ'},
@@ -158,6 +159,12 @@ export const isBattleMode=mode=>BATTLE_MAPS.some(row=>row.mode===mode)||isRandom
 // map7 and ranked map7 must retain their capture-point labels and clock.
 export const isPracticeRoom=room=>Number(room?.mapId)===7&&Number(room?.roomType)===2
   &&room?.name==='Phòng test tank - Việt Dã';
+const SURRENDER_ROOM_TYPES=new Set([1,2,5,6,9,12,15,16,17,18,19]);
+export function canSurrenderBattle(state,room) {
+  if(!state||state.isLook||state.result||state.mode==='test_desert'||room?.mode==='test_desert'||isPracticeRoom(room))return false;
+  const roomType=Number(state.roomType);
+  return SURRENDER_ROOM_TYPES.has(roomType)||(roomType===4&&isPveMap(state.mapId));
+}
 export const battleMapName=(id,room=null)=>Number(id)===7&&isPracticeRoom(room)?PRACTICE_MAP.name
   :Number(id)===WORLD_BOSS_MAP?'Cứ địa Lunar · Boss Thế Giới'
   :isPveMap(id)?room?.name||`PvE · Màn ${Number(id)}`:BATTLE_MAPS.find(row=>row.mapId===Number(id))?.name||pkMapName(id);
@@ -172,10 +179,8 @@ export const battleObjectiveText=(id,room=null)=>{
     :Number(id)===70?'Hộ tống xe bom về đích · 15 phút':pkObjectiveText(id);
 };
 
-export async function loadModeCatalog(url='./m810_modes_catalog.json') {
-  const response=await fetch(url,{cache:'no-store'});
-  if(!response.ok)throw new Error('Không tải được tài nguyên các chế độ chiến đấu.');
-  return response.json();
+export async function loadModeCatalog(url='./m810_modes_catalog.json',{refresh=false}={}) {
+  return fetchCatalogJson(url,{refresh,errorMessage:'Không tải được tài nguyên các chế độ chiến đấu.'});
 }
 
 /** Additive native definitions. Map7 already existed as a test map; replace

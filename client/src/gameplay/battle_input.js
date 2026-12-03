@@ -1,6 +1,8 @@
 import {nativeEventKey,nativeInputOptions,INPUT_ACTION_SLOTS,movementKeyLookup} from './input_options.js';
-import {gameSettingsStore} from '../core/game_settings.ts';
+import {DEFAULT_GAME_SETTINGS, gameSettingsStore} from '../core/game_settings.ts';
 import {cooldownView, nativeControlFlags, visualPosition} from './combat_state.js';
+import {songokuSkillRange} from '../rendering/songoku_visuals.js';
+import {luffySkillRange} from '../rendering/luffy_visuals.js';
 import {selectionMode, SELECT, KNOWN_SELECT_MASK, AI_NPC_SHADOW, AI_NPC_TANK,
   nativeTemplateId, isNativeCopyTarget, canCastOnSelf, castPolicy, targetBuffsAllowed,
   cannonAngleTo, turnCannon, projectChannelAim} from './tank_registry.js';
@@ -39,6 +41,14 @@ export function basicFireDestination(position, aim, skill) {
   return {x: position.x + Math.cos(angle) * 60, y: position.y + Math.sin(angle) * 60};
 }
 
+export function clampSkillAim(from, aim, range) {
+  const dx = aim.x - from.x, dy = aim.y - from.y;
+  const distance = Math.hypot(dx, dy);
+  if (!(range > 0) || distance <= range) return aim;
+  const scale = range / distance;
+  return {x: from.x + dx * scale, y: from.y + dy * scale};
+}
+
 /** Browser input only. It never decides damage, hits, skill replacement, cost,
  * charges or a server acceptance. Local basic-request spacing is separate from
  * the authoritative S1564 fireReadyAt and S1572/S1579 cooldown data.
@@ -56,23 +66,32 @@ export class BattleInput {
     this.getGeometry = getGeometry; this.getTarget = getTarget;
     this.onMessage = onMessage; this.now = now;
     this.settingsStore = settingsStore;
-    const initialControls = this.settingsStore?.get?.().controls;
+    const initialSettings = this.settingsStore?.get?.();
+    const initialControls = initialSettings?.controls;
     this.movementKeys = {...(initialControls?.movementKeys || {up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD'})};
     this.movementMap = movementKeyLookup(this.movementKeys);
     this.aimSensitivity = initialControls?.aimSensitivity ?? 1;
+    this.autoFirePreference = typeof initialSettings?.gameplay?.autoFire === 'boolean'
+      ? initialSettings.gameplay.autoFire : DEFAULT_GAME_SETTINGS.gameplay.autoFire;
     this.unsubscribeSettings = this.settingsStore?.subscribe?.(settings => {
       const next = settings?.controls;
-      if (!next) return;
-      const moveChanged = JSON.stringify(next.movementKeys) !== JSON.stringify(this.movementKeys);
-      this.movementKeys = {...next.movementKeys};
-      this.movementMap = movementKeyLookup(this.movementKeys);
-      this.aimSensitivity = next.aimSensitivity ?? 1;
-      if (moveChanged) this.releaseAll('settings');
+      if (next) {
+        const moveChanged = JSON.stringify(next.movementKeys) !== JSON.stringify(this.movementKeys);
+        this.movementKeys = {...next.movementKeys};
+        this.movementMap = movementKeyLookup(this.movementKeys);
+        this.aimSensitivity = next.aimSensitivity ?? 1;
+        if (moveChanged) this.releaseAll('settings');
+      }
+      const nextAuto = settings?.gameplay?.autoFire;
+      if (typeof nextAuto === 'boolean' && nextAuto !== this.autoFirePreference) {
+        this.autoFirePreference = nextAuto;
+        this.autoFire = nextAuto;
+      }
     }) || null;
     this.document = canvas.ownerDocument ?? globalThis.document;
     this.window = this.document?.defaultView ?? globalThis.window;
     this.active = false; this.aim = null; this.pointerClient = null; this.lastMapAim = null;
-    this.targetId = 0; this.heldFire = false; this.autoFire = false; this.autoKey = null;
+    this.targetId = 0; this.heldFire = false; this.autoFire = this.autoFirePreference; this.autoKey = null;
     this.keys = new Set(); this.listeners = []; this.destroyed = false;
     this.context = null; this.lastBasicRequestAt = null; this.lastAction = null;
     this.channel = null; this.selectedSlot=0; this.selectedEntry=null; this.fireKey=null; this.inputOptions=null;
@@ -91,13 +110,25 @@ export class BattleInput {
       if (this.heldFire) this.releaseAll('pointer');
     });
     this.listen(this.window, 'pointermove', event => {
-      if (this.active && event.target !== this.canvas) this.pointerMove(event);
+      if (event.target?.closest?.('.m7-skill, [data-skill-slot]')) {
+        this.clearPointerAim();
+      } else if (this.active && event.target !== this.canvas) {
+        this.pointerMove(event);
+      } else if (!this.active && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+        const rect = this.canvas.getBoundingClientRect?.();
+        if (!rect || (event.clientX >= rect.left && event.clientX <= rect.right
+            && event.clientY >= rect.top && event.clientY <= rect.bottom)) {
+          this.pointerClient = {x: event.clientX, y: event.clientY};
+        }
+      }
     });
     this.listen(this.window,'mouseup',event=>{
+      this.endGatling(nativeEventKey(event));
       this.finishAutoToggle(event);
       if(nativeEventKey(event)===this.fireKey){this.heldFire=false;this.fireKey=null;this.pointerId=null;}
     });
     this.listen(this.window, 'pointerup', event => {
+      this.endGatling(nativeEventKey(event));
       if(event.pointerType==='mouse')return;
       if (nativeEventKey(event) === this.fireKey || event.pointerId === this.pointerId) {
         this.heldFire = false; this.pointerId = null; this.fireKey=null;
@@ -132,11 +163,24 @@ export class BattleInput {
     const self = state?.actors?.[String(state.selfObjectId)];
     const identity = {state, generation: this.client.generation, objectId: self?.objectId,
       lifeEpoch: self?.lifeEpoch};
-    if (!this.context || Object.keys(identity).some(key => identity[key] !== this.context[key])) {
+    const sameSession = Boolean(this.context
+      && this.context.state === identity.state
+      && this.context.generation === identity.generation
+      && this.context.objectId === identity.objectId);
+    if (!this.context || !sameSession) {
       this.releaseAll('session');
       this.aim = null; this.pointerClient = null; this.lastMapAim = null;
       this.lastBasicRequestAt = null; this.lastAction = null;
       this.channel = null;
+      this.autoFire = this.autoFirePreference;
+      this.context = identity;
+    } else if (this.context.lifeEpoch !== identity.lifeEpoch) {
+      // Respawn preserves player's explicit autoFire preference and cursor tracking.
+      this.releaseAll('respawn');
+      this.aim = null;
+      this.lastBasicRequestAt = null;
+      this.channel = null;
+      this.autoFire = this.autoFirePreference;
       this.context = identity;
     }
     if (!this.client.canControl() || !self || self.dead || self.removed || self.hp <= 0 || state.result) {
@@ -160,7 +204,8 @@ export class BattleInput {
     if(this.selectedSlot) {
       const entry=state.skills?.[String(self.objectId)]?.[String(this.selectedSlot)];
       const cooldown=cooldownView(state,self.objectId,this.selectedSlot,now);
-      if(!entry||entry.skillId!==this.selectedEntry?.skillId||cooldown?.remainingMs>0){this.selectedSlot=0;this.selectedEntry=null;}
+      if (!entry || entry.skillId !== this.selectedEntry?.skillId
+          || (cooldown?.remainingMs > 0 && !this.buttonSelection)) this.clearSelection();
     }
     return {state, self, geometry};
   }
@@ -173,14 +218,22 @@ export class BattleInput {
   }
 
   releaseAll(reason = 'released') {
+    this.endGatling();
     this.keys.clear(); this.heldFire = false; this.pointerId = null; this.fireKey=null;
-    this.selectedSlot=0;this.selectedEntry=null;
+    this.clearSelection();
     this.targetId = 0; this.active = false; this.lastReason = reason;
     this.portraitAccountId = null;
     this.hoveredSkill = null; this.rangeFeedback = null;
     this.autoKey=null;
-    if(['session','destroyed','escape','settings'].includes(reason))this.autoFire=false;
+    if(reason==='destroyed')this.autoFire=false;
     if (this.channel) this.channel.suspended = true;
+  }
+
+  clearSelection() {
+    this.selectedSlot = 0;
+    this.selectedEntry = null;
+    this.buttonSelection = false;
+    this.canvas.removeAttribute?.('data-skill-aiming');
   }
 
   pointerMove(event) {
@@ -190,6 +243,12 @@ export class BattleInput {
       ? {x: event.clientX, y: event.clientY} : null;
     this.projectAim(current);
     this.refreshTarget(current, now);
+  }
+
+  clearPointerAim() {
+    this.pointerClient = null;
+    this.aim = null;
+    this.targetId = 0;
   }
 
   projectAim(current) {
@@ -219,11 +278,27 @@ export class BattleInput {
     const now = this.now();
     if (!this.activate(now)) return;
     this.pointerMove(event);
-    const key=nativeEventKey(event),action=this.inputOptions.byKey.get(key);
+    const key = nativeEventKey(event);
+    if (this.buttonSelection) {
+      event.preventDefault?.();
+      if (event.button === 2) this.clearSelection();
+      else if (this.isGatling(this.selectedSlot)) {
+        if (this.startGatling(key, now, true)) {
+          try { this.canvas.setPointerCapture?.(event.pointerId); } catch { /* Pointer already left. */ }
+        }
+      } else this.confirmButtonCast(now);
+      return;
+    }
+    const action = this.inputOptions.byKey.get(key);
     if(action===1001){event.preventDefault?.();this.autoKey=key;return;}
     if(!Object.hasOwn(INPUT_ACTION_SLOTS,action))return;
     event.preventDefault?.();
-    if(action!==1000){this.selectOrCast(INPUT_ACTION_SLOTS[action],now,!!event.shiftKey);return;}
+    if(action!==1000){
+      const slot = INPUT_ACTION_SLOTS[action];
+      if (this.isGatling(slot)) this.startGatling(key, now);
+      else this.selectOrCast(slot,now,!!event.shiftKey);
+      return;
+    }
     if (!this.aim) return;
     this.heldFire = true; this.fireKey=key; this.pointerId = event.pointerId ?? null;
     try { if (this.pointerId != null) this.canvas.setPointerCapture?.(this.pointerId); } catch { /* Detached pointer. */ }
@@ -243,16 +318,17 @@ export class BattleInput {
     return false;
   }
 
-  selectOrCast(slot,now,selfCast=false,buttonAim=null) {
+  selectOrCast(slot,now,selfCast=false) {
+    if (this.buttonSelection) this.clearSelection();
     const current=this.current(now),result=this.resolveCast(slot,now,current);
     if(!result.ready)return this.reject(result.reason,result.message,false);
     if(selfCast&&result.mode==='selected'&&canCastOnSelf(result.skill)
-        || !['point','selected'].includes(result.mode))return this.sendCast(slot,now,false,buttonAim,selfCast);
+        || !['point','selected'].includes(result.mode))return this.sendCast(slot,now,false,null,selfCast);
     if(this.inputOptions.quickcast.has(slot)) {
       const portrait = !selfCast && slot === 1 && this.portraitAccountId != null
         && this.portraitCopyAvailability(this.portraitAccountId, now).copy;
       const sent=portrait ? this.sendPortraitCopy(this.portraitAccountId, now)
-        : this.sendCast(slot,now,false,buttonAim,selfCast);
+        : this.sendCast(slot,now,false,null,selfCast);
       this.selectedSlot=0;this.selectedEntry=null;return sent;
     }
     this.selectedSlot=this.selectedSlot===slot?0:slot;
@@ -264,7 +340,10 @@ export class BattleInput {
     const code = keyCode(event);
     if (code === 'Escape') { this.hoveredSkill = null; this.rangeFeedback = null; }
     if (code === 'Escape' && this.active) {
-      event.preventDefault?.(); this.releaseAll('escape'); return;
+      event.preventDefault?.();
+      if (this.buttonSelection) this.clearSelection();
+      else this.releaseAll('escape');
+      return;
     }
     const current = this.current(this.now());
     if (!this.active || !current || editable(event.target)
@@ -277,12 +356,21 @@ export class BattleInput {
     this.keys.add(code);
     if (isMovement) return;
     if(action===1001)this.autoKey=nativeKey;
-    else if(action===1000){this.heldFire=true;this.fireKey=nativeKey;this.primaryCast(this.now());}
-    else if(Object.hasOwn(INPUT_ACTION_SLOTS,action))this.selectOrCast(INPUT_ACTION_SLOTS[action],this.now(),!!event.shiftKey);
+    else if(action===1000){
+      if (this.buttonSelection) this.confirmButtonCast(this.now());
+      else {this.heldFire=true;this.fireKey=nativeKey;this.primaryCast(this.now());}
+    }
+    else if(Object.hasOwn(INPUT_ACTION_SLOTS,action)) {
+      const slot = INPUT_ACTION_SLOTS[action];
+      if (this.buttonSelection) this.clearSelection();
+      if (this.isGatling(slot)) this.startGatling(nativeKey, this.now());
+      else this.selectOrCast(slot,this.now(),!!event.shiftKey);
+    }
   }
 
   keyUp(event) {
     const code = keyCode(event);
+    this.endGatling(nativeEventKey(event));
     this.finishAutoToggle(event);
     if(nativeEventKey(event)===this.fireKey){this.heldFire=false;this.fireKey=null;}
     if (this.keys.delete(code) && this.active) event.preventDefault?.();
@@ -293,6 +381,8 @@ export class BattleInput {
     this.autoKey=null;
     if(!this.active||!this.current(this.now()))return;
     this.autoFire=!this.autoFire;
+    this.autoFirePreference=this.autoFire;
+    this.settingsStore?.updateGameplay?.({autoFire:this.autoFire});
     event.preventDefault?.();
     this.onMessage(this.autoFire?'Đã bật bắn thường tự động.':'Đã tắt bắn thường tự động.');
   }
@@ -368,7 +458,8 @@ export class BattleInput {
 
   refreshTarget(current, now) {
     const slots = current.state.skills[String(current.self.objectId)] ?? {};
-    const entry = [slots['1'], slots['2'], slots['10'], slots['4'], slots['0']].find(value => value
+    const entry = (this.buttonSelection ? [slots[String(this.selectedSlot)]]
+      : [slots['1'], slots['2'], slots['10'], slots['4'], slots['0']]).find(value => value
       && Number(current.geometry.skillCatalog?.[String(value.skillId)]?.iSType) === 3);
     const skill = entry && current.geometry.skillCatalog[String(entry.skillId)];
     this.targetId = skill ? this.pickTarget(skill, current, now)?.objectId ?? 0 : 0;
@@ -385,11 +476,12 @@ export class BattleInput {
     if (!current || !ALLOWED_SLOTS.has(slot)) return reject('unavailable', null);
     const {state, self, geometry} = current;
     const entry = state.skills[String(self.objectId)]?.[String(slot)];
-    const skill = geometry.skillCatalog?.[String(entry?.skillId)];
+    const catalog = this.client.sceneAssets?.catalog;
+    const native = geometry.skillCatalog?.[String(entry?.skillId)];
+    const skill = luffySkillRange(catalog?.luffyCombat, self, songokuSkillRange(catalog?.songokuCombat, self, native));
     if (!entry || !skill) return reject('metadata', 'Chưa có dữ liệu chiêu từ server.');
     const mode = selectionMode(skill, entry.skillId);
     if (!mode) return reject('selection', 'Kiểu chọn đích không khớp source hiện hành.', {entry});
-    const catalog = this.client.sceneAssets?.catalog;
     const policy = castPolicy(skill, slot, self, catalog);
     const originalFlags = nativeControlFlags(self, geometry.buffCatalog ?? {}, now, geometry.skillCatalog ?? {});
     if (originalFlags.hardBlocked) return reject('control', 'Xe đang trong trạng thái khóa của server.', {entry});
@@ -490,7 +582,7 @@ export class BattleInput {
     const {entry, targetId, destination} = result;
     const x = Math.trunc(destination.x), y = Math.trunc(destination.y);
     if (!this.client.useSkill(1, targetId, x, y)) return false;
-    this.selectedSlot = 0; this.selectedEntry = null;
+    this.clearSelection();
     this.lastAction = {slot: 1, skillId: entry.skillId, targetId, x, y, at: now, source: 'portrait'};
     this.rangeFeedback = null;
     this.lastReason = null;
@@ -504,7 +596,7 @@ export class BattleInput {
     return this.sendPortraitCopy(accountId, now);
   }
 
-  sendCast(slot, now, quiet, buttonAim = null, selfCast = false) {
+  sendCast(slot, now, quiet, buttonAim = null, selfCast = false, fromButton = false) {
     const current = this.current(now);
     if (!this.active || !current || !ALLOWED_SLOTS.has(slot)) return false;
     this.projectAim(current);
@@ -513,6 +605,9 @@ export class BattleInput {
     const result = this.resolveCast(slot, now, current);
     if (!result.ready) return this.reject(result.reason, result.message, quiet);
     const {entry, skill, mode, catalog} = result;
+    if (fromButton && !validPoint(aim, geometry)) {
+      return this.reject('aim', 'Đưa chuột vào bản đồ để chọn hướng.', quiet);
+    }
     if (slot === 0 && (!(state.selfFireRate > 0) || now < (state.fireReadyAt ?? -Infinity)
         || (this.lastBasicRequestAt != null && now < this.lastBasicRequestAt + state.selfFireRate))) {
       return this.reject('fire-spacing', null, true);
@@ -522,37 +617,57 @@ export class BattleInput {
       const useSelf = selfCast && mode === 'selected' && canCastOnSelf(skill);
       if (!useSelf && !validPoint(aim, geometry)) return this.reject('aim', 'Đưa chuột vào bản đồ để chọn hướng.', quiet);
       const from = visualPosition(self, now);
+      const range = Number(skill.iRange) || 0;
       if (mode === 'selected') {
         const target = useSelf ? self : this.pickTarget(skill, current, now, aim);
-        if (!target || !this.targetAllowed(target, current, now, Number(skill.iSelectLimit) || 0)) {
+        const position = target && visualPosition(target, now);
+        const enforceRange = fromButton || skill.hybridTarget;
+        const inRange = !enforceRange || !range
+          || position && Math.hypot(position.x - from.x, position.y - from.y) <= range;
+        if (target && inRange && this.targetAllowed(target, current, now, Number(skill.iSelectLimit) || 0)) {
+          if (!targetBuffsAllowed(skill, target, self, state, catalog)) {
+            return this.reject('target-buff', 'Mục tiêu chưa đáp ứng điều kiện hiệu ứng của chiêu.', quiet);
+          }
+          targetId = target.objectId; destination = position;
+          outsideRange = !useSelf && Number(skill.iRange) > 0
+            && Math.hypot(destination.x - from.x, destination.y - from.y) > Number(skill.iRange);
+          // Native mouse tank picking leaves successful selected-target range
+          // validation to the server. Do not select a different target to fake it.
+          // Shift+self sends self XY directly; the map mouse path uses the
+          // native 60px ray when its pointer falls inside the 72px self body.
+          if (!useSelf && Math.abs(aim.x - from.x) <= 36 && Math.abs(aim.y - from.y) <= 36) {
+            destination = basicFireDestination(from, aim, {fCondition: 1});
+          }
+        } else if (skill.hybridTarget) {
+          destination = clampSkillAim(from, aim, range);
+          targetId = 0;
+        } else {
           // Even empty ground can be outside the inspected cast distance.
           // Use only the pointer, never a hidden or otherwise invalid target.
+          if (!inRange && target) {
+            this.showRangeFeedback(slot, entry, now);
+            return this.reject('range', 'Mục tiêu nằm ngoài tầm chiêu.', quiet);
+          }
           if (!useSelf && Number(skill.iRange) > 0
               && Math.hypot(aim.x - from.x, aim.y - from.y) > Number(skill.iRange))
             this.showRangeFeedback(slot, entry, now);
           return this.reject('target', 'Chọn một mục tiêu hợp lệ còn sống và đang nhìn thấy.', quiet);
         }
-        if (!targetBuffsAllowed(skill, target, self, state, catalog)) {
-          return this.reject('target-buff', 'Mục tiêu chưa đáp ứng điều kiện hiệu ứng của chiêu.', quiet);
-        }
-        targetId = target.objectId; destination = visualPosition(target, now);
-        outsideRange = !useSelf && Number(skill.iRange) > 0
-          && Math.hypot(destination.x - from.x, destination.y - from.y) > Number(skill.iRange);
-        // Native mouse tank picking leaves successful selected-target range
-        // validation to the server. Do not select a different target to fake it.
-        // Shift+self sends self XY directly; the map mouse path uses the
-        // native 60px ray when its pointer falls inside the 72px self body.
-        if (!useSelf && Math.abs(aim.x - from.x) <= 36 && Math.abs(aim.y - from.y) <= 36) {
-          destination = basicFireDestination(from, aim, {fCondition: 1});
-        }
       } else {
         const distance = Math.hypot(aim.x - from.x, aim.y - from.y);
         outsideRange = Number(skill.iRange) > 0 && distance > Number(skill.iRange);
-        if (Number(skill.iRangeLimit) && distance > Number(skill.iRange)) {
+        if (!fromButton && Number(skill.iRangeLimit) && distance > Number(skill.iRange)) {
           this.showRangeFeedback(slot, entry, now);
           return this.reject('range', 'Điểm chọn nằm ngoài tầm chiêu.', quiet);
         }
         destination = basicFireDestination(from, aim, skill);
+      }
+      if (fromButton && range > 0) {
+        const point = clampSkillAim(from, destination, range);
+        // Round the wire point toward the center so an edge click stays in range.
+        destination = {x: point.x >= from.x ? Math.floor(point.x) : Math.ceil(point.x),
+          y: point.y >= from.y ? Math.floor(point.y) : Math.ceil(point.y)};
+        outsideRange = false;
       }
       if (!validPoint(destination, geometry)) return this.reject('bounds', 'Điểm chọn nằm ngoài bản đồ.', quiet);
     }
@@ -568,19 +683,61 @@ export class BattleInput {
     return true;
   }
 
+  isGatling(slot) {
+    if (slot !== 2) return false;
+    const state = this.client.combat, kit = this.client.sceneAssets?.catalog?.luffyCombat;
+    return !!kit && state?.actors?.[String(state.selfObjectId)]?.tankId === kit.tankId;
+  }
+
+  startGatling(key, now, fromButton = false) {
+    if (this.gatlingKey != null || !this.sendCast(2, now, false, null, false, fromButton)) return false;
+    this.gatlingKey = key;
+    this.gatlingAim = null;
+    this.clearSelection();
+    return true;
+  }
+
+  endGatling(key = this.gatlingKey) {
+    if (this.gatlingKey == null || this.gatlingKey !== key) return;
+    this.gatlingKey = null;
+    this.gatlingAim = null;
+    // Existing C514 transport. The paired negative coordinates mark release for Luffy.
+    this.client.cacheSkillDestination?.(-1, -1);
+  }
+
+  updateGatlingAim(now) {
+    if (this.gatlingKey == null || !this.aim || now - (this.gatlingAim?.at ?? -Infinity) < 60) return;
+    const x = Math.trunc(this.aim.x), y = Math.trunc(this.aim.y);
+    if (x === this.gatlingAim?.x && y === this.gatlingAim?.y) return;
+    if (this.client.cacheSkillDestination?.(x, y)) this.gatlingAim = {x, y, at: now};
+  }
+
   // Public strict-pointer cast, also useful for explicit canvas actions.
   cast(slot, now = this.now()) {
     if (!this.activate(now)) return false;
     return this.sendCast(Number(slot), now, false);
   }
 
-  // A DOM button necessarily takes the pointer outside the canvas. Its
-  // explicit quickcast uses the last valid WORLD point, but resolves target,
-  // cooldown and controls again now. It never reuses a cached target ID.
-  // Keyboard/held-fire paths do not call this method and stay pointer-strict.
   castFromButton(slot, now = this.now()) {
-    if (!this.activate(now)) return false;
-    return this.selectOrCast(Number(slot),now,false,this.lastMapAim ? {...this.lastMapAim} : null);
+    slot = Number(slot);
+    if (!slot || !this.activate(now)) return false;
+    const result = this.resolveCast(slot, now, this.current(now));
+    if (!result.ready) return this.reject(result.reason, result.message, false);
+    this.selectedSlot = slot;
+    this.selectedEntry = result.entry;
+    this.buttonSelection = true;
+    this.canvas.setAttribute?.('data-skill-aiming', '');
+    this.clearPointerAim();
+    this.heldFire = false;
+    this.fireKey = null;
+    this.rangeFeedback = null;
+    return true;
+  }
+
+  confirmButtonCast(now) {
+    if (!this.sendCast(this.selectedSlot, now, false, null, false, true)) return false;
+    this.clearSelection();
+    return true;
   }
 
   /** Explicit accessibility/DOM equivalent of Shift+E/Space/R. */
@@ -644,14 +801,17 @@ export class BattleInput {
     this.projectAim(current);
     this.refreshTarget(current, now);
     this.updateChannel(current, now, true);
+    const gatling = this.isGatling(2) && current.self.readyCast?.skillId === this.client.sceneAssets.catalog.luffyCombat.space;
+    if (gatling) this.updateGatlingAim(now);
     const direction = this.direction();
     if (direction !== 8) this.client.move(direction, current.geometry, now);
+    if (gatling) return;
     if (this.heldFire) this.primaryCast(now);
     else if(this.autoFire&&!this.selectedSlot)this.sendCast(0,now,true);
   }
 
   snapshot() {
-    return Object.freeze({active: this.active, selectedSlot:this.selectedSlot,
+    return Object.freeze({active: this.active, selectedSlot:this.selectedSlot, buttonSelection: !!this.buttonSelection,
       aim: this.aim ? Object.freeze({...this.aim}) : null, targetId: this.targetId,
       lastMapAim: this.lastMapAim ? Object.freeze({...this.lastMapAim}) : null,
       hoveredSkill: this.hoveredSkill ? Object.freeze({...this.hoveredSkill}) : null,

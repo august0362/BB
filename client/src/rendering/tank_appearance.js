@@ -1,4 +1,6 @@
 import {m81338VisualExternal} from '../resources/loaders/level_looks.js';
+import {songokuParts, songokuStage} from './songoku_visuals.js';
+import {luffyParts} from './luffy_visuals.js';
 
 /** CTank.changeTankOutlook presentation only. Native packets own buff changes.
  * A type-55 add replaces the complete component set; removing any type-55
@@ -60,8 +62,12 @@ export function actorAppearance(catalog, actor, state = null) {
   }
   const externalId = transition?.operation === 'add'
     ? Number(catalog.buffs[String(transition.templateId)].fEffectValA) : visualBaseExternalId;
+  const appearance = catalog.appearances?.[String(externalId)] || null;
+  const parts = luffyParts(catalog.luffyCombat, catalog.luffyV2, actor, externalId)
+    || songokuParts(catalog.songokuV2, externalId, songokuStage(actor));
   return {baseExternalId, visualBaseExternalId, externalId, transition, shadow,
-    appearance: catalog.appearances?.[String(externalId)] || null};
+    appearance: parts ? {...appearance, body: {...appearance?.body, ...parts.body},
+      cannon: {...appearance?.cannon, ...parts.cannon}} : appearance};
 }
 
 export function actorLifeBarVisible(catalog, actor) {

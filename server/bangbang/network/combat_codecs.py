@@ -1,5 +1,22 @@
-"""Battle packet layouts verified against the original AS3 client."""
+"""Native battle packet layouts and HTML5 extensions."""
 import struct
+
+MAP_PING_REQUEST = 620
+MAP_PING_NOTICE = 1780
+MAP_PING_BODY = struct.Struct('<IBHH')
+
+
+def read_map_ping(payload):
+    if len(payload) != MAP_PING_BODY.size:
+        raise ValueError('Map ping payload length')
+    scene_id, kind, x, y = MAP_PING_BODY.unpack(payload)
+    if not scene_id or not 1 <= kind <= 4:
+        raise ValueError('Map ping scene or kind')
+    return scene_id, kind, x, y
+
+
+def map_ping_notice(scene_id, owner_id, kind, x, y):
+    return MAP_PING_NOTICE, struct.pack('<IIBHH', scene_id, owner_id, kind, x, y)
 
 
 def props(skill, slot, count=-1, end=0, next_charge=0):

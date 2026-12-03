@@ -1,3 +1,5 @@
+import {fetchCatalogWithSha256} from '../catalog_cache.ts';
+
 // The supplied November source already contains this art. M33 completes only
 // two approved HTML5 skin bindings; original catalogs/assets remain untouched.
 // No inventory, ownership, skin-quality stats or native combat state lives here.
@@ -22,13 +24,10 @@ export async function m81333ValueSha(value){
 export async function loadM81333Skins(url='./m81333_skins_catalog.json',{refresh=false}={}){
   if(refresh)loads.delete(url);
   if(!loads.has(url))loads.set(url,(async()=>{
-    const response=await fetch(url,{cache:'no-store'});
-    if(!response.ok)fail('không tải được danh mục bổ sung');
-    const bytes=await response.arrayBuffer(),sha256=await bytesSha(bytes);
+    const {data:catalog,sha256,bytes}=await fetchCatalogWithSha256(url,{refresh,errorMessage:'Không tải được danh mục bổ sung.'});
     if(sha256!==M81333_SKINS_SHA256)fail('hash danh mục bổ sung');
-    const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     validateTargets(catalog);
-    return {catalog,sha256,bytes:bytes.byteLength};
+    return {catalog,sha256,bytes};
   })().catch(error=>{loads.delete(url);throw error;}));
   return loads.get(url);
 }

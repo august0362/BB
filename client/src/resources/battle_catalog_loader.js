@@ -3,7 +3,7 @@ import {fetchCatalogJson, fetchCatalogWithSha256} from './catalog_cache.ts';
 import {loadNativeGuildCatalog, mergeNativeGuildCatalog, guildSceneManifests} from './loaders/guild_assets.js';
 import {loadPKCatalog, mergePKCatalog} from '../gameplay/pk_maps.js';
 import {isBattleMap,loadModeCatalog,mergeModeCatalog} from '../gameplay/game_modes.js';
-import {loadDeathCatalog,mergeDeathCatalog} from '../rendering/death.js';
+import {isDeathMap,loadDeathCatalog,mergeDeathCatalog} from '../rendering/death.js';
 import {loadPveCatalog,mergePveCatalog,companionSceneManifests} from './loaders/pve_companion_assets.js';
 import {loadM81319Tanks,mergeM81319Tanks} from './loaders/tanks.js';
 import {loadWorldBossCatalog,mergeWorldBossCatalog} from './loaders/world_boss_assets.js';
@@ -16,7 +16,7 @@ import {loadM81335Skins,mergeM81335Battle} from './loaders/skin_pack_3.js';
 import {loadM81336TimegoddessFx,mergeM81336TimegoddessFx} from './loaders/timegoddess_fx.js';
 import {loadM81336MagnetoFx,mergeM81336MagnetoFx} from './loaders/magneto_fx.js';
 import {loadM81338LevelLooks,mergeM81338LevelLooksBattle,m81338VisualExternal} from './loaders/level_looks.js';
-import {loadCustomBattleCatalog,mergeCustomBattleCatalog} from './loaders/custom_tanks.js';
+import {loadCustomBattleCatalog,mergeCustomBattleCatalog,loadOrganizedAssetOverrides,applyOrganizedAssetOverrides} from './loaders/custom_tanks.js';
 
 /** Restore shared descriptors without copying atlas frame arrays per consumer. */
 export function hydrateM6Catalog(catalog) {
@@ -119,8 +119,15 @@ async function loadLocalPveSupport(catalog, sourceHashes) {
 function imageAssets(source, descriptor) {
   if (!source) return [];
   if (/\.(png|jpe?g|webp)$/i.test(source.url || '')) return [source];
-  return [descriptor?.asset, ...(descriptor?.assets || []),
-    ...(descriptor?.layers || []).flatMap(layer => [layer.asset, ...(layer.assets || [])])].filter(Boolean);
+  const images = new Map();
+  for (const layer of [descriptor, ...(descriptor?.layers || [])].filter(Boolean)) {
+    const add = asset => { if (asset?.url) images.set(asset.url, asset); };
+    add(layer.asset);
+    for (const asset of layer.assets || []) add(asset);
+    for (const asset of layer.pages || []) add(asset);
+    for (const frame of layer.frames || []) add(frame?.asset);
+  }
+  return [...images.values()];
 }
 
 export function sceneDependencies(catalog, scene, accountId) {
@@ -151,6 +158,82 @@ export function sceneDependencies(catalog, scene, accountId) {
   return {supported: true, map, manifests: selected.filter(Boolean)};
 }
 
+const ENERGY_FIRE_EXHIBITS = new Set([
+  490, 502, 543, 15001, 54001, 61001, 64001, 65001, 66001, 67001, 69001,
+  70001, 71001, 72001, 74001, 76001, 79001, 82001, 90401, 90501, 90601,
+  90701, 108701, 109001,
+]);
+
+/** Bind missing exhibit szFireSound descriptors from catalog.assets post-chain. */
+export function hydrateMissingFireSounds(catalog) {
+  const assets = catalog?.assets || {};
+  const exhibits = catalog?.exhibits || {};
+  if (!Object.keys(assets).length || !Object.keys(exhibits).length) return catalog;
+
+  const findSoundAsset = (rawName) => {
+    if (!rawName || typeof rawName !== 'string') return null;
+    const trimmed = rawName.trim();
+    if (!trimmed) return null;
+    const candidates = [
+      `zh_CN/sound/bullet/${trimmed}`,
+      trimmed,
+      `zh_CN/sound/${trimmed}`,
+    ];
+    for (const key of candidates) {
+      const asset = assets[key];
+      if (asset?.exists) return asset;
+    }
+    return null;
+  };
+
+  // Pass 1: restore exhibits whose szFireSound string already names an existing asset.
+  for (const exhibit of Object.values(exhibits)) {
+    if (!exhibit || exhibit.resources?.szFireSound) continue;
+    const asset = findSoundAsset(exhibit.szFireSound);
+    if (asset) {
+      (exhibit.resources ||= {}).szFireSound = asset;
+    }
+  }
+
+  // Pass 2: assign an appropriate shared firing sound for basic bullet exhibits that lack one.
+  const laserFallback = assets['zh_CN/sound/bullet/paodan_laser.mp3']?.exists
+    ? assets['zh_CN/sound/bullet/paodan_laser.mp3']
+    : null;
+  const cannonFallback = assets['zh_CN/sound/bullet/paodan_putong.mp3']?.exists
+    ? assets['zh_CN/sound/bullet/paodan_putong.mp3']
+    : assets['zh_CN/sound/bullet/paodan_dapao.mp3']?.exists
+      ? assets['zh_CN/sound/bullet/paodan_dapao.mp3']
+      : null;
+
+  const basicIds = new Set();
+  for (const tank of Object.values(catalog.tanks || {})) {
+    const basicSkillId = tank?.basicSkillId ?? tank?.nBullet;
+    if (basicSkillId) basicIds.add(String(basicSkillId));
+  }
+  for (const skill of Object.values(catalog.skills || {})) {
+    if (!skill?.iBulletEffectId) continue;
+    const eid = Number(skill.iBulletEffectId);
+    const idStr = String(skill.nId ?? '');
+    if (basicIds.has(idStr) || Number(skill.iSType) === 1 || ENERGY_FIRE_EXHIBITS.has(eid)) {
+      const exhibit = exhibits[String(eid)];
+      if (!exhibit || exhibit.resources?.szFireSound) continue;
+      const chosen = ENERGY_FIRE_EXHIBITS.has(eid) ? (laserFallback || cannonFallback) : cannonFallback;
+      if (chosen) (exhibit.resources ||= {}).szFireSound = chosen;
+    }
+  }
+  for (const eid of ENERGY_FIRE_EXHIBITS) {
+    const exhibit = exhibits[String(eid)];
+    if (exhibit && !exhibit.resources?.szFireSound) {
+      const chosen = laserFallback || cannonFallback;
+      if (chosen) (exhibit.resources ||= {}).szFireSound = chosen;
+    }
+  }
+  if (exhibits['1'] && !exhibits['1'].resources?.szFireSound && cannonFallback) {
+    (exhibits['1'].resources ||= {}).szFireSound = cannonFallback;
+  }
+  return catalog;
+}
+
 /** M6 scene cache. The native server still owns every game-state transition. */
 export class M6Assets extends BattleAssets {
   constructor({catalogUrl = './m6_asset_catalog.json', maxDecodedBytes = 768 * 1024 * 1024,
@@ -170,6 +253,7 @@ export class M6Assets extends BattleAssets {
     this.decodeAudio = null; this.onEvictImage = () => {};
     this.activeLogical = new Set(); this.pending = 0;
     this.pinnedUrls = new Set(); this.frameIndex = 0; this.evictions = 0;
+    this.sceneAtlasPages = new Map();
     this.reservedDecodedBytes = 0; this.imageMisses = 0; this.retryAt = new Map();
     this.abortController = new AbortController();
     this.catalogSha256 = null; this.catalogBytes = 0;
@@ -180,60 +264,147 @@ export class M6Assets extends BattleAssets {
     const generation = this.catalogGeneration;
     if (!this.catalogPromise) {
       this.catalogPromise = (async () => {
-        const {data: rawCatalog, sha256, bytes} = await fetchCatalogWithSha256(
-          this.catalogUrl, {refresh, errorMessage: 'Không tải được danh mục tài nguyên trận.'});
-        // Hash precisely the bytes this page parses. The runtime audit can
-        // verify large catalogs without relying on DevTools response caches.
-        const guild = this.guildCatalogUrl ? await loadNativeGuildCatalog(this.guildCatalogUrl) : null;
+        const hasPve = Boolean(this.pveCatalogUrl);
+        const hasTanks = Boolean(this.tanksCatalogUrl);
+        const [
+          {data: rawCatalog, sha256, bytes},
+          guild,
+          pk,
+          modeExtra,
+          deathExtra,
+          pve,
+          tanks,
+          boss,
+          localeExtra,
+          skins,
+          lac,
+          skins34,
+          skins35,
+          timeFx,
+          magnetoFx,
+          levelLooks,
+          localPveExtra,
+          customBattle,
+          organizedOverrides,
+        ] = await Promise.all([
+          fetchCatalogWithSha256(this.catalogUrl, {refresh, errorMessage: 'Không tải được danh mục tài nguyên trận.'}),
+          this.guildCatalogUrl ? loadNativeGuildCatalog(this.guildCatalogUrl, {refresh}) : null,
+          this.pkCatalogUrl ? loadPKCatalog(this.pkCatalogUrl, {refresh}) : null,
+          this.modeCatalogUrl ? loadModeCatalog(this.modeCatalogUrl, {refresh}) : null,
+          this.deathCatalogUrl ? loadDeathCatalog(this.deathCatalogUrl, {refresh}) : null,
+          hasPve ? loadPveCatalog(this.pveCatalogUrl, {refresh}) : null,
+          hasTanks ? loadM81319Tanks(this.tanksCatalogUrl, {refresh}) : null,
+          this.worldBossCatalogUrl ? loadWorldBossCatalog(this.worldBossCatalogUrl, {refresh}) : null,
+          loadM81331Locale(undefined, {refresh}),
+          hasPve ? loadM81333Skins(undefined, {refresh}) : null,
+          hasPve && hasTanks ? loadM81333LacSkin(undefined, {refresh}) : null,
+          hasPve && hasTanks ? loadM81334Skins(undefined, {refresh}) : null,
+          hasPve && hasTanks ? loadM81335Skins(undefined, {refresh}) : null,
+          hasPve && hasTanks ? loadM81336TimegoddessFx(undefined, {refresh}) : null,
+          hasPve && hasTanks ? loadM81336MagnetoFx(undefined, {refresh}) : null,
+          hasPve && hasTanks ? loadM81338LevelLooks(undefined, {refresh}) : null,
+          hasPve ? fetchCatalogJson('./m81342_local_pve_catalog.json', {refresh, errorMessage: 'Không tải được danh mục quân hỗ trợ PvE.'}) : null,
+          loadCustomBattleCatalog(undefined, globalThis.fetch, {refresh}),
+          loadOrganizedAssetOverrides(undefined, globalThis.fetch, {refresh}),
+        ]);
         if (guild) mergeNativeGuildCatalog(rawCatalog, guild.catalog, sha256);
-        const pk = this.pkCatalogUrl ? await loadPKCatalog(this.pkCatalogUrl) : null;
         if (pk) mergePKCatalog(rawCatalog, pk.catalog, sha256);
-        if(this.modeCatalogUrl)mergeModeCatalog(rawCatalog,await loadModeCatalog(this.modeCatalogUrl),sha256);
-        if(this.deathCatalogUrl)mergeDeathCatalog(rawCatalog,await loadDeathCatalog(this.deathCatalogUrl),sha256);
-        const pve=this.pveCatalogUrl?await loadPveCatalog(this.pveCatalogUrl,{refresh}):null;
-        if(pve)mergePveCatalog(rawCatalog,hydrateM6Catalog(pve.catalog),sha256);
-        const tanks=this.tanksCatalogUrl?await loadM81319Tanks(this.tanksCatalogUrl,{refresh}):null;
-        if(tanks)mergeM81319Tanks(rawCatalog,hydrateM6Catalog(structuredClone(tanks.catalog)),sha256);
-        const boss=this.worldBossCatalogUrl?await loadWorldBossCatalog(this.worldBossCatalogUrl,{refresh}):null;
-        if(boss)mergeWorldBossCatalog(rawCatalog,hydrateM6Catalog(boss.catalog),sha256);
+        if (modeExtra) mergeModeCatalog(rawCatalog, modeExtra, sha256);
+        if (deathExtra) mergeDeathCatalog(rawCatalog, deathExtra, sha256);
+        if (pve) mergePveCatalog(rawCatalog, hydrateM6Catalog(pve.catalog), sha256);
+        if (tanks) mergeM81319Tanks(rawCatalog, hydrateM6Catalog(structuredClone(tanks.catalog)), sha256);
+        if (boss) mergeWorldBossCatalog(rawCatalog, hydrateM6Catalog(boss.catalog), sha256);
         const catalog = hydrateM6Catalog(rawCatalog);
-        mergeM81331BattleLocale(catalog,await loadM81331Locale(undefined,{refresh}));
-        if(pve){
-          const skins=await loadM81333Skins(undefined,{refresh});
-          await mergeM81333BattleSkins(catalog,skins.catalog,sha256,pve.sha256);
-          if(tanks){
-            const lac=await loadM81333LacSkin(undefined,{refresh});
-            await mergeM81333LacBattle(catalog,hydrateM6Catalog(lac.catalog),{
-              'm6_asset_catalog.json':sha256,'m81314_assets_catalog.json':pve.sha256,'m81319_tanks_catalog.json':tanks.sha256});
-            const skins34=await loadM81334Skins(undefined,{refresh});
-            await mergeM81334Battle(catalog,hydrateM6Catalog(skins34.catalog),{
-              'm6_asset_catalog.json':sha256,'m81314_assets_catalog.json':pve.sha256,'m81319_tanks_catalog.json':tanks.sha256,
-              'm81333_skins_catalog.json':skins.sha256,'m81333_lac_skin_catalog.json':lac.sha256});
-            const skins35=await loadM81335Skins(undefined,{refresh});
-            await mergeM81335Battle(catalog,hydrateM6Catalog(skins35.catalog),{
-              'm6_asset_catalog.json':sha256,'m81314_assets_catalog.json':pve.sha256,'m81319_tanks_catalog.json':tanks.sha256,
-              'm81333_skins_catalog.json':skins.sha256,'m81333_lac_skin_catalog.json':lac.sha256,
-              'm81334_skins_catalog.json':skins34.sha256});
-            const timeFx=await loadM81336TimegoddessFx(undefined,{refresh});
-            await mergeM81336TimegoddessFx(catalog,timeFx.catalog,{
-              'm6_asset_catalog.json':sha256,'m81319_tanks_catalog.json':tanks.sha256,
-              'm81335_skins_catalog.json':skins35.sha256});
-            const magnetoFx=await loadM81336MagnetoFx(undefined,{refresh});
-            await mergeM81336MagnetoFx(catalog,magnetoFx.catalog,{
-              'm6_asset_catalog.json':sha256,'m81319_tanks_catalog.json':tanks.sha256,
-              'm81335_skins_catalog.json':skins35.sha256});
-            const levelLooks=await loadM81338LevelLooks(undefined,{refresh});
-            await mergeM81338LevelLooksBattle(catalog,levelLooks.catalog,{
-              'm6_asset_catalog.json':sha256,'m81319_tanks_catalog.json':tanks.sha256,
-              'm81335_skins_catalog.json':skins35.sha256,
-              'm81336_timegoddess_fx_catalog.json':timeFx.sha256,
-              'm81336_magneto_fx_catalog.json':magnetoFx.sha256});
+        mergeM81331BattleLocale(catalog, localeExtra);
+        if (pve && skins) {
+          await mergeM81333BattleSkins(catalog, skins.catalog, sha256, pve.sha256);
+          if (tanks && lac && skins34 && skins35 && timeFx && magnetoFx && levelLooks) {
+            await mergeM81333LacBattle(catalog, hydrateM6Catalog(lac.catalog), {
+              'm6_asset_catalog.json': sha256, 'm81314_assets_catalog.json': pve.sha256, 'm81319_tanks_catalog.json': tanks.sha256});
+            await mergeM81334Battle(catalog, hydrateM6Catalog(skins34.catalog), {
+              'm6_asset_catalog.json': sha256, 'm81314_assets_catalog.json': pve.sha256, 'm81319_tanks_catalog.json': tanks.sha256,
+              'm81333_skins_catalog.json': skins.sha256, 'm81333_lac_skin_catalog.json': lac.sha256});
+            await mergeM81335Battle(catalog, hydrateM6Catalog(skins35.catalog), {
+              'm6_asset_catalog.json': sha256, 'm81314_assets_catalog.json': pve.sha256, 'm81319_tanks_catalog.json': tanks.sha256,
+              'm81333_skins_catalog.json': skins.sha256, 'm81333_lac_skin_catalog.json': lac.sha256,
+              'm81334_skins_catalog.json': skins34.sha256});
+            await mergeM81336TimegoddessFx(catalog, timeFx.catalog, {
+              'm6_asset_catalog.json': sha256, 'm81319_tanks_catalog.json': tanks.sha256,
+              'm81335_skins_catalog.json': skins35.sha256});
+            await mergeM81336MagnetoFx(catalog, magnetoFx.catalog, {
+              'm6_asset_catalog.json': sha256, 'm81319_tanks_catalog.json': tanks.sha256,
+              'm81335_skins_catalog.json': skins35.sha256});
+            await mergeM81338LevelLooksBattle(catalog, levelLooks.catalog, {
+              'm6_asset_catalog.json': sha256, 'm81319_tanks_catalog.json': tanks.sha256,
+              'm81335_skins_catalog.json': skins35.sha256,
+              'm81336_timegoddess_fx_catalog.json': timeFx.sha256,
+              'm81336_magneto_fx_catalog.json': magnetoFx.sha256});
           }
         }
-        if(pve)await loadLocalPveSupport(catalog,{
-          'm6_asset_catalog.json':sha256,'m81314_assets_catalog.json':pve.sha256});
-        const customBattle = await loadCustomBattleCatalog();
+        if (pve && localPveExtra) {
+          mergeLocalPveSupport(catalog, localPveExtra, {
+            'm6_asset_catalog.json': sha256, 'm81314_assets_catalog.json': pve.sha256});
+        }
         mergeCustomBattleCatalog(catalog, customBattle);
+        applyOrganizedAssetOverrides(catalog, organizedOverrides, {surface: 'battle'});
+        catalog.mapPings = organizedOverrides.battleFeatures?.mapPings === true;
+        if (organizedOverrides.songokuV2) catalog.songokuV2 = organizedOverrides.songokuV2;
+        const kit = organizedOverrides.songokuCombat;
+        if (kit && catalog.skills[kit.space]) {
+          catalog.songokuCombat = kit;
+          if (kit.teleport && catalog.skills[kit.teleport]) {
+            catalog.skills[kit.teleport] = {
+              ...catalog.skills[kit.teleport], iRange: kit.teleportRange ?? catalog.skills[kit.teleport].iRange,
+              hybridTarget: true, iSelectLimit: 11, songokuV2: true,
+            };
+          }
+          const oldSpace = catalog.skills[kit.space];
+          catalog.skills[kit.space] = {
+            ...oldSpace, iSType: 1, iRange: kit.stages[0].beamRange, iReadyTime: kit.chargeMs,
+            iSRangeType: 1, iSRangeParam: kit.stages[0].beamWidth, songokuV2: true,
+            iSkillEffectId: 0, iSkillEffectId2: 0, iChargeEffectId: 0,
+          };
+          catalog.skills[kit.evolution] = {
+            nId: kit.evolution, iSType: 0, iCoolTime: 1000, iSkillEffectId: oldSpace.iSkillEffectId, songokuV2: true,
+          };
+          if (kit.burst) {
+            catalog.skills[kit.burst] = {
+              nId: kit.burst, iSType: 0, iCoolTime: kit.burstCooldownMs ?? 5000,
+              iRange: kit.burstRadius ?? 168, iSelectRange: kit.burstRadius ?? 168,
+              iSkillEffectId: 0, songokuV2: true,
+            };
+          }
+          for (const id of kit.kiTemplates.slice(1)) catalog.skills[id] = {...catalog.skills[kit.kiTemplates[0]], nId: id};
+          for (const [id, text] of Object.entries(kit.skills)) {
+            if (catalog.skills[id]) Object.assign(catalog.skills[id], {szName: text.name, szDesc: text.description, szDesc2: text.description});
+          }
+        }
+        const luffy = organizedOverrides.luffyCombat;
+        if (luffy && catalog.skills[luffy.punch]) {
+          catalog.luffyCombat = luffy;
+          catalog.skills[luffy.gatlingHit] = {nId: luffy.gatlingHit, iSType: 0};
+          if (organizedOverrides.luffyV2) catalog.luffyV2 = organizedOverrides.luffyV2;
+          const dash = catalog.skills[luffy.punch];
+          catalog.skills[luffy.dash] = {...dash, nId: luffy.dash, iSType: 1, iCoolTime: luffy.rushCooldown,
+            iRange: luffy.stages[0].dashRange, iSelectRange: luffy.stages[0].dashRange,
+            iSRangeType: 1, iSRangeParam: 0, iSkillEffectId: 0, iSkillEffectId2: 0};
+          for (const id of [luffy.evolution, luffy.haki]) {
+            catalog.skills[id] = {nId: id, iSType: 0, iCoolTime: id === luffy.haki ? luffy.hakiCooldown : 0};
+          }
+          for (const id of [...luffy.basicVariants.slice(1), ...luffy.hakiBasics]) {
+            catalog.skills[id] = {...catalog.skills[luffy.basic], nId: id};
+          }
+          const maxChannel = Math.max(...luffy.stages.map(stage => stage.channelMs));
+          const readyMoveBuffs = luffy.markers.filter((id, gear) => id && luffy.stages[gear].channelMovement > 0);
+          catalog.skills[luffy.space] = {...catalog.skills[luffy.space], iReadyTime: maxChannel, readyMoveBuffs};
+          for (const id of [...luffy.markers.slice(1), ...luffy.hakiMarkers, luffy.channelMarker, luffy.stun]) {
+            catalog.buffs[id] = {nBuffId: id, nEffectType: id === luffy.stun ? 30 : 0};
+          }
+          for (const [id, copy] of Object.entries(luffy.skills)) {
+            if (catalog.skills[id]) Object.assign(catalog.skills[id], {szName: copy.name, szDesc: copy.description, szDesc2: copy.description});
+          }
+        }
+        hydrateMissingFireSounds(catalog);
         Object.defineProperty(catalog, 'm6Hydrated', {value: true});
         if (generation === this.catalogGeneration) {
           this.catalog = catalog; this.catalogSha256 = sha256; this.catalogBytes = bytes;
@@ -371,6 +542,30 @@ export class M6Assets extends BattleAssets {
     await Promise.all(assets.map(asset => this.loadImage(asset)));
   }
 
+  openingTextureUrls(selected, scene) {
+    const {map} = selected, catalog = this.catalog;
+    const urls = new Set([map.background.url, map.sky?.url]);
+    const add = (resource, derived) => {
+      for (const asset of imageAssets(this.source(resource), derived || this.derived(resource))) {
+        if (this.images.has(asset.url)) urls.add(asset.url);
+      }
+    };
+    for (const character of scene.characters) {
+      const appearance = catalog.appearances[String(m81338VisualExternal(character, character.externalId))];
+      for (const part of [appearance?.body, appearance?.engine, appearance?.cannon]) {
+        if (part) add(part.source, part.derived);
+      }
+      if (appearance?.szAppearMovie) add(appearance.szAppearMovie);
+    }
+    for (const id of selected.manifests[0]?.typedIds?.mapNpc || []) {
+      const row = map.npcTemplates?.[id] || catalog.mapNPCs?.[id];
+      for (const resource of [row?.resources?.szImageFile, row?.resources?.szImageFileGun]) {
+        if (resource) add(resource);
+      }
+    }
+    return [...urls].filter(Boolean);
+  }
+
   async loadAudio(resource) {
     const source = this.source(resource);
     if (this.audio.has(source.url)) return this.audio.get(source.url);
@@ -389,21 +584,24 @@ export class M6Assets extends BattleAssets {
     finally { if (this.audioTasks.get(source.url) === task) this.audioTasks.delete(source.url); }
   }
 
-  async loadResource(resource, required = false) {
+  async loadResource(resource, required = false, {scenePreload = false} = {}) {
     if (!resource) return;
     const source = this.source(resource);
     if (source?.exists && (/\.swf$/i.test(source.url || '')
         || (['m81335-atlas-metadata','m81338-atlas-metadata'].includes(source.category) && /\.json$/i.test(source.url || '')))) {
       const descriptor = this.derived(resource);
-      const all = imageAssets(source, descriptor);
-      if (!all.length) return super.loadResource(resource, required);
-      // Multi-page effects can be hundreds of MiB decoded. Warm their first
-      // page; drawSequence requests and prefetches the actual active pages.
-      const first = descriptor.layers?.length
-        ? descriptor.layers.map(layer => layer.frames?.[0]?.asset || layer.asset).filter(Boolean)
-        : [descriptor.frames?.[0]?.asset || descriptor.asset || descriptor.assets?.[0]].filter(Boolean);
-      try { await Promise.all(first.map(asset => this.loadImage(asset))); }
-      catch (error) { if (required && this.pinnedUrls.has(first[0]?.url)) throw error; }
+      if (scenePreload) {
+        for (const asset of imageAssets(source, descriptor)) this.sceneAtlasPages.set(asset.url, asset);
+      }
+      // Resolve the first page now. Scene preparation handles the rest after
+      // the required map, vehicle, interface and halo images have reserved memory.
+      const first = (descriptor?.layers || [descriptor]).filter(Boolean)
+        .map(layer => layer.frames?.[0]?.asset || layer.asset || layer.assets?.[0] || layer.pages?.[0]).filter(Boolean);
+      if (!first.length) return super.loadResource(resource, required);
+      const loaded = await Promise.allSettled(first.map(asset => this.loadImage(asset)));
+      const failed = loaded.find((result, index) =>
+        result.status === 'rejected' && required && this.pinnedUrls.has(first[index].url));
+      if (failed) throw failed.reason;
       return;
     }
     if (source?.exists && /\.(mp3|ogg|wav)$/i.test(source.url || '')) {
@@ -417,17 +615,64 @@ export class M6Assets extends BattleAssets {
     return super.loadResource(resource, required);
   }
 
-  async loadLogicalResources(logicals, {strict = true} = {}) {
+  async loadLogicalResources(logicals, {strict = true, scenePreload = false} = {}) {
+    const generation = this.sceneGeneration;
     const resources = [...new Set(logicals)].map(name => this.catalog.assets[name]).filter(Boolean);
     const queue = resources.slice();
-    await Promise.all(Array.from({length: Math.min(4, queue.length)}, async () => {
-      while (queue.length) {
+    await Promise.all(Array.from({length: Math.min(8, queue.length)}, async () => {
+      while (queue.length && generation === this.sceneGeneration) {
         const resource = queue.shift(); this.activeLogical.add(resource.logical);
         // The four resources absent from the original source stay classified
         // and visible in diagnostics. They are never silently substituted.
-        await this.loadResource(resource, strict && resource.exists);
+        await this.loadResource(resource, strict && resource.exists, {scenePreload});
       }
     }));
+  }
+
+  async prepareSceneAtlasPages(streamedUrls = new Set()) {
+    const generation = this.sceneGeneration;
+    const urls = [], decode = [], download = [];
+    // Leave one eighth of the decoded budget for late summons or an active
+    // page streamed by a long portrait.
+    let remaining = Math.max(0, Math.floor(this.maxDecodedBytes * .875)
+      - this.decodedBytes - this.reservedDecodedBytes);
+    for (const asset of this.sceneAtlasPages.values()) {
+      if (this.images.has(asset.url)) {
+        if (!streamedUrls.has(asset.url)) urls.push(asset.url);
+        continue;
+      }
+      const bytes = Number(asset.width) * Number(asset.height) * 4;
+      if (!streamedUrls.has(asset.url) && bytes > 0 && bytes <= remaining) {
+        remaining -= bytes;
+        decode.push(asset);
+        this.pinnedUrls.add(asset.url);
+      } else {
+        download.push(asset);
+      }
+    }
+    this.sceneAtlasPages.clear();
+    let downloaded = 0;
+    const queue = [...decode.map(asset => ({asset, image: true})), ...download.map(asset => ({asset, image: false}))];
+    await Promise.all(Array.from({length: Math.min(4, queue.length)}, async () => {
+      while (queue.length && generation === this.sceneGeneration) {
+        const {asset, image} = queue.shift();
+        try {
+          if (image) {
+            await this.loadImage(asset);
+            urls.push(asset.url);
+          } else {
+            await this.binary(asset);
+            downloaded++;
+          }
+        } catch (error) {
+          if (generation !== this.sceneGeneration || error.name === 'AbortError') return;
+          if (image) this.pinnedUrls.delete(asset.url);
+          this.recordMissing(asset, this.missing.get(asset.logical || asset.url)?.reason || 'effect_preload_failed');
+        }
+      }
+    }));
+    if (generation !== this.sceneGeneration) throw new DOMException('Đợt tải trận đã thay đổi.','AbortError');
+    return {urls, downloaded};
   }
 
   async prepareScene(scene, accountId) {
@@ -439,14 +684,36 @@ export class M6Assets extends BattleAssets {
     const selected = sceneDependencies(catalog, scene, accountId);
     if (!selected.supported) return {...selected, catalog};
     this.pinnedUrls.add(selected.map.background.url);
-    await this.loadResource(selected.map.background, true);
+    const criticalLoads = [this.loadResource(selected.map.background, true)];
     if (selected.map.sky) {
       this.pinnedUrls.add(selected.map.sky.url);
-      await this.loadResource(selected.map.sky, true);
+      criticalLoads.push(this.loadResource(selected.map.sky, true));
     }
     for (const character of scene.characters) {
-      const appearance = catalog.appearances[String(m81338VisualExternal(character,character.externalId))];
-      for (const part of [appearance?.body, appearance?.engine, appearance?.cannon]) await this.loadPart(part);
+      const appearance = catalog.appearances[String(m81338VisualExternal(character, character.externalId))];
+      for (const part of [appearance?.body, appearance?.engine, appearance?.cannon]) {
+        if (part) criticalLoads.push(this.loadPart(part));
+      }
+    }
+    const hasSongoku = catalog.songokuV2 && scene.characters.some(actor => Number(actor.tankId) === catalog.songokuCombat?.tankId);
+    if (hasSongoku) {
+      // The four phases share one atlas. Decode it before the first short windup.
+      const sources = new Map(Object.values(catalog.songokuV2.beam).map(({source}) => [source.url, source]));
+      for (const source of sources.values()) criticalLoads.push(this.loadResource(source, false, {scenePreload: true}));
+      for (const aura of catalog.songokuV2.auras) this.sceneAtlasPages.set(aura.source.url, aura.source);
+    }
+    await Promise.all(criticalLoads);
+    if (catalog.luffyV2 && scene.characters.some(actor => Number(actor.tankId) === catalog.luffyCombat?.tankId)) {
+      const [base, ...gears] = catalog.luffyV2.forms;
+      const warm = [base.e1_dash, base.e2_punch, base.haki_activation,
+        ...gears.map(form => form.e2_punch)];
+      for (const form of catalog.luffyV2.forms) {
+        for (const [role,item] of Object.entries(form)) {
+          if (!role.endsWith('space_gatling') && item?.source?.url) this.sceneAtlasPages.set(item.source.url, item.source);
+        }
+      }
+      await Promise.all([...warm.map(item => this.loadResource(item.source)),
+        ...gears.flatMap(form => [this.loadPart(form.body), this.loadPart(form.cannon)])]);
     }
     for (const manifest of selected.manifests) {
       for (const missing of manifest.missing || []) {
@@ -454,11 +721,46 @@ export class M6Assets extends BattleAssets {
       }
     }
     const logicals = selected.manifests.flatMap(item => item.logicalResources || []);
-    logicals.push(...Object.values(catalog.modePresentation?.resources||{}).map(row=>row.logical).filter(Boolean));
-    await this.loadLogicalResources(logicals);
+    for (const character of scene.characters) {
+      const appearance = catalog.appearances?.[String(m81338VisualExternal(character, character.externalId))];
+      const cannonEx = catalog.exhibits?.[String(appearance?.cannon?.raw?.iReuseA || 1)];
+      if (cannonEx?.resources?.szFireSound?.logical) logicals.push(cannonEx.resources.szFireSound.logical);
+      const tankRow = catalog.tanks?.[String(character.tankId)];
+      const basicSkill = tankRow?.basicSkillId != null ? catalog.skills?.[String(tankRow.basicSkillId)] : null;
+      const basicEx = basicSkill?.iBulletEffectId ? catalog.exhibits?.[String(basicSkill.iBulletEffectId)] : null;
+      if (basicEx?.resources?.szFireSound?.logical) logicals.push(basicEx.resources.szFireSound.logical);
+    }
+    if (catalog.songokuCombat && scene.characters.some(c => Number(c.tankId) === catalog.songokuCombat.tankId)) {
+      for (const sfx of ['zh_CN/sound/bullet/paodan_laser.mp3', 'zh_CN/sound/bullet/leishedapao_xuli.mp3', 'zh_CN/sound/bullet/leishedapao_fashe.mp3']) {
+        if (catalog.assets?.[sfx]?.exists) logicals.push(sfx);
+      }
+    }
+    const luffy = catalog.luffyCombat;
+    if (luffy && catalog.assets?.[luffy.punchSound]?.exists
+        && scene.characters.some(character => Number(character.tankId) === luffy.tankId)) {
+      logicals.push(luffy.punchSound);
+    }
+    const targetShapeKeys = new Set(['select_arrow', 'select_circle', 'select_rect', 'select_vertical_dir']);
+    const objectiveMapIds = new Set([7, 9, 10, 12, 14, 37, 50, 70, 169, 170]);
+    const mapId = Number(scene.mapId);
+    const isObjective = objectiveMapIds.has(mapId);
+    const isDeath = isDeathMap(mapId);
+    for (const [key, row] of Object.entries(catalog.modePresentation?.resources || {})) {
+      if (!row?.logical) continue;
+      if (targetShapeKeys.has(key)) { logicals.push(row.logical); continue; }
+      const isFlagOrBase = key.startsWith('flag_') || key.startsWith('capture_') || key.startsWith('small_');
+      if (isFlagOrBase) {
+        if (isObjective) logicals.push(row.logical);
+      } else if (isDeath) {
+        logicals.push(row.logical);
+      }
+    }
+    await this.loadLogicalResources(logicals, {scenePreload: true});
     this.loadDurationMs = performance.now() - begun;
     return {supported: true, map: selected.map, catalog, sceneId: scene.sceneId,
+      skillIds: [...new Set(selected.manifests.flatMap(manifest => manifest.typedIds?.skill || []))],
       graphicsWarmUrls:[...this.images.keys()],
+      graphicsPriorityUrls:this.openingTextureUrls(selected, scene),
       message: 'Đã tải tài nguyên của bản đồ và đội hình; đang nhận snapshot trận.'};
   }
 
@@ -477,7 +779,18 @@ export class M6Assets extends BattleAssets {
     const tasks = [], ensure = (kind, id) => { if (id != null) tasks.push(this.ensureRuntime(kind, id)); };
     if (packet.type === 'skillChanged' || packet.type === 'skillCooldown') ensure('skill', packet.skill?.skillId);
     if (packet.type === 'sceneSelf') for (const skill of packet.skills || []) ensure('skill', skill.skillId);
-    if (packet.type === 'buffAdd') ensure('buff', packet.buff?.templateId);
+    if (packet.type === 'buffAdd') {
+      ensure('buff', packet.buff?.templateId);
+      const kit = this.catalog.luffyCombat, art = this.catalog.luffyV2;
+      const gear = art ? kit.markers.indexOf(packet.buff?.templateId) : -1;
+      if (gear > 0) for (const [role, item] of Object.entries(art.forms[gear])) {
+        if (!role.endsWith('space_gatling')) this.requestImage(item.source);
+      }
+      const tier = art ? kit.hakiMarkers.indexOf(packet.buff?.templateId) : -1;
+      if (tier >= 0) for (const [role, item] of Object.entries(art.forms[tier])) {
+        if (role.startsWith('haki_') && role !== 'haki_space_gatling') this.requestImage(item.source);
+      }
+    }
     if (packet.type === 'sceneObjectAdd') {
       const object = packet.object, kind = ({3: 'mapNpc', 4: 'scene', 5: 'npc'})[object?.objectId >>> 26];
       if (kind) ensure(kind, object.templateId);
@@ -496,6 +809,7 @@ export class M6Assets extends BattleAssets {
     for (const url of this.images.keys()) this.evictImage(url);
     this.imageTasks.clear(); this.audioTasks.clear(); this.binaryTasks.clear(); this.runtimeTasks.clear();
     this.audio.clear(); this.audioBytes = 0; this.bytesLoaded = 0; this.activeLogical.clear();
+    this.sceneAtlasPages.clear();
     this.reservedDecodedBytes = 0; this.pending = 0;
     this.pinnedUrls.clear(); this.retryAt.clear(); this.frameIndex = 0;
     this.releases += 1;

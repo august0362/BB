@@ -7,6 +7,7 @@ import {element,assetImage,actionButton,setText,nativeText} from '../../core/dom
 import {isPveMap} from '../../network/codecs/pve_companion_protocol.js';
 import {RESULT_ART} from '../postmatch/result_art.js';
 import {isWorldBossScene,WORLD_BOSS_MAP} from '../../network/codecs/world_boss_protocol.js';
+import {matchRosterPortrait} from './selection_preview.js';
 
 const at=(node,x,y,w,h)=>{Object.assign(node.style,{position:'absolute',left:`${x}px`,top:`${y}px`});
   if(w!=null)node.style.width=`${w}px`;if(h!=null)node.style.height=`${h}px`;return node;};
@@ -138,15 +139,17 @@ export class M86LoadingView {
     const selfCamp=state.flow.roster.find(row=>row.accountId===state.accountId)?.camp;
     const catalog=this.assets.loadingPresentation||{},ranks=this.assets.flowPresentation||{};
     for(const camp of [1,2])for(const [i,c] of state.flow.roster.filter(c=>c.camp===camp).slice(0,5).entries()) {
+      const isSelf=c.accountId===state.accountId;
       const solo=battleLoadingEnemyModel(state.flow,this.assets);
       const [x,y]=solo&&camp===selfCamp&&i===0?[125,205]:LOADING_CAMP_POSITIONS[camp][i],model=loadingCardModel(c,selfCamp,catalog,ranks,this.assets.account.guildSkills);
       const card=at(element('article',null,'m8-loading-player m86-loading-player'),x,y,235,190);
-      card.dataset.accountId=String(c.accountId);card.dataset.camp=String(camp);card.dataset.self=String(c.accountId===state.accountId);
+      card.dataset.accountId=String(c.accountId);card.dataset.camp=String(camp);card.dataset.self=String(isSelf);
       const border=this.centered(model.borderKey,117.5,95);if(border)card.append(border);
-      if(c.accountId===state.accountId)card.append(this.art('loading.selfHexagon',-3,-3,null,null,true));
+      if(isSelf)card.append(this.art('loading.selfHexagon',-3,-3,null,null,true));
       card.append(this.art('loading.hexagon',0,0,null,null,true));
       const decoration=this.centered(model.decorationKey,117.5,95);if(decoration){decoration.dataset.loadingDecoration=String(c.decorateId);card.append(decoration);}
-      const tank=this.assets.portraitForTank(model.tank,{size:160,preferNative:true});
+      const tank=matchRosterPortrait(this.assets,model.tank,
+        {size:160,fitBox:{left:12,top:12,width:136,height:136}});
       card.append(at(tank,38,4,160,160));this.cardCleanups.push(()=>tank.dispose?.());
       card.append(this.art('loading.progressTrack',51.5,166,null,null,true));
       const progress=at(element('div',null,'m81-loading-progress'),52.5,167,0,14);
@@ -168,7 +171,7 @@ export class M86LoadingView {
       const honor=this.centered(model.honor?.key,35.5,66);if(honor){honor.title=model.honor.name||'';card.append(honor);}
       const rank=this.centered(model.military?.key,52.5,37,.4);if(rank){rank.title=model.military.name||'';card.append(rank);}
       if(model.skill?.icon){const skill=at(assetImage(model.skill.icon),195,80,30,30);skill.title=nativeText(model.skill.name);card.append(skill);}
-      const ping=c.accountId===state.accountId?at(element('span',null,'m86-loading-ping'),158,127,51,22):null;
+      const ping=isSelf?at(element('span',null,'m86-loading-ping'),158,127,51,22):null;
       if(ping)card.append(ping);
       this.bars.set(c.accountId,{progress,label,ping});this.roster.append(card);
     }

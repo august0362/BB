@@ -67,12 +67,16 @@
   border-radius:3px; background:rgba(52,57,25,.7); font-weight:bold; }
 .m7-objective-text { position:absolute; left:8px; top:6px; width:140px; color:#ffcc00; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .m7-kda { position:absolute; left:154px; top:6px; width:68px; text-align:right; color:#00ff24; }
-.m7-system { position:absolute; right:0; top:0; width:120px; height:42px; }
+.m7-system { position:absolute; right:max(0px,1000px - 100vw); top:0; width:120px; height:42px; }
 .m7-system-bg { position:absolute; left:19px; top:0; }
 .m7-ping { position:absolute; left:19px; top:4px; width:55px; height:20px; color:#99ff00;
   text-align:center; font:bold 12px Arial,sans-serif; }
 .m7-system .m7-exit,.m7-system .m7-settings { position:absolute; top:4px; width:22px; height:22px; }
 .m7-exit { left:71px; }.m7-settings { left:93px; }
+.m7-system .m122-hud-surrender { position:absolute; right:5px; top:32px; padding:5px 12px; border-radius:4px;
+  background:#781818; border:1px solid #f08a82; color:#fff2f0; font:bold 12px Tahoma,Arial,sans-serif;
+  pointer-events:auto; cursor:pointer; }
+.m7-system .m122-hud-surrender:hover:not(:disabled) { background:#a52424; }
 .m7-settings-menu { position:absolute; right:4px; top:32px; padding:6px; background:rgba(16,20,21,.94);
   border:1px solid #9e9a7e; pointer-events:auto; }
 .m7-settings-menu button { padding:5px 10px; width:125px; text-align:left; }
@@ -96,6 +100,9 @@
 .m7-roster-cd { position:absolute; right:-1px; top:1px; width:26px; height:22px;
   font:14px Tahoma,Arial,sans-serif; text-align:center; color:white; text-shadow:0 0 2px #000; }
 .m7-bottom { position:absolute; left:50%; bottom:0; width:532px; height:76px; margin-left:-266px; }
+.m7-songoku-evolution { position:absolute; bottom:78px; left:50%; transform:translateX(-50%);
+  padding:4px 8px; border-radius:4px;
+  white-space:nowrap; background:#171912dc; color:#ffe290; font:12px system-ui,sans-serif; }
 .m7-self-info { position:absolute; left:7px; top:10px; width:136px; height:66px; }
 .m7-self-life { position:absolute; left:45px; top:21px; width:87px; height:25px; }
 .m7-self-life img { position:absolute; top:0; width:32px; height:32px; }
@@ -112,6 +119,7 @@
 .m7-has-mp .m7-vital-hp,.m7-has-mp .m7-hp-word { top:29px; }.m7-has-mp .m7-self-life { top:2px; }
 .m7-bottom .m7-skill { position:absolute; top:20px; width:50px; height:50px; overflow:visible; }
 .m7-skill-icon { position:absolute; left:0; top:0; width:50px; height:50px; }
+.m7-skill-haki .m7-skill-icon { outline:2px solid #f84453; outline-offset:-3px; border-radius:5px; }
 .m7-skill-border { position:absolute; left:-6px; top:-6px; }
 .m7-skill-mp-mask,.m7-skill-ban { position:absolute; left:0; top:0; }
 .m7-skill-lock { position:absolute; left:10px; top:5px; }

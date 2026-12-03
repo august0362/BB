@@ -1,4 +1,5 @@
 import {m81333ValueSha} from './skin_pack_1.js';
+import {fetchCatalogWithSha256} from '../catalog_cache.ts';
 
 // Only the supplied Time Goddess presentation changes. Native skill IDs,
 // guardian identity, skin readiness, combat parameters and audio are retained.
@@ -13,11 +14,9 @@ const digest=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256
 export async function loadM81336TimegoddessFx(url='./m81336_timegoddess_fx_catalog.json',{refresh=false}={}){
   if(refresh)loads.delete(url);
   if(!loads.has(url))loads.set(url,(async()=>{
-    const response=await fetch(url,{cache:'no-store'});
-    if(!response.ok)fail('không tải được danh mục');
-    const bytes=await response.arrayBuffer(),sha256=await digest(bytes);
+    const {data:catalog,sha256,bytes}=await fetchCatalogWithSha256(url,{refresh,errorMessage:'Hiệu ứng Nữ Thần Thời Gian: không tải được danh mục.'});
     if(sha256!==M81336_TIMEGODDESS_FX_SHA256)fail('hash danh mục');
-    return {catalog:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha256,bytes:bytes.byteLength};
+    return {catalog,sha256,bytes};
   })().catch(error=>{loads.delete(url);throw error;}));
   return loads.get(url);
 }

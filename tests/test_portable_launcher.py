@@ -122,6 +122,24 @@ class TestPortableLauncherReadOnlyCheck(unittest.TestCase):
         self.assertEqual(payload["database"], "ok")
         self.assertEqual(payload["combat"]["abi_version"], 1)
 
+    def test_open_pages_admin_only_and_offline_launchers(self) -> None:
+        opened: list[str] = []
+        with mock.patch.object(portable_launcher.webbrowser, "open", side_effect=lambda u, **_: opened.append(u)):
+            portable_launcher.open_pages("http://127.0.0.1:19083", admin_only=True)
+        self.assertEqual(opened, ["http://127.0.0.1:19083/admin/buff/"])
+
+        self.assertFalse((ROOT / "run_admin.bat").exists())
+        run_bat = (ROOT / "run.bat").read_text(encoding="utf-8")
+        self.assertIn("portable_launcher.py", run_bat)
+        self.assertIn("--game-only", run_bat)
+        stop_bat = (ROOT / "stop.bat").read_text(encoding="utf-8")
+        self.assertIn("--stop", stop_bat)
+        self.assertNotIn("--all", stop_bat)
+
+        ps_filter = portable_launcher._launcher_ps_filter(12345)
+        expected_prefix = str(ROOT.resolve()).rstrip("\\/") + "\\"
+        self.assertIn(f"*{expected_prefix}*", ps_filter)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

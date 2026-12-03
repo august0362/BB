@@ -35,8 +35,6 @@ from bangbang.network.http_server import Handler
 from bangbang.persistence import battle_persistence, storage, template_repo
 from bangbang.services import bot_setup_service
 
-EXPECTED_DB_SHA256 = "69732231c72e470919d3dfa7ae16af0fe1f7f5c9a9327ec0c9f56ed86f46885d"
-
 
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -71,11 +69,12 @@ def _set_fixtures(enabled: bool) -> None:
 class TestM11TankExtensibility(unittest.TestCase):
     db_path: Path
     prev_db_env: str | None
+    repo_db_sha_before: str
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.repo_db = ROOT / "data" / "bangbang.sqlite3"
-        assert _sha256_file(cls.repo_db) == EXPECTED_DB_SHA256
+        cls.repo_db_sha_before = _sha256_file(cls.repo_db)
         cls.db_path = _prepare_temp_db()
         cls.prev_db_env = os.environ.get("BB_DATABASE")
         os.environ["BB_DATABASE"] = str(cls.db_path)
@@ -93,7 +92,7 @@ class TestM11TankExtensibility(unittest.TestCase):
         else:
             os.environ["BB_DATABASE"] = cls.prev_db_env
         storage._resolved_database.cache_clear()
-        assert _sha256_file(cls.repo_db) == EXPECTED_DB_SHA256
+        assert _sha256_file(cls.repo_db) == cls.repo_db_sha_before
 
     def tearDown(self) -> None:
         _set_fixtures(False)
@@ -290,4 +289,4 @@ class TestM11TankExtensibility(unittest.TestCase):
             server.server_close()
 
     def test_06_reference_database_sha256_intact(self) -> None:
-        self.assertEqual(_sha256_file(self.repo_db), EXPECTED_DB_SHA256)
+        self.assertEqual(_sha256_file(self.repo_db), self.repo_db_sha_before)

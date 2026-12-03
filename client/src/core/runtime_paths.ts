@@ -31,7 +31,7 @@ export function appRootPrefix(baseHref?: string): string {
   }
   try {
     const pathname = new URL(href).pathname;
-    const match = /^(.*?)\/html5(?:\/|$)/.exec(pathname);
+    const match = /^(.*?)(?:\/html5|\/dev\/tank-studio)(?:\/|$)/.exec(pathname);
     if (!match) return '';
     return match[1].replace(/\/+$/, '');
   } catch {

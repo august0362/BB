@@ -1,4 +1,4 @@
-import {projectileDestination, visualProjectilePosition, retireProjectile} from '../gameplay/combat_state.js';
+import {projectileDestination, visualPosition, visualProjectilePosition, retireProjectile} from '../gameplay/combat_state.js';
 import {sceneItemTemplate, sceneItemFrame} from './scene_items.js';
 import {actorAppearance, aiNpcTemplate, mapNpcDisplayTemplate} from './tank_appearance.js';
 import {nativeDeathFlight} from './visual_math.js';
@@ -7,6 +7,8 @@ import {NativeEffectClock, isNativeEffectMovie, nativeEffectSample} from './effe
 import {nativeFileFrame} from './file_timeline.js';
 import {isPveMap} from '../network/codecs/pve_companion_protocol.js';
 import {OfflinePveEffects, isOfflineBossCue, isLocalDookuSkill} from './pve_effects.js';
+import {SongokuBeams, SongokuKiBursts} from './songoku_visuals.js';
+import {LuffyEffects, luffyCastState} from './luffy_visuals.js';
 
 // ProcessManager.normalTick follows the current TankLoader's 24fps stage.
 // This is the source-defined nominal cadence, not a measured Flash runtime FPS.
@@ -77,6 +79,9 @@ export class BattleEffects {
     this.normalClock = new NativeEffectClock();
     this.chargeSkills = new Map(); this.unstableSkills = new Map();
     this.pveMapMovies = new Set();
+    this.songokuBeams = new SongokuBeams();
+    this.songokuBursts = new SongokuKiBursts();
+    this.luffyEffects = new LuffyEffects();
     this.offlinePve = new OfflinePveEffects();
     this.announcer = new NativeAnnouncerQueue(this.onSound);
   }
@@ -158,7 +163,13 @@ export class BattleEffects {
           const lifecycle = exhibitLifecycle(exhibit);
           if (!exhibit.resources && (exhibit.szBulletImage || exhibit.szFireEffectSwf))
             this.store.recordMissing(`exhibit:${exhibit.nBulletId}`, 'binding_pending');
-          this.onSound(exhibit.resources?.szFireSound, event.casterPosition,
+          const caster = state.actors[String(event.packet.objectId)] || state.objects[String(event.packet.objectId)];
+          const cannonEx = caster ? bulletExhibit(catalog, {...bullet, templateId: 1}, state) : null;
+          const fireSound = exhibit.resources?.szFireSound
+            || cannonEx?.resources?.szFireSound
+            || catalog.assets?.['zh_CN/sound/bullet/paodan_putong.mp3']
+            || null;
+          this.onSound(fireSound, event.casterPosition,
             {eventKey: `${event.id}:fire`, kind: 'fire', casterId: event.packet.objectId,
               sourceSequence: event.sourceSequence, normalFire: Number(exhibit.iIsSkill) !== 1});
           this.add(exhibit.resources?.szFireEffectSwf, event.casterPosition, now, {
@@ -168,8 +179,65 @@ export class BattleEffects {
         }
       } else if (event.kind === 'skill') {
         const packet = event.packet, skill = catalog.skills[String(packet.skillId)];
+        const kit = catalog.songokuCombat;
+        if (kit?.kiSplash?.template === packet.skillId && kit.tankId === event.casterTankId) {
+          this.songokuBursts.receive(packet.casterId, kit.stages.length - 1, event.startPosition, now, kit, kit.kiSplash.radius);
+          continue;
+        }
+        const songokuR = kit && kit.tankId === event.casterTankId
+          && (packet.skillId === kit.burst || packet.skillId === kit.evolution);
+        if (songokuR) {
+          this.songokuBursts.receive(packet.casterId, event.songokuStage ?? 0, event.startPosition, now, kit);
+        }
+        if (songokuR && packet.skillId === kit.burst) {
+          const burstSfx = catalog.exhibits?.['491']?.resources?.szFireSound
+            || catalog.assets?.['zh_CN/sound/bullet/saiyarenbianshen.mp3'];
+          this.onSound(burstSfx, event.casterPosition,
+            {eventKey: `${event.id}:skill:songoku_burst`, kind: 'skill',
+              casterId: packet.casterId, clipSeconds: .55, sourceSequence: event.sourceSequence});
+          continue;
+        }
+        if (kit?.space === packet.skillId && kit.tankId === event.casterTankId) {
+          this.songokuBeams.receive(packet.casterId, event.songokuStage, packet.isReady === 1,
+            event.startPosition, event.endPosition, now, kit);
+          const beamSfx = packet.isReady === 1
+            ? (catalog.assets?.['zh_CN/sound/bullet/leishedapao_xuli.mp3'] || catalog.exhibits?.['491']?.resources?.szFireSound)
+            : (catalog.assets?.['zh_CN/sound/bullet/leishedapao_fashe.mp3'] || catalog.exhibits?.['491']?.resources?.szFireSound);
+          this.onSound(beamSfx, event.casterPosition,
+            {eventKey: `${event.id}:skill:songoku_space`, kind: packet.isReady === 1 ? 'charge' : 'skill',
+              casterId: packet.casterId, sourceSequence: event.sourceSequence});
+          continue;
+        }
+        const luffy = catalog.luffyCombat;
+        const caster = state.actors[String(packet.casterId)];
+        const isLuffy = luffy && luffy.tankId === event.casterTankId;
+        const punch = isLuffy && packet.skillId === luffy.punch;
+        if (isLuffy && packet.skillId === luffy.gatlingHit) {
+          this.luffyEffects.aimGatling(packet.casterId, luffy.space, event.receivedAt,
+            event.startPosition, event.endPosition, luffy.gatlingTracksTargets ? packet.targetId : 0,
+            event.sourceSequence ?? event.receivedAt);
+          if (packet.targetId) this.onSound(catalog.assets?.[luffy.punchSound], event.targetPosition,
+            {eventKey: `${event.sourceSequence ?? event.id}:${packet.casterId}:gatling-hit`, kind: 'skill', casterId: packet.casterId, clipSeconds: .14,
+              sourceSequence: event.sourceSequence});
+          continue;
+        }
+        if (isLuffy && caster && this.luffyEffects.receive(luffy, catalog.luffyV2,
+          packet.casterId, packet.skillId, now, event.startPosition, event.endPosition, luffyCastState(luffy, caster, now))) {
+          const exhibit = catalog.exhibits[String(skill?.iSkillEffectId)];
+          if (packet.skillId !== luffy.space && (!punch || packet.targetId)) {
+            const sound = punch
+              ? catalog.assets?.[luffy.punchSound] || exhibit?.resources?.szFireSound
+              : exhibit?.resources?.szFireSound;
+            this.onSound(sound, punch ? event.targetPosition : event.casterPosition,
+              {eventKey: `${event.id}:skill`, kind: 'skill', casterId: packet.casterId, sourceSequence: event.sourceSequence});
+          }
+          if (packet.skillId === luffy.punch && luffyCastState(luffy, caster, now).gear === 2)
+            this.onShake(1, packet.casterId, now, event.casterPosition);
+          continue;
+        }
         if (!skill) { this.store.recordMissing(`skill:${packet.skillId}`, 'binding_absent'); continue; }
-        const charge = packet.isReady === 1;
+        const luffyFallback = packet.skillId === luffy?.space && luffy.tankId === event.casterTankId;
+        const charge = packet.isReady === 1 && !luffyFallback;
         // EffectLayer.onNotifyUseSkill only enters the execute branch when
         // the primary execute exhibit exists. Charge-only swipes (including
         // Yang Jian Space1/2) keep playing after the server's ready deadline.
@@ -194,13 +262,16 @@ export class BattleEffects {
             // rotating skill-destination movies; Quan Vu's flag is false.
             rotation: lifecycle.rotateBlow
               ? angle(packet.startX, packet.startX, packet.x, packet.y) : 0});
-          this.onSound(exhibit.resources?.szFireSound, event.casterPosition,
+          if (!punch || packet.targetId) this.onSound(exhibit.resources?.szFireSound,
+            punch ? event.targetPosition : event.casterPosition,
             {eventKey: `${event.id}:skill:${exhibitId}`, kind: charge ? 'charge' : 'skill',
               casterId: packet.casterId, sourceSequence: event.sourceSequence});
         }
         if (execute && skill.iChargeEffectId) this.removeIndexed(this.chargeSkills,
           `${skill.iChargeEffectId}:${packet.casterId}`, now, 'charge-finished');
       } else if (event.kind === 'skillStopped') {
+        if (event.skillId === catalog.songokuCombat?.space) this.songokuBeams.stop(event.casterId);
+        if (event.skillId === catalog.luffyCombat?.space) this.luffyEffects.stop(event.casterId, event.skillId);
         // MSG_NOTIFY_SKILL_STOP removes the unstable execute key only. It
         // does not remove a finite charge movie or an impact at the target.
         this.removeIndexed(this.unstableSkills, `${event.skillId}:${event.casterId}`, now, 'server-stop');
@@ -223,6 +294,7 @@ export class BattleEffects {
         }
         if (Number(exhibit?.nBulletLoopType) !== 2) retireProjectile(state, bullet.bulletId);
       } else if (event.kind === 'objectRemoved') {
+        this.luffyEffects.stop(event.objectId);
         const object = event.objectState || state.objects?.[String(event.objectId)];
         this.lastFire.delete(event.objectId);
         const template = sceneItemTemplate(catalog, object);
@@ -287,6 +359,7 @@ export class BattleEffects {
               objectId: event.objectId, sourceSequence: event.sourceSequence});
         }
       } else if (event.kind === 'death') {
+        this.luffyEffects.stop(event.objectId);
         const actor = state.actors[String(event.objectId)], object = state.objects[String(event.objectId)];
         const entity = actor || object;
         // AINpcObject/TankShadow death movies follow NPC_REMOVE, including
@@ -325,7 +398,7 @@ export class BattleEffects {
 
   modelHpSound(event, state, geometry) {
     const catalog = this.store.catalog, object = event.objectState;
-    if (!object) return;
+    if (!object || event.delta >= 0) return;
     const kind = object.objectId >>> 26;
     let resource;
     if (kind === 3) {
@@ -343,7 +416,8 @@ export class BattleEffects {
       resource = catalog.appearances[String(external)]?.szHitMp3;
     }
     if (resource) this.onSound(resource, event.position,
-      {eventKey: `${event.id}:model-hp`, kind: kind === 3 ? 'map-npc-hp' : 'hit',
+      {eventKey: `${event.id}:model-hp`,
+        kind: kind === 3 ? (event.hp > 0 ? 'map-npc-hp' : 'map-npc-break') : 'hit',
         objectId: event.objectId, sourceSequence: event.sourceSequence});
   }
 
@@ -365,7 +439,25 @@ export class BattleEffects {
       {eventKey: `${event.id}:death`, kind: 'death', objectId: event.objectId, sourceSequence: event.sourceSequence});
   }
 
-  draw(layer, now, drawSequence) {
+  draw(layer, now, drawSequence, visibleActor = null, drawGroundRing = null, drawSongokuBurst = null) {
+    const {songokuV2, songokuCombat, luffyV2, luffyCombat} = this.store.catalog || {};
+    if (layer === 'above-actors' || layer === 'below-actors') {
+      if (luffyV2) this.luffyEffects.draw(luffyCombat, luffyV2, now, item => {
+        if (item.radiusX != null) {
+          drawGroundRing?.(item);
+          return;
+        }
+        drawSequence(item.sequence, item.frameIndex, item.x, item.y, item.angle, item.alpha ?? 1,
+          {scaleX: item.scaleX, scaleY: item.scaleY});
+      }, visibleActor, layer, actor => visualPosition(actor, now));
+    }
+    if (layer === 'above-actors') {
+      this.songokuBeams.draw(songokuV2, songokuCombat, now, item => {
+        drawSequence(item.sequence, item.frameIndex, item.x, item.y, item.angle, 1,
+          {scaleX: item.scaleX, scaleY: item.scaleY});
+      });
+      this.songokuBursts.draw(now, drawSongokuBurst);
+    }
     const normalTick = this.normalClock.sample(now);
     this.effects = this.effects.filter(effect => {
       if (effect.layer !== layer) return true;

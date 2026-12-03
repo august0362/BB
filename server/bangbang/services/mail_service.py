@@ -32,6 +32,7 @@ SENDER = 'Quản trị offline'
 MAX_REQUEST_BYTES = 2048
 MAX_REPLY_BYTES = 60000
 MAIL_CAPACITY = 30
+MAX_BULK_RECIPIENTS = 50
 CLAIM_RETENTION_SECONDS = 12 * 60 * 60
 MAIL_PAGE_SIZE = 5
 CLEANUP_INTERVAL_SECONDS = 60
@@ -326,6 +327,71 @@ def preview(db, payload):
     return dict(recipient=target, subject=payload['subject'], body=payload['body'],
                 rewards=rewards, warnings=warnings, can_send=not warnings,
                 claim_policy='all_or_nothing')
+
+
+def canonical_bulk(payload):
+    if not isinstance(payload, dict) or set(payload) != {'recipients', 'subject', 'body', 'rewards'}:
+        raise RewardError('payload_invalid', 'Nội dung gửi thư hàng loạt không hợp lệ.')
+    raw_recipients = payload['recipients']
+    if not isinstance(raw_recipients, list) or not 1 <= len(raw_recipients) <= MAX_BULK_RECIPIENTS:
+        raise RewardError('recipients_invalid', f'Chọn từ 1 đến {MAX_BULK_RECIPIENTS} người nhận.')
+    normalized_recipients, seen_ids = [], set()
+    for target in raw_recipients:
+        if (not isinstance(target, dict) or set(target) != {'id', 'name'}
+                or type(target['id']) is not int or not 1 <= target['id'] <= 0xffffffff
+                or not isinstance(target['name'], str) or not 1 <= len(target['name']) <= 128):
+            raise RewardError('recipient_invalid', 'Chọn chính xác ID và tên nhân vật nhận thư.')
+        if target['id'] in seen_ids:
+            raise RewardError('recipient_duplicate', f'Người nhận ID {target["id"]} bị trùng trong danh sách.')
+        seen_ids.add(target['id'])
+        normalized_recipients.append(dict(target))
+    normalized_recipients.sort(key=lambda row: row['id'])
+    first = canonical(dict(recipient=normalized_recipients[0], subject=payload['subject'],
+                           body=payload['body'], rewards=payload['rewards']))
+    return dict(recipients=normalized_recipients, subject=first['subject'],
+                body=first['body'], rewards=first['rewards'])
+
+
+def bulk_preview(db, payload):
+    payload = canonical_bulk(payload)
+    available = mail_rewards.catalog(db)
+    resolved_rewards = mail_rewards.normalize(payload['rewards'], available)
+    items = []
+    eligible_count = 0
+    for rec in payload['recipients']:
+        single = dict(recipient=rec, subject=payload['subject'],
+                      body=payload['body'], rewards=payload['rewards'])
+        try:
+            res = preview(db, single)
+            can_send = bool(res['can_send'])
+            if can_send:
+                eligible_count += 1
+            items.append(dict(
+                id=rec['id'],
+                name=rec['name'],
+                username=res['recipient']['username'],
+                can_send=can_send,
+                warnings=res['warnings'],
+            ))
+        except RewardError as exc:
+            items.append(dict(
+                id=rec['id'],
+                name=rec['name'],
+                username='',
+                can_send=False,
+                warnings=[exc.envelope()],
+            ))
+    return dict(
+        recipients=items,
+        total=len(items),
+        eligible_count=eligible_count,
+        blocked_count=len(items) - eligible_count,
+        subject=payload['subject'],
+        body=payload['body'],
+        rewards=resolved_rewards,
+        can_send=eligible_count > 0,
+        claim_policy='all_or_nothing',
+    )
 
 
 def send_receipt(db, request_id, payload_hash):

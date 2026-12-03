@@ -82,6 +82,12 @@ def _self_snapshot_parts(state: dict, actor=None) -> tuple[bytes, int]:
     for field, slot in (("nBullet", 0), ("nSkill1", 1), ("nSkill2", 2),
                         ("nSkill3", 3), ("nSkill4", 10)):
         skill_id = int(stats.get(field) or base.get(field) or "0")
+        if tank_id == 10000042 and slot == 10:
+            from bangbang.gameplay.tanks.songoku_data import EVOLUTION
+            skill_id = EVOLUTION
+        if tank_id == 10000046 and slot in (1, 10):
+            from bangbang.gameplay.tanks.luffy_data import DASH, EVOLUTION
+            skill_id = DASH if slot == 1 else EVOLUTION
         # Kurumi's passive370101 has no Skill entry (V1 virtual binding).
         # Its actual passive is in R370401; don't send a nonexistent UI slot.
         # PreloadClassifier.analyzeSkill also ignores missing templates.

@@ -722,6 +722,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_rem.add_argument("--delete-files", action="store_true")
     p_rem.add_argument("--custom-root", type=Path, default=CUSTOM_TANKS_DIR)
 
+    p_org = sub.add_parser("organize-assets", help="Organize legacy assets into assets/tanks/ and assets/shared/")
+    p_org.add_argument("--tanks", help="Comma-separated tank slugs (e.g. songoku,luffy)")
+    p_org.add_argument("--all", action="store_true")
+    p_org.add_argument("--clean", action="store_true")
+
+    p_vorg = sub.add_parser("validate-organized", help="Validate organized assets under assets/tanks/ and assets/shared/")
+    p_vorg.add_argument("--tanks", help="Comma-separated tank slugs")
+    p_vorg.add_argument("--all", action="store_true")
+
+    p_cs = sub.add_parser("contact-sheet", help="Generate a PNG contact sheet for an organized tank")
+    p_cs.add_argument("slug")
+    p_cs.add_argument("--out", type=Path, required=True)
+    p_cs.add_argument("--max-tiles", type=int, default=48)
+
+    p_upd = sub.add_parser("update-organized-hashes", help="Recompute organized asset hashes after replacing artwork")
+    p_upd.add_argument("slug")
+    p_upd.add_argument("--semantic-key")
+    p_upd.add_argument("--enable-override", action="store_true")
+
+    p_rev = sub.add_parser("revert-organized", help="Restore original legacy bytes and disable organized override")
+    p_rev.add_argument("slug")
+    p_rev.add_argument("--semantic-key")
+
     args = parser.parse_args(argv)
     if args.command == "allocate-ids":
         out = allocate_ids(custom_root=args.custom_root)
@@ -796,6 +819,51 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "remove":
         res = remove_package(args.slug, delete_files=args.delete_files, custom_root=args.custom_root)
         print(json.dumps(res, indent=2))
+        return 0
+    if args.command == "organize-assets":
+        from tools.tank_sdk.asset_organizer import organize_assets
+
+        slugs = [s.strip() for s in args.tanks.split(",") if s.strip()] if args.tanks else None
+        if not args.all and not slugs:
+            print("Specify --tanks <slug,...> or --all", file=sys.stderr)
+            return 2
+        summary = organize_assets(tank_slugs=None if args.all else slugs, clean=args.clean)
+        print(
+            json.dumps(
+                {k: v for k, v in summary.items() if k != "tanks"} | {"tanksCount": len(summary["tanks"])},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+    if args.command == "validate-organized":
+        from tools.tank_sdk.asset_organizer import validate_organized_assets
+
+        slugs = [s.strip() for s in args.tanks.split(",") if s.strip()] if args.tanks else None
+        errs = validate_organized_assets(tank_slugs=None if (args.all or not slugs) else slugs)
+        print(json.dumps({"ok": not errs, "errorCount": len(errs), "errors": errs[:50]}, ensure_ascii=False, indent=2))
+        return 1 if errs else 0
+    if args.command == "contact-sheet":
+        from tools.tank_sdk.asset_organizer import generate_contact_sheet
+
+        out = generate_contact_sheet(args.slug, args.out, max_tiles=args.max_tiles)
+        print(json.dumps({"slug": args.slug, "contactSheet": str(out)}))
+        return 0
+    if args.command == "update-organized-hashes":
+        from tools.tank_sdk.asset_organizer import update_organized_hashes
+
+        res = update_organized_hashes(
+            args.slug,
+            semantic_key=args.semantic_key,
+            enable_override=args.enable_override,
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "revert-organized":
+        from tools.tank_sdk.asset_organizer import revert_organized_asset
+
+        res = revert_organized_asset(args.slug, semantic_key=args.semantic_key)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
     return 1
 

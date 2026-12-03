@@ -1,7 +1,7 @@
 @echo off
 setlocal DisableDelayedExpansion
 cd /d "%~dp0"
-title BangBang - Stop Server
+title BangBang Offline - Stop Server
 if not exist "%~dp0runtime\python\python.exe" (
   echo Thieu Python portable. Khong the dung server BangBang.
   pause

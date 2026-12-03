@@ -5,6 +5,7 @@
  */
 import { Reader, Writer } from './core_protocol.js';
 import { encodeFrame } from '../sixcube_stream.js';
+import { MAP_PING_TYPES } from '../../gameplay/tactical_ping.js';
 
 function frame(msgId, writer) { return encodeFrame(msgId, writer.finish()); }
 
@@ -21,6 +22,16 @@ export function encodeBattleEnter(sceneId) { return frame(552, new Writer().u32(
 
 /** C509 requests voluntary leave; wait for S1707/S1017 before clearing the view. */
 export function encodeExitBattle(sceneId) { return frame(509, new Writer().u32(sceneId)); }
+
+/** C512 submits an explicit surrender vote/request for the current unfinished match. */
+export function encodeSurrender(sceneId, vote = 1) {
+  return frame(512, new Writer().u32(sceneId).u8(vote ? 1 : 0));
+}
+
+export function encodeMapPing(sceneId, kind, x, y) {
+  if (!sceneId || !Object.hasOwn(MAP_PING_TYPES, kind)) throw new RangeError('Invalid map ping scene or kind');
+  return frame(620, new Writer().u32(sceneId).u8(kind).u16(x).u16(y));
+}
 
 function readUint64Decimal(reader) {
   // Native UINT64 writes its low u32 first. Public values remain JSON-safe and
@@ -70,7 +81,7 @@ function readSkill(reader) {
     isReady: reader.u8(), count: reader.u8() };
 }
 
-const HANDLED = new Set([1550, 1551, 1552, 1554, 1564, 1586]);
+const HANDLED = new Set([1550, 1551, 1552, 1554, 1564, 1586, 1780]);
 
 /** Decode an owned scene schema, or return null so another codec can handle it.
  * Uninterpreted trailing bytes are retained for the session's strict validation.
@@ -110,6 +121,12 @@ export function decodeScenePacket(msgId, payload) {
       break;
     case 1586:
       result = { type: 'sceneEntered', startTime: r.u32(), overtime: r.u8() };
+      break;
+    case 1780:
+      result = {type: 'mapPing', sceneId: r.u32(), ownerId: r.u32(), kind: r.u8(), x: r.u16(), y: r.u16()};
+      if (r.remaining || !result.sceneId || !result.ownerId || !Object.hasOwn(MAP_PING_TYPES, result.kind)) {
+        throw new RangeError('Invalid map ping notice');
+      }
       break;
   }
   const consumed = r.offset, tail = r.rest();

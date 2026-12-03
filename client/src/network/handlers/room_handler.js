@@ -1,7 +1,8 @@
 import {LobbyConnection, webRequest} from '../connection_client.js';
 import {encodeHallRequest, encodeCreateRoom, encodeJoinRoom, encodeRoomOp,
   encodeStartMatch, encodeSelectTank, encodeConfirmTank} from '../codecs/room_codecs.js';
-import {encodeLoadProgress, encodeBattleEnter, encodeExitBattle} from '../codecs/scene_codecs.js';
+import {encodeLoadProgress, encodeBattleEnter, encodeExitBattle, encodeSurrender} from '../codecs/scene_codecs.js';
+import {canSurrenderBattle} from '../../gameplay/game_modes.js';
 
 // Presentation state only. Every transition below follows a native reply.
 // No browser timer starts combat and no game action is simulated here.
@@ -340,6 +341,20 @@ export class M3Connection extends LobbyConnection {
     })();
     this.loadingScene = {scene, promise: task};
     return task;
+  }
+
+  async surrenderBattle(vote = 1) {
+    const play = this.state.play;
+    const combat = this.combat || this.state.combat;
+    const sceneId = play.scene?.sceneId;
+    if (this.state.phase !== 'ready' || play.phase !== 'scene' || !sceneId || !this.gate
+        || !canSurrenderBattle(combat, play.room)) return false;
+    const now = Date.now();
+    if (this.surrenderPendingScene === sceneId && now - (this.surrenderPendingAt || 0) < 3000) return false;
+    this.surrenderPendingScene = sceneId;
+    this.surrenderPendingAt = now;
+    this.gate.send(encodeSurrender(sceneId, vote));
+    return true;
   }
 
   async leaveRoom() {

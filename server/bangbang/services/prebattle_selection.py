@@ -26,6 +26,17 @@ def begin(state, records):
     state['tank_selection'] = {'remaining': SELECT_SECONDS}
 
 
+def tank_for_battle(state, records):
+    match_uuid = state.get('match_tank_uuid')
+    if match_uuid:
+        record = next((r for r in records if r['uuid'] == match_uuid
+                       and r.get('cont_type', 0) == 0 and not is_retired_tank(r['tank_id'])), None)
+        if record is not None:
+            use_tank(state, record)
+            return record
+    return ensure_active_selected_tank(state, records)
+
+
 def restore_primary(state, records):
     if state.pop('match_tank_uuid', None) is not None:
         primary = resolve_active_tank_record(state, records)

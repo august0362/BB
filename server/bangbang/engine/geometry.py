@@ -4,6 +4,7 @@ from collections import Counter
 from functools import lru_cache
 
 from bangbang.engine.collision import point_at, rect_contact, map101_walls, map101_tank_bounds
+from bangbang.engine.map_overlays import overlay_for_map
 from bangbang.persistence.storage import database_path, setting
 from bangbang.persistence.template_repo import table_row
 from bangbang.native.accel import create_index
@@ -31,16 +32,16 @@ class BattleMap:
         self.data = _definition(str(database_path()),map_id)
         self.width,self.height = self.data['width'],self.data['height']
         self.bounds = tuple(self.data['bounds'])
-        self.walls = tuple(tuple(r) for r in self.data['walls'])
-        self.movement_walls = tuple(tuple(r) for r in self.data['movement_walls'])
-        # Map7's authored north/west fence encloses an empty exterior strip
-        # inside the image's rectangular bounds. A 72px tank can fit there,
-        # but cannot return without another wall-crossing skill. Fill only
-        # that exterior for vehicle movement, keeping the inner fence edges
-        # (y=216 and x=216 until y=504). Do not add these to bullet/sight walls,
-        # aim bounds, or the immutable source definition. Other maps include
-        # intentional isolated Robo/portal/air-drop rooms, not exterior voids.
-        self._playable_exterior = ((0,0,self.width,216),(0,0,216,504)) if map_id==7 else ()
+        overlay_walls, overlay_exterior, overlay_spawns, overlay_respawns = overlay_for_map(map_id, self.width, self.height)
+        self._overlay_walls = tuple(overlay_walls)
+        self._overlay_spawns = overlay_spawns
+        self._overlay_respawns = overlay_respawns
+        self.walls = tuple(tuple(r) for r in self.data['walls']) + self._overlay_walls
+        self.movement_walls = tuple(tuple(r) for r in self.data['movement_walls']) + self._overlay_walls
+        # Map7's authored north/west fence encloses an empty exterior strip,
+        # and Map18 has a sealed 4-cell dead-end pocket. Do not add these to
+        # bullet/sight walls, aim bounds, or the immutable source definition.
+        self._playable_exterior = tuple(overlay_exterior)
         self._bullet_bins=self._index(self.walls)
         self._move_bins=self._index(self.movement_walls)
         # MapDataModel samples terrain on a 24px grid. SelfMoveRule checks
@@ -72,8 +73,8 @@ class BattleMap:
         # Subtract individual NPC copies, preserving overlapping terrain and
         # other living objects. Never alter the shared cached map definition.
         removed=Counter(tuple(r) for r in rectangles)
-        self.walls=tuple((Counter(tuple(r) for r in self.data['walls'])-removed).elements())
-        self.movement_walls=tuple((Counter(tuple(r) for r in self.data['movement_walls'])-removed).elements())
+        self.walls=tuple((Counter(tuple(r) for r in self.data['walls'])-removed).elements())+self._overlay_walls
+        self.movement_walls=tuple((Counter(tuple(r) for r in self.data['movement_walls'])-removed).elements())+self._overlay_walls
         self._bullet_bins=self._index(self.walls)
         self._move_bins=self._index(self.movement_walls)
         self._walk_object_bins=self._index(self._walk_objects-removed)
@@ -94,7 +95,8 @@ class BattleMap:
         return bins
 
     def spawn(self,camp,index=0,*,respawn=False):
-        points = self.data['respawns' if respawn else 'spawns'][str(camp)]
+        table = (self._overlay_respawns if respawn else self._overlay_spawns) or self.data['respawns' if respawn else 'spawns']
+        points = table[str(camp)]
         return tuple(points[index%len(points)])
 
     def inside(self,pos):
@@ -298,6 +300,46 @@ class BattleMap:
                            for l,t,r,b,sides in exits):continue
                 legal.append(dest)
         return min(legal,key=lambda p:(math.dist(pos,p),p)) if legal else None
+
+    def nearest_walkable_position(self, pos, *, water=(), extra=(), occupied=(), max_radius=240):
+        """Find the nearest mobile, in-bounds, non-water, walkable cell for genuinely invalid poses."""
+        origin = tuple(round(v) for v in pos)
+        rects = tuple(water) + tuple(extra)
+        dirs = ((-24, 0), (24, 0), (0, -24), (0, 24))
+        def is_valid(pt):
+            if self.clamp_tank_position(pt) != pt or not self.can_walk_to(pt):
+                return False
+            if rects and rect_contact(pt, pt, rects, 35.999) is not None:
+                return False
+            if any(math.dist(pt, other) < 72 for other in occupied):
+                return False
+            return any(self.can_walk_step(pt, (pt[0] + dx, pt[1] + dy), water) for dx, dy in dirs)
+        if is_valid(origin):
+            return origin
+        grid = self._walk_grid(origin)
+        candidates = []
+        seen = set()
+        for ring in range(0, max_radius + 1, 24):
+            pts = []
+            for base in (origin, grid):
+                if ring == 0:
+                    pts.append(base)
+                else:
+                    for d in range(-ring, ring + 1, 24):
+                        pts.extend(((base[0] - ring, base[1] + d), (base[0] + ring, base[1] + d),
+                                    (base[0] + d, base[1] - ring), (base[0] + d, base[1] + ring)))
+            ring_valid = []
+            for pt in pts:
+                if pt in seen:
+                    continue
+                seen.add(pt)
+                if is_valid(pt):
+                    ring_valid.append(pt)
+            if ring_valid:
+                candidates.extend(ring_valid)
+                if ring >= 48 or math.dist(origin, min(ring_valid, key=lambda p: math.dist(origin, p))) <= ring:
+                    break
+        return min(candidates, key=lambda p: (math.dist(origin, p), p)) if candidates else None
 
     def walk_end(self,start,dest,water=()):
         # MOVE_NORMAL still describes one whole24px step. Longer navigation

@@ -4,6 +4,7 @@ import {saveRendererPreference} from '../../rendering/sprite_surface.js';
 import {nativeEventKey, quickcastSlots} from '../../gameplay/input_options.js';
 import {M85_SETTINGS_ASSETS} from '../../resources/loaders/settings_assets.js';
 import {nativeMenuFilters} from '../lobby/chrome.js';
+import {canSurrenderBattle} from '../../gameplay/game_modes.js';
 import {
   DEFAULT_GAME_SETTINGS,
   FPS_LIMIT_OPTIONS,
@@ -143,7 +144,7 @@ export class M81Settings {
       supportedActions:[...supportedActions],supportedQuickcast:[...supportedQuickcast],
     });
     this.disposed=false;this.epoch=0;this.identity=null;this.generation=client.generation;
-    this.snapshot=null;this.base=null;this.draft=null;this.pending=false;this.leaving=false;
+    this.snapshot=null;this.base=null;this.draft=null;this.pending=false;this.leaving=false;this.surrenderConfirm=false;
     this.savingBots=false;this.notice='';this.tab='battle';
     this.captureAction=null;this.captureMovementDir=null;this.draggingSlider=false;
     this.rendererDraft=this.settingsStore.get().graphics.renderer;
@@ -237,7 +238,7 @@ export class M81Settings {
     const identity=snapshot?.accountId??snapshot?.meta?.character?.accountId??null;
     if(identity!==this.identity||this.generation!==this.client.generation){
       this.epoch++;this.identity=identity;this.generation=this.client.generation;
-      this.base=null;this.draft=null;this.pending=false;this.leaving=false;this.savingBots=false;
+      this.base=null;this.draft=null;this.pending=false;this.leaving=false;this.surrenderConfirm=false;this.savingBots=false;
       this.notice='';this.captureAction=null;this.captureMovementDir=null;
       this.settingsStore.setAccountId(identity);
       this.rendererDraft=this.settingsStore.get().graphics.renderer;
@@ -300,6 +301,14 @@ export class M81Settings {
     }finally{
       if(!this.disposed&&epoch===this.epoch&&generation===this.client.generation){this.pending=false;this.leaving=false;this.render();}
     }
+  }
+
+  async surrenderBattle(){
+    if(!this.mutable||this.snapshot?.play?.phase!=='scene'||typeof this.client.surrenderBattle!=='function')return;
+    this.surrenderConfirm=false;
+    this.getBattleView?.()?.input?.releaseAll('surrender-settings');
+    await this.client.surrenderBattle(1);
+    if(!this.disposed)this.onClose();
   }
 
   toggleFullscreen(){
@@ -820,6 +829,12 @@ export class M81Settings {
     });
     body.append(field('Chế độ hiển thị HUD',hudSelect));
 
+    body.append(this.localCheckbox('Tự động bắn thường (Chuột phải trong trận)',gameplay.autoFire,enabled=>{
+      this.settingsStore.updateGameplay({autoFire:enabled});
+      this.notice=enabled?'Đã bật tự động bắn thường.':'Đã tắt tự động bắn thường.';
+      this.render();
+    },'m122-auto-fire'));
+
     if(this.draft){
       for(const row of SETTINGS_FLAGS){
         body.append(this.checkbox(row.label,!!(this.draft.settingFlag&row.bit),enabled=>{
@@ -890,6 +905,23 @@ export class M81Settings {
 
     const footerActions=element('div',null,'m9-actions-row m9-other-actions');
     if(this.snapshot?.play?.phase==='scene'){
+      const room=this.snapshot.play?.room;
+      const canSurrender=canSurrenderBattle(this.client.combat||this.snapshot.play.combat,room)
+        &&typeof this.client.surrenderBattle==='function';
+      if(canSurrender){
+        if(!this.surrenderConfirm){
+          footerActions.append(this.button('Đầu hàng',()=>{this.surrenderConfirm=true;this.render();},{
+            disabled:!this.mutable,testId:'m122-settings-surrender',
+          }));
+        }else{
+          footerActions.append(this.button('Xác nhận đầu hàng',()=>this.surrenderBattle(),{
+            disabled:!this.mutable,testId:'m122-settings-surrender-confirm',
+          }));
+          footerActions.append(this.button('Hủy đầu hàng',()=>{this.surrenderConfirm=false;this.render();},{
+            disabled:this.pending,testId:'m122-settings-surrender-cancel',
+          }));
+        }
+      }
       footerActions.append(this.button(this.leaving?'Đang rời trận…':'Rời trận & về sảnh',()=>this.leaveBattle(),{
         disabled:!this.mutable||typeof this.client.leaveRoom!=='function',testId:'m85-settings-leave',
       }));
@@ -917,7 +949,7 @@ export class M81Settings {
     if(this.disposed||!this.content)return;
     const localSettings=this.settingsStore.get();
     const renderKey=JSON.stringify([
-      this.tab,this.draft,this.pending,this.leaving,this.savingBots,this.notice,this.mutable,this.changed,
+      this.tab,this.draft,this.pending,this.leaving,this.surrenderConfirm,this.savingBots,this.notice,this.mutable,this.changed,
       this.captureAction,this.captureMovementDir,this.supportedActions,this.supportedQuickcast,
       localSettings,this.rendererDraft,this.botDraft,this.canEditPrivateBots,
       this.snapshot?.play?.phase,this.getBattleView()?.roboSoundWanted,

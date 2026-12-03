@@ -8,6 +8,7 @@ import os
 import json
 import logging
 import posixpath
+import ssl
 import sys
 import threading
 import time
@@ -45,6 +46,8 @@ if str(SERVER_DIR) not in sys.path:
 
 
 from bangbang.network import admin_routes as admin_buff
+from bangbang.network import tank_studio_routes
+from bangbang.services import game_server_controller
 from bangbang.services.auth_service import Store
 from bangbang.network.capi_routes import handle as capi_handle
 from bangbang.network.character_capi import HTTP_ROUTES as CHARACTER_ROUTES
@@ -60,9 +63,115 @@ log = get_logger('http')
 STORE = Store()
 AUTO_LOGIN_USER: str | None = None
 HTML5_LOCAL_MODE = False
+REQUIRE_ACCESS_KEY = False
+TRUST_PROXY = False
+_SERVER_STARTED_AT = time.time()
+_HTTP_PORT = 18083
+_NATIVE_PORT = 49119
 _COMPRESSIBLE_EXTS = frozenset({".json", ".js", ".css", ".html", ".htm", ".svg", ".xml", ".txt", ".wasm"})
 _GZIP_MIN_BYTES = 1024
 _CAPI_ROUTES = GUILD_HTTP_ROUTES | CHARACTER_ROUTES
+
+
+def _web_cookie_name() -> str:
+    return f"{game_server_controller.cookie_prefix()}web_session"
+
+
+def _telemetry_snapshot() -> dict:
+    from bangbang.persistence import storage
+    from bangbang.services import character_service as characters
+    from bangbang.services import server_telemetry
+    from bangbang.network import ws_bridge
+
+    db_path = getattr(STORE, "path", None)
+    pids = characters.online_profile_ids()
+    names = set(ws_bridge.active_usernames())
+    in_battle = 0
+    if pids:
+        try:
+            with connection(db_path) as db:
+                placeholders = ",".join("?" for _ in pids)
+                for row in db.execute(
+                    f"SELECT username FROM characters WHERE profile_id IN ({placeholders})", pids
+                ):
+                    names.add(row[0])
+                in_battle = int(
+                    db.execute(
+                        f"SELECT COUNT(*) FROM worlds WHERE profile_id IN ({placeholders}) AND arena IS NOT NULL",
+                        pids,
+                    ).fetchone()[0]
+                )
+        except Exception:
+            pass
+    online_count = max(len(pids), len(names))
+    maint = server_telemetry.get_maintenance(path=db_path)
+    return {
+        "ok": True,
+        "pid": os.getpid(),
+        "instance": os.environ.get("BB_LAUNCH_ID", ""),
+        "started_at": int(_SERVER_STARTED_AT),
+        "uptime_s": max(0, int(time.time() - _SERVER_STARTED_AT)),
+        "port": int(_HTTP_PORT),
+        "native_port": int(_NATIVE_PORT),
+        "require_access_key": bool(STORE.require_access_key),
+        "maintenance": maint,
+        "online_count": online_count,
+        "in_battle_count": in_battle,
+        "online_usernames": sorted(names),
+        "db_path": str(Path(db_path).resolve() if db_path else storage.database_path()),
+    }
+
+
+class _LoginRateLimiter:
+    def __init__(self, max_failures: int = 15, window_seconds: float = 60.0):
+        self.max_failures = max_failures
+        self.window_seconds = window_seconds
+        self._failures: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def is_limited(self, key: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            entries = [t for t in self._failures.get(key, ()) if now - t < self.window_seconds]
+            if entries:
+                self._failures[key] = entries
+            else:
+                self._failures.pop(key, None)
+            return len(entries) >= self.max_failures
+
+    def record_failure(self, key: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            entries = [t for t in self._failures.get(key, ()) if now - t < self.window_seconds]
+            entries.append(now)
+            self._failures[key] = entries
+
+    def reset(self, key: str) -> None:
+        with self._lock:
+            self._failures.pop(key, None)
+
+
+_LOGIN_LIMITER = _LoginRateLimiter()
+
+
+def _request_is_https(handler) -> bool:
+    if isinstance(getattr(handler, "connection", None), ssl.SSLSocket):
+        return True
+    peer = getattr(handler, "client_address", ("", 0))[0]
+    forwarded_proto = (handler.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+    return peer in ("127.0.0.1", "::1") and forwarded_proto == "https"
+
+
+def _client_ip(handler) -> str:
+    peer = getattr(handler, "client_address", ("", 0))[0] or "unknown"
+    if TRUST_PROXY and peer in ("127.0.0.1", "::1"):
+        real_ip = (handler.headers.get("X-Real-IP") or "").strip()
+        if real_ip:
+            return real_ip
+        forwarded = (handler.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        if forwarded:
+            return forwarded
+    return peer
 
 
 def _resolve_under(base: Path, rel: str) -> Path | None:
@@ -142,9 +251,14 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith('/api/admin/'):
             return admin_buff.handle(self)
+        if tank_studio_routes.is_studio_path(path):
+            if tank_studio_routes.handle(self, head_only=True):
+                return
         if admin_buff.page_path(path):
             if not admin_buff.protect_page(self):
                 return
+        if path.startswith("/organized-assets/"):
+            return self._serve_organized_asset(path, head_only=True)
         super().do_HEAD()
 
     def log_message(self, fmt: str, *args) -> None:
@@ -170,15 +284,19 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=UTF-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
+        secure_attr = "; Secure" if _request_is_https(self) else ""
+        cookie_name = _web_cookie_name()
         if clear_cookie:
             self.send_header(
                 "Set-Cookie",
-                "bb_web_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+                f"{cookie_name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{secure_attr}",
             )
         elif set_cookie:
+            session_only = REQUIRE_ACCESS_KEY or getattr(STORE, "require_access_key", False)
+            max_age = "" if session_only else "; Max-Age=86400"
             self.send_header(
                 "Set-Cookie",
-                f"bb_web_session={set_cookie}; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax",
+                f"{cookie_name}={set_cookie}; Path=/{max_age}; HttpOnly; SameSite=Lax{secure_attr}",
             )
         self.end_headers()
         self.wfile.write(body)
@@ -248,11 +366,12 @@ class Handler(SimpleHTTPRequestHandler):
             return {}
 
     def _cookie(self) -> str | None:
+        cookie_name = _web_cookie_name()
         raw = self.headers.get("Cookie") or ""
         for part in raw.split(";"):
             if "=" in part:
                 k, v = part.strip().split("=", 1)
-                if k == "bb_web_session":
+                if k == cookie_name:
                     return v
         return None
 
@@ -282,6 +401,44 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def _serve_organized_asset(self, path: str, *, head_only: bool = False) -> None:
+        from bangbang.gameplay.tanks.semantic_assets import resolve_organized_asset_path
+
+        rel = unquote(path[len("/organized-assets/"):])
+        target = resolve_organized_asset_path(rel)
+        if target is None:
+            self.send_error(404)
+            return
+        try:
+            st = target.stat()
+        except OSError:
+            self.send_error(404)
+            return
+        etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        inm = self.headers.get("If-None-Match")
+        if inm and (inm.strip() == etag or etag in {t.strip() for t in inm.split(",")}):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        data = b"" if head_only else target.read_bytes()
+        ctype = self.guess_type(str(target))
+        qs = parse_qs(urlparse(self.path).query)
+        v_param = qs.get("v", [""])[0]
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("ETag", etag)
+        self.send_header("Last-Modified", self.date_time_string(st.st_mtime))
+        if len(v_param) >= 8:
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        else:
+            self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(st.st_size))
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(data)
 
     def _serve_static_optimized(self, path: str) -> bool:
         if self.headers.get("Range") or admin_buff.page_path(path):
@@ -343,18 +500,34 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith('/api/admin/'):
             return admin_buff.handle(self)
+        if tank_studio_routes.is_studio_path(path):
+            if tank_studio_routes.handle(self):
+                return
         if admin_buff.page_path(path):
             if not admin_buff.protect_page(self):
                 return
         if path == "/html5/ws":
             session = STORE.session_from_cookie(self._cookie())
             return handle_websocket(self, session=session, store=STORE)
+        if path == "/__internal/status":
+            if self.client_address[0] not in ("127.0.0.1", "::1"):
+                self.send_error(403)
+                return
+            return self._json(200, _telemetry_snapshot())
         if path == "/health":
             with connection() as db:
                 db.execute('SELECT 1 FROM worlds LIMIT 1').fetchone()
             return self._json(200, {"ok": True, "service": "bangbang-private",
                                     "storage": "sqlite", "schema": SCHEMA_VERSION, "instance": os.environ.get("BB_LAUNCH_ID", ""),
                                     "combat_acceleration": acceleration_status()})
+        if path == "/api/auth_config":
+            from bangbang.services import server_telemetry
+            maint = server_telemetry.get_maintenance(path=getattr(STORE, "path", None))
+            return self._json(200, {
+                "requireAccessKey": bool(STORE.require_access_key),
+                "maintenance": bool(maint.get("enabled")),
+                "maintenanceMessage": maint.get("message") or "",
+            })
         if path == "/api/roster_policy":
             from bangbang.persistence.roster_policy import policy_payload
             return self._json(200, policy_payload())
@@ -364,6 +537,11 @@ class Handler(SimpleHTTPRequestHandler):
             pkg_dirs = [d.package_dir for d in REGISTRY.custom_definitions() if d.package_dir]
             battle_cat, ui_cat = build_custom_catalogs(pkg_dirs)
             return self._json(200, battle_cat if path.endswith("battle_catalog.json") else ui_cat)
+        if path == "/api/organized_assets/overrides.json":
+            from bangbang.gameplay.tanks.semantic_assets import build_organized_overrides_payload
+            return self._json(200, {**build_organized_overrides_payload(), "battleFeatures": {"mapPings": True}})
+        if path.startswith("/organized-assets/"):
+            return self._serve_organized_asset(path)
         if path.startswith("/custom-tanks/"):
             return self._serve_custom_tank_asset(path)
         if path.startswith("/capi") or path == "/goodsshopquery.php" or path.lstrip('/').lower() in _CAPI_ROUTES:
@@ -398,6 +576,9 @@ class Handler(SimpleHTTPRequestHandler):
             path = urlparse(self.path).path
             if path.startswith('/api/admin/'):
                 return admin_buff.handle(self)
+            if tank_studio_routes.is_studio_path(path):
+                if tank_studio_routes.handle(self):
+                    return
             if path in ('/api/bots/get', '/api/bots/save'):
                 session = STORE.session_from_cookie(self._cookie())
                 if not session:
@@ -419,27 +600,82 @@ class Handler(SimpleHTTPRequestHandler):
                 except ValueError as exc:
                     return self._json(400, dict(success=False, message=str(exc)))
             if path == "/api/login":
+                client_ip = _client_ip(self)
+                if _LOGIN_LIMITER.is_limited(client_ip):
+                    self._drain_body()
+                    return self._json(429, {
+                        "success": False,
+                        "message": "Đăng nhập sai quá nhiều lần. Vui lòng chờ 1 phút rồi thử lại.",
+                        "requireAccessKey": bool(STORE.require_access_key),
+                    }, clear_cookie=True)
                 payload = self._read_json()
-                result = STORE.login(str(payload.get("username") or ""), str(payload.get("password") or ""))
+                result = STORE.login(
+                    str(payload.get("username") or ""),
+                    str(payload.get("password") or ""),
+                    str(payload.get("accessKey") or ""),
+                )
+                from bangbang.services import server_telemetry
+                maint = server_telemetry.get_maintenance(path=getattr(STORE, "path", None))
+                result["requireAccessKey"] = bool(STORE.require_access_key)
+                result["maintenance"] = bool(result.get("maintenance") or maint.get("enabled"))
+                result["maintenanceMessage"] = maint.get("message") or ""
                 if result.get("success"):
+                    _LOGIN_LIMITER.reset(client_ip)
                     cookie = result.pop("cookie")
                     return self._json(200, result, set_cookie=cookie)
+                if result.get("maintenance"):
+                    return self._json(503, result, clear_cookie=True)
+                _LOGIN_LIMITER.record_failure(client_ip)
                 return self._json(200, result, clear_cookie=True)
             if path == "/api/session":
                 self._drain_body()
+                from bangbang.services import server_telemetry
+                maint = server_telemetry.get_maintenance(path=getattr(STORE, "path", None))
+                require_key = bool(STORE.require_access_key)
                 result = STORE.refresh_from_cookie(self._cookie())
-                if result is None and AUTO_LOGIN_USER:
+                if result is None and AUTO_LOGIN_USER and not require_key:
                     auto = STORE.auto_login(AUTO_LOGIN_USER)
                     if auto is not None:
                         cookie = auto.pop("cookie")
+                        auto["requireAccessKey"] = require_key
+                        auto["maintenance"] = bool(maint.get("enabled"))
+                        auto["maintenanceMessage"] = maint.get("message") or ""
                         return self._json(200, auto, set_cookie=cookie)
                 if result is None:
-                    return self._json(200, {"success": False}, clear_cookie=True)
+                    return self._json(200, {
+                        "success": False,
+                        "requireAccessKey": require_key,
+                        "maintenance": bool(maint.get("enabled")),
+                        "maintenanceMessage": maint.get("message") or "",
+                    }, clear_cookie=True)
+                result["requireAccessKey"] = require_key
+                result["maintenance"] = bool(maint.get("enabled"))
+                result["maintenanceMessage"] = maint.get("message") or ""
                 return self._json(200, result)
             if path == "/api/logout":
                 self._drain_body()
                 STORE.logout_cookie(self._cookie())
                 return self._json(200, {"success": True}, clear_cookie=True)
+            if path == "/__internal/kick":
+                launch_id = os.environ.get("BB_LAUNCH_ID", "")
+                if self.client_address[0] not in ("127.0.0.1", "::1"):
+                    self._drain_body()
+                    self.send_error(403)
+                    return
+                payload = self._read_json()
+                if launch_id and not hmac.compare_digest(str(payload.get("instance") or ""), launch_id):
+                    self.send_error(403)
+                    return
+                from bangbang.network import ws_bridge
+                if payload.get("all_non_admin"):
+                    kicked = ws_bridge.kick_all(
+                        except_usernames={"admin"} if payload.get("allow_admin", True) else frozenset()
+                    )
+                elif isinstance(payload.get("username"), str) and payload["username"]:
+                    kicked = ws_bridge.kick_username(payload["username"])
+                else:
+                    kicked = 0
+                return self._json(200, {"ok": True, "kicked": kicked})
             if path == "/__local_stop":
                 launch_id = os.environ.get("BB_LAUNCH_ID", "")
                 if not HTML5_LOCAL_MODE or not launch_id or self.client_address[0] not in ("127.0.0.1", "::1"):
@@ -508,22 +744,41 @@ def main() -> None:
     parser.add_argument("--bind", default="0.0.0.0")
     parser.add_argument('--enable-admin-buff', action='store_true',
                         help='Explicitly enable loopback-only gift-mail admin; never grants on startup')
+    parser.add_argument('--enable-tank-studio', action='store_true',
+                        help='Explicitly enable loopback-only developer Tank Studio at /dev/tank-studio/')
     parser.add_argument('--admin-key-file', type=Path,
                         help='Private key file outside www; contents are never printed or logged')
     parser.add_argument("--auto-login-user", default="",
                         help="Auto-login local account when no session cookie is present")
+    parser.add_argument("--require-access-key", action="store_true",
+                        help="Require a 1:1 Access Key for account creation and every login (also BB_REQUIRE_ACCESS_KEY=1)")
+    parser.add_argument("--trust-proxy", action="store_true",
+                        help="Trust loopback X-Real-IP / X-Forwarded-For headers from local reverse proxy (also BB_TRUST_PROXY=1)")
     parser.add_argument("--log-level", choices=LEVELS, default="WARNING", type=str.upper,
                         help="WARNING by default; DEBUG also records raw TCP packets")
     args = parser.parse_args()
     if args.admin_key_file and not args.enable_admin_buff:
         parser.error('--admin-key-file requires --enable-admin-buff')
-    global AUTO_LOGIN_USER, HTML5_LOCAL_MODE
-    AUTO_LOGIN_USER = (args.auto_login_user or "").strip() or None
+    global AUTO_LOGIN_USER, HTML5_LOCAL_MODE, REQUIRE_ACCESS_KEY, TRUST_PROXY
+    global _SERVER_STARTED_AT, _HTTP_PORT, _NATIVE_PORT
+    REQUIRE_ACCESS_KEY = bool(args.require_access_key or os.environ.get("BB_REQUIRE_ACCESS_KEY") == "1")
+    TRUST_PROXY = bool(args.trust_proxy or os.environ.get("BB_TRUST_PROXY") == "1")
+    STORE.require_access_key = REQUIRE_ACCESS_KEY
+    AUTO_LOGIN_USER = None if REQUIRE_ACCESS_KEY else ((args.auto_login_user or "").strip() or None)
     HTML5_LOCAL_MODE = bool(args.html5_local)
+    _SERVER_STARTED_AT = time.time()
+    _HTTP_PORT = int(args.port)
+    _NATIVE_PORT = int(args.native_port)
     configure(args.log_level)
     initialize_acceleration()
     DATA.mkdir(parents=True, exist_ok=True)
     initialize()
+    from bangbang.services import server_telemetry
+    server_telemetry.initialize()
+    if REQUIRE_ACCESS_KEY:
+        from bangbang.services import access_keys
+        access_keys.initialize()
+        print('[auth] Access-key gate enabled (1 key = 1 account, session cookies)')
     from bangbang.services import character_service as characters
     characters.initialize()
     from bangbang.services import guild_service as guilds
@@ -536,6 +791,10 @@ def main() -> None:
         key_path = admin_buff.enable(args.admin_key_file)
         print('[admin] Local gift-mail admin: http://127.0.0.1:' + str(args.port) + '/admin/buff/')
         print('[admin] Operator key file (open locally, never share): ' + str(key_path))
+    if args.enable_tank_studio:
+        from bangbang.services import tank_studio
+        tank_studio.set_cli_enabled(True)
+        print('[dev] Tank Studio enabled (loopback-only): http://127.0.0.1:' + str(args.port) + '/dev/tank-studio/')
     start_side_servers(args.html5_local, args.native_port)
     if not args.html5_local:
         start_https(args.bind, args.https_port)
@@ -552,12 +811,36 @@ def main() -> None:
         log.error(f"[http] ERROR: Could not bind port {args.port}!")
         return
 
+    telemetry_stop = threading.Event()
+
+    def _telemetry_loop() -> None:
+        while True:
+            try:
+                snap = _telemetry_snapshot()
+                server_telemetry.record_player_sample(
+                    snap["online_count"],
+                    snap["in_battle_count"],
+                    0,
+                    path=getattr(STORE, "path", None),
+                )
+            except Exception:
+                pass
+            if telemetry_stop.wait(30.0):
+                break
+
+    threading.Thread(target=_telemetry_loop, name="bb-telemetry", daemon=True).start()
+
     log.info(f"[http] http://{args.bind}:{args.port}/  client_dist={CLIENT_DIST_DIR} assets={ASSETS_DIR}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         log.info("[http] stop")
     finally:
+        telemetry_stop.set()
+        try:
+            server_telemetry.record_player_sample(0, 0, 0, path=getattr(STORE, "path", None))
+        except Exception:
+            pass
         httpd.server_close()
         from bangbang.persistence.async_checkpoint import writer as _ckpt_writer
         from bangbang.persistence.storage import close_cached_connections

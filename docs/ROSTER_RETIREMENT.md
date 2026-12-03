@@ -35,7 +35,7 @@ All original IDs, source files (`server/bangbang/gameplay/tanks/*.py`), assets, 
 - **Client Policy (`client/src/gameplay/roster_policy.js`)**:
   - Single switch `RETIREMENT_ENABLED = true` controls `RETIRED_TANK_IDS` and `isRetiredTank(tankId)`.
   - Applied post-SHA-256 chain in `client/src/resources/ui_asset_registry.js` without editing baseline catalog JSONs.
-  - **Sync Warning:** Server (`roster_policy.py`) and client (`roster_policy.js`) currently store separate hardcoded lists with no runtime server-to-client synchronization; update both files and rebuild `client/dist/` together whenever toggling or editing the list.
+  - **Runtime Sync**: `GET /api/roster_policy` synchronizes the active/retired IDs from server [`roster_policy.py`](../server/bangbang/persistence/roster_policy.py) to client [`roster_policy.js`](../client/src/gameplay/roster_policy.js); still keep both defaults aligned and rebuild `client/dist/` when modifying the list.
 
 ---
 
@@ -60,9 +60,9 @@ All original IDs, source files (`server/bangbang/gameplay/tanks/*.py`), assets, 
    - `server/bangbang/engine/headless.py` (`SimulationWorld.reset`) samples bots from active `AI_TANKS` and rejects retired explicit `tank_id`s with `ValueError`.
 6. **PvE Scripted Encounters**:
    - `battle_runtime.tank_action_classes()` retains all 91 tank action classes and `client/src/gameplay/tank_registry.js` retains `NATIVE_TANK_IDS` for scene rendering, preserving scripted PvE encounters where retired tanks appear as NPCs/enemies.
-7. **Rework Plans ([`docs/REWORK_BATCH_01.md`](REWORK_BATCH_01.md))**:
+7. **Rework Plans ([`REWORK_BATCH_01.md`](REWORK_BATCH_01.md))**:
    - Cancelled planned reworks for Teddy Bear, Superman, Iron Man, and Apocalypse / Strike.
-   - Preserved approved Songoku and Luffy rework specifications unimplemented.
+   - Songoku and Luffy rework specifications are implemented locally with provisional tuning (M12 / M12.1).
 
 ---
 

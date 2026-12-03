@@ -1,8 +1,9 @@
 import {M6Assets} from './battle_catalog_loader.js';
+import {fetchCatalogJson, fetchCatalogWithSha256} from './catalog_cache.ts';
 import {isBattleMap as isPKMap} from '../gameplay/game_modes.js';
 import {loadPveCatalog} from './loaders/pve_companion_assets.js';
 import {loadM81319Tanks,mergeM81319Hud} from './loaders/tanks.js';
-import {hydrateM6Catalog} from './battle_catalog_loader.js';
+import {hydrateM6Catalog,imageAssets} from './battle_catalog_loader.js';
 import {loadPvePresentation,mergePveHud} from './loaders/pve_presentation.js';
 import {isPveMap} from '../network/codecs/pve_companion_protocol.js';
 import {loadM81328Icons,mergeM81328Hud} from './loaders/extra_icons.js';
@@ -13,6 +14,7 @@ import {loadM81333LacSkin,mergeM81333LacHud} from './loaders/lac_skin.js';
 import {loadM81334Skins,mergeM81334Hud} from './loaders/skin_pack_2.js';
 import {loadM81335Skins,mergeM81335Hud} from './loaders/skin_pack_3.js';
 import {loadM81338LevelLooks,mergeM81338LevelLooksHud,m81338VisualExternal} from './loaders/level_looks.js';
+import {loadOrganizedAssetOverrides,applyOrganizedAssetOverrides} from './loaders/custom_tanks.js';
 
 const LEGACY_HIT_LOGICAL = 'zh_CN/sound/tank/hitbody.mp3';
 const NATIVE_HIT_LOGICAL = 'zh_CN/sound/death/hitbody.mp3';
@@ -90,12 +92,10 @@ export class M7Assets extends M6Assets {
       const files = ['m71_kill_banner_catalog.json', 'm71_skill_name_catalog.json',
         'm72_status_catalog.json', 'm72_buff_texts.json'];
       const values = await Promise.all(files.map(async file => {
-        const response = await fetch(`./${file}`, {cache: 'no-store'});
-        if (!response.ok) throw new Error('Không tải được phần hiển thị bổ sung cho Robo.');
-        const bytes = await response.arrayBuffer();
-        this.roboExtensionHashes[file] = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-          .map(value => value.toString(16).padStart(2, '0')).join('');
-        return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
+        const {data, sha256} = await fetchCatalogWithSha256(`./${file}`, {
+          errorMessage: 'Không tải được phần hiển thị bổ sung cho Robo.'});
+        this.roboExtensionHashes[file] = sha256;
+        return data;
       }));
       return {killBannerCatalog: values[0], skillNameCatalog: values[1],
         statusCatalog: values[2], buffTextCatalog: values[3]};
@@ -105,51 +105,70 @@ export class M7Assets extends M6Assets {
 
   async loadRoboCatalog() {
     if (!this.roboCatalogTask) this.roboCatalogTask = (async () => {
-      const response = await fetch('./m7_robo_ui_catalog.json', {cache: 'no-store'});
-      if (!response.ok) throw new Error('Không tải được tài nguyên giao diện Robo.');
-      const bytes = await response.arrayBuffer();
-      this.roboCatalogSha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-        .map(value => value.toString(16).padStart(2, '0')).join('');
-      this.roboCatalogBytes = bytes.byteLength;
-      this.roboCatalog = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
-      const extra=await loadPveCatalog();
-      const presentation=await loadPvePresentation(extra.sha256);
-      mergePveHud(this.roboCatalog,hydrateM6Catalog(extra.catalog),presentation.catalog);
-      const tanks=await loadM81319Tanks();
-      mergeM81319Hud(this.roboCatalog,hydrateM6Catalog(tanks.catalog),extra.catalog.source.m6CatalogSha256);
-      const icons=await loadM81328Icons();
-      mergeM81328Hud(this.roboCatalog,icons.catalog,extra.catalog.source.m6CatalogSha256);
-      const boss=await loadWorldBossCatalog();
-      mergeWorldBossHud(this.roboCatalog,hydrateM6Catalog(boss.catalog),extra.catalog.source.m6CatalogSha256);
-      mergeM81331HudLocale(this.roboCatalog,await loadM81331Locale());
-      const lac=await loadM81333LacSkin();
-      await mergeM81333LacHud(this.roboCatalog,hydrateM6Catalog(lac.catalog),{
-        'm7_robo_ui_catalog.json':this.roboCatalogSha256,'m81314_assets_catalog.json':extra.sha256,'m81319_tanks_catalog.json':tanks.sha256});
-      const skins34=await loadM81334Skins();
-      await mergeM81334Hud(this.roboCatalog,hydrateM6Catalog(skins34.catalog),{
-        'm7_robo_ui_catalog.json':this.roboCatalogSha256,'m81314_assets_catalog.json':extra.sha256,
-        'm81319_tanks_catalog.json':tanks.sha256,'m81333_lac_skin_catalog.json':lac.sha256});
-      const skins35=await loadM81335Skins();
-      await mergeM81335Hud(this.roboCatalog,hydrateM6Catalog(skins35.catalog),{
-        'm7_robo_ui_catalog.json':this.roboCatalogSha256,'m81314_assets_catalog.json':extra.sha256,
-        'm81319_tanks_catalog.json':tanks.sha256,'m81333_lac_skin_catalog.json':lac.sha256,
-        'm81334_skins_catalog.json':skins34.sha256});
-      const levelLooks=await loadM81338LevelLooks();
-      await mergeM81338LevelLooksHud(this.roboCatalog,levelLooks.catalog,{
-        'm7_robo_ui_catalog.json':this.roboCatalogSha256,'m81319_tanks_catalog.json':tanks.sha256,
-        'm81335_skins_catalog.json':skins35.sha256});
+      const [
+        baseRobo,
+        extra,
+        tanks,
+        icons,
+        boss,
+        localeExtra,
+        lac,
+        skins34,
+        skins35,
+        levelLooks,
+        organizedOverrides,
+      ] = await Promise.all([
+        fetchCatalogWithSha256('./m7_robo_ui_catalog.json', {
+          errorMessage: 'Không tải được tài nguyên giao diện Robo.'}),
+        loadPveCatalog().then(async pve => ({pve, presentation: await loadPvePresentation(pve.sha256)})),
+        loadM81319Tanks(),
+        loadM81328Icons(),
+        loadWorldBossCatalog(),
+        loadM81331Locale(),
+        loadM81333LacSkin(),
+        loadM81334Skins(),
+        loadM81335Skins(),
+        loadM81338LevelLooks(),
+        loadOrganizedAssetOverrides(undefined, globalThis.fetch),
+      ]);
+      this.roboCatalogSha256 = baseRobo.sha256;
+      this.roboCatalogBytes = baseRobo.bytes;
+      this.roboCatalog = baseRobo.data;
+      const pve = extra.pve;
+      const presentation = extra.presentation;
+      mergePveHud(this.roboCatalog, hydrateM6Catalog(pve.catalog), presentation.catalog);
+      mergeM81319Hud(this.roboCatalog, hydrateM6Catalog(tanks.catalog), pve.catalog.source.m6CatalogSha256);
+      mergeM81328Hud(this.roboCatalog, icons.catalog, pve.catalog.source.m6CatalogSha256);
+      mergeWorldBossHud(this.roboCatalog, hydrateM6Catalog(boss.catalog), pve.catalog.source.m6CatalogSha256);
+      mergeM81331HudLocale(this.roboCatalog, localeExtra);
+      await mergeM81333LacHud(this.roboCatalog, hydrateM6Catalog(lac.catalog), {
+        'm7_robo_ui_catalog.json': this.roboCatalogSha256, 'm81314_assets_catalog.json': pve.sha256, 'm81319_tanks_catalog.json': tanks.sha256});
+      await mergeM81334Hud(this.roboCatalog, hydrateM6Catalog(skins34.catalog), {
+        'm7_robo_ui_catalog.json': this.roboCatalogSha256, 'm81314_assets_catalog.json': pve.sha256,
+        'm81319_tanks_catalog.json': tanks.sha256, 'm81333_lac_skin_catalog.json': lac.sha256});
+      await mergeM81335Hud(this.roboCatalog, hydrateM6Catalog(skins35.catalog), {
+        'm7_robo_ui_catalog.json': this.roboCatalogSha256, 'm81314_assets_catalog.json': pve.sha256,
+        'm81319_tanks_catalog.json': tanks.sha256, 'm81333_lac_skin_catalog.json': lac.sha256,
+        'm81334_skins_catalog.json': skins34.sha256});
+      await mergeM81338LevelLooksHud(this.roboCatalog, levelLooks.catalog, {
+        'm7_robo_ui_catalog.json': this.roboCatalogSha256, 'm81319_tanks_catalog.json': tanks.sha256,
+        'm81335_skins_catalog.json': skins35.sha256});
+      applyOrganizedAssetOverrides(this.roboCatalog, organizedOverrides, {surface: 'hud'});
+      const inspected = new WeakSet();
       const inspect = value => {
-        if (!value || typeof value !== 'object') return;
+        if (!value || typeof value !== 'object' || inspected.has(value)) return;
+        inspected.add(value);
         if (value.lazyPages) for (const page of value.pages || []) this.roboLazyPages.add(page.url);
         for (const [key, child] of Object.entries(value)) if (key !== 'frames' && child && typeof child === 'object') inspect(child);
       };
       inspect(this.roboCatalog.effects);
+      inspect(this.roboCatalog.portraits);
       return this.roboCatalog;
     })().catch(error => { this.roboCatalogTask = null; throw error; });
     return this.roboCatalogTask;
   }
 
-  async loadRoboImages(value, {pin = false} = {}) {
+  async loadRoboImages(value, {pin = false, scenePreload = false} = {}) {
     const images = new Map(), seen = new WeakSet();
     const visit = item => {
       if (!item || typeof item !== 'object' || seen.has(item)) return;
@@ -157,8 +176,9 @@ export class M7Assets extends M6Assets {
       if (typeof item.url === 'string' && /\.(png|jpe?g|webp)$/i.test(item.url)
           && /^[a-f0-9]{64}$/i.test(item.sha256 || '')) images.set(item.url, item);
       if (item.lazyPages) {
-        // A 5040-frame native portrait is paged. Only warm its first page;
-        // the HUD requests the current and next page at their actual phase.
+        // Keep the encoded pages in the HTTP cache. The HUD manages which
+        // pages of a long portrait stay decoded during play.
+        if (scenePreload) for (const page of item.pages || []) this.sceneAtlasPages.set(page.url, page);
         visit(item.pages?.[0] || item.asset);
         return;
       }
@@ -168,7 +188,7 @@ export class M7Assets extends M6Assets {
     };
     visit(value);
     const queue = [...images.values()];
-    await Promise.all(Array.from({length: Math.min(4, queue.length)}, async () => {
+    await Promise.all(Array.from({length: Math.min(8, queue.length)}, async () => {
       while (queue.length) {
         const asset = queue.shift();
         if (pin && !this.roboLazyPages.has(asset.url)) this.pinnedUrls.add(asset.url);
@@ -271,10 +291,12 @@ export class M7Assets extends M6Assets {
 
   async prepareScene(scene, accountId) {
     this.roboActive = false;
+    const isPk = isPKMap(scene.mapId);
+    const roboPreloadTask = isPk ? Promise.all([this.loadRoboCatalog(), this.loadRoboExtensions()]) : null;
     const prepared = await super.prepareScene(scene, accountId);
-    if (!prepared.supported || !isPKMap(scene.mapId)) return prepared;
+    if (!prepared.supported || !isPk) return prepared;
     const generation = this.sceneGeneration;
-    const [catalog, extensions] = await Promise.all([this.loadRoboCatalog(), this.loadRoboExtensions()]);
+    const [catalog, extensions] = await roboPreloadTask;
     const maps = {...catalog.maps,...prepared.catalog.pkPresentation?.maps,...prepared.catalog.modePresentation?.maps,
       ...prepared.catalog.pvePresentation?.maps,...prepared.catalog.worldBossPresentation?.maps};
     const map = maps[String(scene.mapId)];
@@ -285,23 +307,50 @@ export class M7Assets extends M6Assets {
       .map(binding => extensions.skillNameCatalog.resources[binding.logical]);
     const portraits = (scene.characters || []).map(character => catalog.portraits?.[String(m81338VisualExternal(character,character.externalId))])
       .filter(Boolean);
-    await this.loadRoboImages({bitmaps: catalog.bitmaps, namedBitmaps: catalog.namedBitmaps,
-      effects: Object.fromEntries(Object.entries(catalog.effects || {}).filter(([name]) => !name.startsWith('zh_CN/avatar/'))),
-      map, portraits, resources: catalog.resources, supplementIcons:catalog.pveSupplementIcons,
-      tanksSupplementIcons:catalog.m81319SupplementIcons,
-      auditedNativeIcons:catalog.m81328SupplementIcons,
-      worldBossIcons:catalog.m81330SupplementIcons,
-      microHeads: (scene.characters || []).map(character =>
-        prepared.catalog.tanks?.[String(character.tankId)]?.hudIcon).filter(Boolean)}, {pin: true});
-    await this.loadRoboImages({banner: extensions.killBannerCatalog.bitmaps, nameResources,
-      speedTrail: extensions.statusCatalog.speedTrail}, {pin: true});
-    await this.prepareNativeHitSound(extensions.statusCatalog.nativeHitSound, generation);
+    const portraitAnimations = portraits.map(row => row.animation || catalog.effects?.[row.effect]).filter(Boolean);
+    const mapId = Number(scene.mapId);
+    const showModeGauges = [7, 9, 10, 12, 14, 37, 50, 70, 169, 170].includes(mapId);
+    const isPveOrBoss = (Number(scene.roomType) === 4 && isPveMap(scene.mapId)) || isWorldBossScene(scene);
+    const hasM81319 = [10000094, 10000097, 10000113].some(id => roster.has(id));
+    const openingWorldEffects = ['self_tank_arrow', 'self_mark', 'life_green', 'life_yellow', 'life_red', 'life_blue', 'life_warn'];
+    const worldImages = openingWorldEffects.flatMap(name => {
+      const effect = catalog.effects?.[name];
+      return imageAssets(effect, effect);
+    });
+    const worldAssets = [map.airMarker, map.minimap, ...worldImages,
+      ...['img_mp_bg.png', 'img_mp_bar.png'].map(name => catalog.assets?.[`zh_CN/gui_summer/controls/gameplay/${name}`]),
+      ...nameResources.flatMap(row => imageAssets(row, row?.derived || row))].filter(Boolean);
+    await Promise.all([
+      this.loadRoboImages({
+        bitmaps: catalog.bitmaps,
+        namedBitmaps: catalog.namedBitmaps,
+        effects: Object.fromEntries(Object.entries(catalog.effects || {}).filter(([name]) =>
+          !name.startsWith('zh_CN/avatar/') && (showModeGauges || !name.startsWith('m8134_')))),
+        map,
+        worldAssets,
+        portraits,
+        portraitAnimations,
+        skillIcons: prepared.skillIds.map(id => catalog.skills?.[String(id)]).filter(Boolean),
+        resources: catalog.resources,
+        ...(isPveOrBoss ? {supplementIcons: catalog.pveSupplementIcons} : {}),
+        ...(hasM81319 ? {tanksSupplementIcons: catalog.m81319SupplementIcons} : {}),
+        auditedNativeIcons: catalog.m81328SupplementIcons,
+        ...(isWorldBossScene(scene) ? {worldBossIcons: catalog.m81330SupplementIcons} : {}),
+        microHeads: (scene.characters || []).map(character =>
+          prepared.catalog.tanks?.[String(character.tankId)]?.hudIcon).filter(Boolean),
+      }, {pin: true, scenePreload: true}),
+      this.loadRoboImages({
+        banner: extensions.killBannerCatalog.bitmaps,
+        nameResources,
+        speedTrail: extensions.statusCatalog.speedTrail,
+      }, {pin: true}),
+      this.prepareNativeHitSound(extensions.statusCatalog.nativeHitSound, generation),
+    ]);
     let pveBossCatalog = null;
-    if (Number(scene.roomType) === 4 && isPveMap(scene.mapId) || isWorldBossScene(scene)) {
+    if (isPveOrBoss) {
       if (!this.pveBossCatalogTask) this.pveBossCatalogTask = (async () => {
-        const response = await fetch('./m81315_pve_hud_catalog.json', {cache: 'no-store'});
-        if (!response.ok) throw new Error('Không tải được thanh HP boss PvE gốc.');
-        const value = await response.json();
+        const value = await fetchCatalogJson('./m81315_pve_hud_catalog.json', {
+          errorMessage: 'Không tải được thanh HP boss PvE gốc.'});
         if (value.schemaVersion !== 1 || value.scope !== 'native-solo-pve-boss-hud'
           || value.bossBar?.frames?.length !== 100 || value.bossBar.width !== 458
           || value.bossBar.height !== 33 || value.source?.swf?.sha256 !==
@@ -315,10 +364,10 @@ export class M7Assets extends M6Assets {
     }
     if (generation !== this.sceneGeneration) throw new Error('Giao diện thuộc trận trước đã đóng.');
     this.roboActive = true;
-    const graphicsWarmUrls = pveBossCatalog
-      ? [...new Set([...(prepared.graphicsWarmUrls || []), ...pveBossCatalog.bossBar.assets.map(asset => asset.url)])]
-      : prepared.graphicsWarmUrls;
-    return {...prepared, graphicsWarmUrls, roboHudCatalog: {...catalog, maps, localizedText: {
+    const graphicsWarmUrls = [...new Set([...(prepared.graphicsWarmUrls || []),
+      ...worldAssets.map(asset => asset.url), ...(pveBossCatalog?.bossBar.assets || []).map(asset => asset.url)])];
+    const graphicsPriorityUrls = [...(prepared.graphicsPriorityUrls || []), ...worldAssets.map(asset => asset.url)];
+    return {...prepared, graphicsWarmUrls, graphicsPriorityUrls, roboHudCatalog: {...catalog, maps, localizedText: {
       ...catalog.localizedText, ...extensions.buffTextCatalog.localizedText}}, pveBossCatalog, ...extensions};
   }
 

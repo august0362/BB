@@ -1,24 +1,55 @@
-# Generated local files; the bundled main database is intentionally included.
+# Local runtime databases, secrets, logs, and state (never commit)
+/data/*.sqlite3*
 /data/admin_buff.key
+/data/*.key
+/data/vie_admin_credentials.txt
+/data/*credentials*.txt
 /data/certs/
 /data/packet_log/
-/data/*.sqlite3-wal
-/data/*.sqlite3-shm
-/data/*.sqlite3-journal
-/runtime/state/
+/runtime/
+.env
+.env.*
+!.env.example
 *.log
 *.pid
-__pycache__/
-*.pyc
+*.tmp
+*.bak
+
+# Python, test, and tooling caches
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+/graphify-out/
+/.graphifyignore
 .work/
 .dist/
-# Large runtime assets, build artifacts, and legacy flash/protocol dumps.
+
+# Compiled native extensions (keep C++ source and build_manifest.json tracked)
+/server/native/*.dll
+/server/native/*.pyd
+/server/native/*.so
+/server/native/*.obj
+/server/native/*.o
+/server/native/*.lib
+/server/native/*.exp
+
+# Large runtime assets, frontend dependencies/builds, and legacy dumps
 /assets/
 /client/node_modules/
 /client/dist/
+/client/.vite/
 /flash/
 /protocol_*.json
-/data/*test*.sqlite3
 /tests/*.sqlite3*
 /benchmarks/results/*.sqlite3*
 **/provenance/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

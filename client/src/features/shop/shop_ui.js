@@ -16,7 +16,7 @@ const label=value=>typeof value==='string'&&value.length<=10000;
 export function validShopIcon(value){
   if(!object(value)||typeof value.url!=='string')return false;
   const canonicalUrl=stripAppRootPrefix(value.url);
-  if(!/^\/(?:html5|rez)\/[A-Za-z0-9_./-]+\.(?:png|webp|jpg|jpeg|gif)$/.test(canonicalUrl)
+  if(!/^\/(?:html5|rez|organized-assets)\/[A-Za-z0-9_./-]+\.(?:png|webp|jpg|jpeg|gif)$/.test(canonicalUrl)
     ||canonicalUrl.includes('..')||!whole(value.width,1,16384)||!whole(value.height,1,16384)
     ||typeof value.sha256!=='string'||!(/^[a-f0-9]{64}$/).test(value.sha256))return false;
   const f=value.frame;
@@ -119,7 +119,7 @@ export function renderNormalShopGoods(ui,body){
     card.dataset.goodsId=String(offer.goodsId);card.dataset.itemId=String(offer.itemId);
     card.append(panelArt(ui,P+'shop/bigGoodsCard.png',-2,-2));
     const title=nativeLabel(name,10,13,230,27,{align:'center',className:'m84-shop-card-name'});title.title=name;card.append(title);
-    const icon=normalShopIcon(offer.icon,name);
+    const icon=normalShopIcon(ui.assets?.resolveShopOfferIcon?.(offer)||offer.icon,name);
     if(icon)card.append(at(icon,45,52,160,140));
     else if(offer.grantKind==='tank'&&ui.assets?.portraitForTank)card.append(at(ui.assets.portraitForTank({tankId:offer.itemId,level:1},{size:140,animate:false,clearEffect:true}),55,52,140,140));
     const description=at(element('p',nativeText(offer.description||''),'m81345-shop-description'),17,199,216,57);description.title=description.textContent;card.append(description);
@@ -206,7 +206,7 @@ export function renderNormalShopConfirmation(ui,value){
     if(pending.invalid)body.append(note('Không đọc được bản ghi cục bộ. Giữ nguyên dữ liệu trình duyệt để kiểm tra.','error'));
     primary=button('Kiểm tra kết quả',()=>runDialog(ui,value,'status'),'normal-shop-reconcile',!!pending.invalid||!canRecover(ui));
   }else if(value.stage!=='done'&&value.mode!=='recover'){
-    const icon=value.mode==='buy'?value.goods.icon:normalShopOffer(ui,value.item.templateId)?.icon,hero=element('div',null,'m81345-shop-hero');
+    const rawIcon=value.mode==='buy'?value.goods.icon:normalShopOffer(ui,value.item.templateId)?.icon,icon=ui.assets?.resolveShopOfferIcon?.({icon:rawIcon})||rawIcon,hero=element('div',null,'m81345-shop-hero');
     if(icon){const image=normalShopIcon(icon,'','',82,82);if(image)hero.append(image);}
     const info=element('div');
     if(value.mode==='buy')info.append(note(nativeText(value.goods.description||'')));

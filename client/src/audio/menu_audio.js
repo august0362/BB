@@ -32,9 +32,8 @@ export class M82MenuAudio {
       this.applyAudioPreferences(settings.audio);
     });
     this.onGesture=()=>{if(!this.active||this.disposed)return;this.unlocked=true;this.sync();};
-    this.onClick=event=>{const button=event.target?.closest?.('button');if(button&&!button.disabled&&this.host?.contains(button))this.effect('common');};
     this.onVisibility=()=>{this.sync();if(globalThis.document?.hidden)this.stopEffects();};
-    host?.addEventListener('pointerdown',this.onGesture,{capture:true});host?.addEventListener('keydown',this.onGesture,{capture:true});host?.addEventListener('click',this.onClick,{capture:true});
+    host?.addEventListener('pointerdown',this.onGesture,{capture:true});host?.addEventListener('keydown',this.onGesture,{capture:true});
     globalThis.document?.addEventListener('visibilitychange',this.onVisibility);
     this.ready=typeof globalThis.document==='undefined'?Promise.resolve():fetch('./m82_audio_catalog.json',{cache:'no-store'}).then(async response=>{
       if(!response.ok)throw new Error('Audio catalog unavailable');this.catalog=await response.json();if(!this.disposed)this.sync();
@@ -66,6 +65,8 @@ export class M82MenuAudio {
   canPlay(){return !this.disposed&&this.active&&this.unlocked&&!globalThis.document?.hidden;}
   track() {
     const key=this.catalog?.screens?.[this.screen]??this.catalog?.phases?.[this.phase];
+    // gameroom.mp3 is a half-second cue; looping it produces a repetitive buzz.
+    if(key==='room')return null;
     return key?this.catalog?.assets?.[key]:null;
   }
   sync() {
@@ -83,7 +84,7 @@ export class M82MenuAudio {
     if(!this.canPlay()||gain<=0){this.music.pause();return;}
     if(this.music.paused){const current=this.music;current.play().then(()=>{if(this.disposed||current!==this.music||!this.canPlay()||effectiveMusicGain(this.preferences)<=0)current.pause();else this.stats.musicStarts++;}).catch(()=>{this.stats.blocked++;});}
   }
-  effect(key='common') {
+  effect(key) {
     const gain=effectiveUiSfxGain(this.preferences);
     if(!this.canPlay()||gain<=0||this.voices.size>=4)return;
     const asset=this.catalog?.assets?.[key];if(!asset||typeof globalThis.Audio!=='function')return;
@@ -94,5 +95,5 @@ export class M82MenuAudio {
   }
   stopEffects(){for(const voice of this.voices){voice.pause();voice.removeAttribute('src');voice.load();}this.voices.clear();}
   snapshot(){return {...this.preferences,effectiveMusicGain:effectiveMusicGain(this.preferences),effectiveSfxGain:effectiveUiSfxGain(this.preferences),active:this.active,unlocked:this.unlocked,screen:this.screen,musicUrl:this.musicUrl,musicPaused:this.music?.paused??true,musicTime:this.music?.currentTime||0,voices:this.voices.size,storageSaved:this.storageSaved,...this.stats};}
-  dispose(){this.disposed=true;this.unsubscribeSettings?.();this.unsubscribeSettings=null;this.host?.removeEventListener('pointerdown',this.onGesture,{capture:true});this.host?.removeEventListener('keydown',this.onGesture,{capture:true});this.host?.removeEventListener('click',this.onClick,{capture:true});globalThis.document?.removeEventListener('visibilitychange',this.onVisibility);if(this.music){this.music.pause();this.music.removeAttribute('src');this.music.load();}this.music=null;this.stopEffects();}
+  dispose(){this.disposed=true;this.unsubscribeSettings?.();this.unsubscribeSettings=null;this.host?.removeEventListener('pointerdown',this.onGesture,{capture:true});this.host?.removeEventListener('keydown',this.onGesture,{capture:true});globalThis.document?.removeEventListener('visibilitychange',this.onVisibility);if(this.music){this.music.pause();this.music.removeAttribute('src');this.music.load();}this.music=null;this.stopEffects();}
 }

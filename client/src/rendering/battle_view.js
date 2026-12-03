@@ -16,7 +16,7 @@ import {actorAppearance, aiNpcTemplate, actorLifeBarVisible, mapNpcDisplayTempla
   nativeNpcImageField} from './tank_appearance.js';
 import {distanceFrame, nativeLinkRotation, NativeScreenShake} from './visual_math.js';
 import {NativeBattleAudio} from '../audio/battle_audio.js';
-import {RoboCamera} from './robo_camera.js';
+import {mapCameraCenter, RoboCamera} from './robo_camera.js';
 import {RoboHud} from './robo_hud.js';
 import {RoboWorld} from './robo_world.js';
 import {NativeBodyDisplay} from './body_display.js';
@@ -29,7 +29,7 @@ import {nativeHaloBuffVector, nativeHaloSample} from './battle_halo.js';
 import {BattleRenderRecovery, battleReloadUrl} from '../diagnostics/battle_recovery.js';
 import {M86Postmatch} from '../features/postmatch/postmatch.js';
 import {portalFrame} from '../gameplay/pk_maps.js';
-import {battleMapName as pkMapName,battleObjectiveText as pkObjectiveText,isPracticeRoom} from '../gameplay/game_modes.js';
+import {battleMapName as pkMapName,battleObjectiveText as pkObjectiveText,canSurrenderBattle,isPracticeRoom} from '../gameplay/game_modes.js';
 import {drawNativeFlags} from './objectives.js';
 import {drawNativeTargeting} from './targeting_overlay.js';
 import {drawCompanion} from './companion_render.js';
@@ -38,7 +38,11 @@ import {isPveMap} from '../network/codecs/pve_companion_protocol.js';
 import {isWorldBossScene,WORLD_BOSS_MAP} from '../network/codecs/world_boss_protocol.js';
 import {drawWorldBossHud} from './worldboss_hud.js';
 import {nativeSequenceAdditive} from './visual_fixes.js';
+import {songokuAura, songokuEvolutionStatus, songokuEvolutionText, songokuKiBurstTexture, songokuKiScale, songokuStage} from './songoku_visuals.js';
+import {luffyAuras, luffyGear, luffyGroundRing, luffyProjectile, luffyRText, luffyStatus} from './luffy_visuals.js';
 import {actorHasIndomitable, INDOMITABLE_RADIUS_UNITS} from '../resources/loaders/m10a_combat_overlay.js';
+import {minimapBounds} from '../gameplay/tactical_ping.js';
+import {TacticalPings} from './tactical_pings.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -74,7 +78,8 @@ export class BattleView {
     const generation=this.client.generation,sceneGeneration=this.store.sceneGeneration;
     const current=()=>generation===this.client.generation&&scene===this.client.state.play.scene
       &&sceneGeneration===this.store.sceneGeneration;
-    await this.surface.prepareTextures(prepared.graphicsWarmUrls,this.store.images,{current,progress});
+    await this.surface.prepareTextures(prepared.graphicsWarmUrls,this.store.images,
+      {current,progress,priorityUrls:prepared.graphicsPriorityUrls});
     if(!current())throw new DOMException('Đợt tải trận đã thay đổi.','AbortError');
     return prepared;
   }
@@ -138,6 +143,7 @@ export class BattleView {
     this.input = new BattleInput({canvas: this.canvas, client,
       worldPoint: (x, y) => this.worldPoint(x, y), getGeometry: () => this.geometry,
       onMessage: text => this.message(text)});
+    this.tacticalPings = new TacticalPings($('battle-map-pings'), this);
     this.postmatch = new M86Postmatch({host: $('battle-stage'), client,
       releaseInput: () => this.input.releaseAll(),
       playSound: (resource, position, options) => this.playSound(resource, position, options)});
@@ -153,6 +159,7 @@ export class BattleView {
       onPortraitHover: accountId => this.input.hoverPortrait(accountId),
       portraitCopyAvailability: (accountId, now) => this.input.portraitCopyAvailability(accountId, now),
       onExit: () => this.run(async () => { this.input.releaseAll(); await client.leaveRoom(); }),
+      onSurrender: () => this.openSurrenderModal?.(),
       onSettings: () => {
         if(this.onOpenSettings){this.input.releaseAll('settings');this.onOpenSettings();return;}
         this.input.releaseAll(); $('robo-settings').hidden = !$('robo-settings').hidden;
@@ -210,20 +217,63 @@ export class BattleView {
       this.input.releaseAll(); window.location.reload();
     });
     $('robo-settings-close').onclick = () => { $('robo-settings').hidden = true; this.input.activate(); };
+    this.openSurrenderModal = () => {
+      const state = this.client.combat;
+      const room = this.client.state.play.room;
+      if (!clientReady(this.client.state) || !canSurrenderBattle(state, room)) return;
+      this.input.releaseAll();
+      $('battle-surrender-desc').textContent = Number(state.roomType) === 4
+        ? 'Lượt PvE này sẽ kết thúc với kết quả thất bại.'
+        : 'Với trận có nhiều người trong đội, cần đa số đồng ý để đầu hàng.';
+      if ($('robo-settings')) $('robo-settings').hidden = true;
+      if ($('battle-surrender-modal')) $('battle-surrender-modal').hidden = false;
+      $('battle-surrender-cancel').focus();
+    };
+    const closeSurrenderModal = () => {
+      if ($('battle-surrender-modal')) $('battle-surrender-modal').hidden = true;
+    };
+    if ($('battle-surrender')) $('battle-surrender').onclick = () => this.openSurrenderModal();
+    if ($('robo-surrender')) $('robo-surrender').onclick = () => this.openSurrenderModal();
+    if ($('battle-surrender-cancel')) $('battle-surrender-cancel').onclick = () => {
+      closeSurrenderModal(); this.input.activate();
+    };
+    if ($('battle-surrender-confirm')) $('battle-surrender-confirm').onclick = () => run(async () => {
+      closeSurrenderModal();
+      await client.surrenderBattle(1);
+      if (client.canControl()) this.input.activate();
+    });
     $('robo-exit').onclick = () => run(async () => {
       this.input.releaseAll(); $('robo-settings').hidden = true; await client.leaveRoom();
     });
     window.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && this.roboActive) $('robo-settings').hidden = true;
-    });
-    const unlockRoboSound = () => {
-      if (this.roboActive && this.roboSoundWanted && this.input.active && !this.audio.enabled) {
-        this.audio.setEnabled(true).catch(error => this.message(error.message));
+      if (event.key === 'Escape') {
+        if ($('battle-surrender-modal') && !$('battle-surrender-modal').hidden) {
+          closeSurrenderModal(); this.input.activate();
+        }
+        if (this.roboActive) $('robo-settings').hidden = true;
       }
+    });
+    const updateSoundLabels = () => {
+      const label = this.audio.enabled && this.roboSoundWanted ? 'Tắt âm thanh' : 'Bật âm thanh';
+      if ($('battle-sound')) {
+        $('battle-sound').textContent = label;
+        $('battle-sound').setAttribute('aria-pressed', String(this.audio.enabled && this.roboSoundWanted));
+      }
+      if ($('robo-sound')) $('robo-sound').textContent = label;
+      this.roboHud?.updateSoundButton?.(this.audio.enabled && this.roboSoundWanted);
     };
-    this.canvas.addEventListener('pointerdown', unlockRoboSound);
+    const unlockBattleSound = () => {
+      if ($('battle-panel').hidden || !this.roboSoundWanted || this.audio.enabled) return;
+      this.audio.setEnabled(true).then(() => {
+        updateSoundLabels();
+      }).catch(() => {
+        // Autoplay restriction before valid user gesture; retry cleanly on next gesture.
+      });
+    };
+    this.canvas.addEventListener('pointerdown', unlockBattleSound);
+    this.canvas.addEventListener('mousedown', unlockBattleSound);
     window.addEventListener('keydown', event => {
-      if (this.input.movementMap?.[event.code] || /^(Key[WASDER]|Space|Arrow(Up|Down|Left|Right))$/.test(event.code)) unlockRoboSound();
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) unlockBattleSound();
     });
     this.roboHud.setHudMode(this.settings.gameplay.hudMode);
     this.unsubscribeSettings = this.settingsStore.subscribe(settings => this.applyGameSettings(settings));
@@ -233,7 +283,7 @@ export class BattleView {
       node.onpointerenter=()=>{pointerInside=true;this.input.hoverSkill(Number(node.dataset.skillSlot));};
       node.onpointerleave=node.onpointercancel=()=>{pointerInside=false;this.input.hoverSkill(null);};
       node.onfocus=()=>this.input.hoverSkill(Number(node.dataset.skillSlot));
-      // A HUD click focuses the canvas to cast. That focus change must not
+      // A HUD click focuses the canvas to aim. That focus change must not
       // cancel an inspection while the pointer is still over the skill.
       node.onblur=()=>{if(!pointerInside)this.input.hoverSkill(null);};
     }
@@ -241,6 +291,8 @@ export class BattleView {
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe($('battle-stage'));
     this.drawSequence = this.drawSequence.bind(this);
+    this.drawLuffyGroundRing = this.drawLuffyGroundRing.bind(this);
+    this.drawSongokuBurst = this.drawSongokuBurst.bind(this);
     this.frame = this.frame.bind(this); this.raf = requestAnimationFrame(this.frame);
   }
 
@@ -268,6 +320,7 @@ export class BattleView {
       this.resize();
     }
     if (!inScene) {
+      this.tacticalPings.clear();
       this.recovery.clear(); this.error = null;
       this.setRoboActive(false); this.roboWorld.clear(); this.roboHud.clear();
       this.geometry = null; this.prepared = null; this.combatSeen = null;
@@ -280,6 +333,9 @@ export class BattleView {
       this.effects.reset(); this.sceneItems.reset();
       this.surface.clear(); this.context.clearRect(0, 0, this.width || 1, this.height || 1);
       $('battle-result').hidden = true; this.resultSeen = null; this.resultViewport = null;
+      if ($('battle-surrender-modal')) $('battle-surrender-modal').hidden = true;
+      if ($('battle-surrender')) $('battle-surrender').hidden = true;
+      if ($('robo-surrender')) $('robo-surrender').hidden = true;
       this.postmatch.reset();
       this.audio.stopAll(); this.shake.reset(); this.shakeOffset = {x: 0, y: 0};
       this.linkFrames.clear(); this.linkDiagnostics = []; this.mapNpcDiagnostics.clear();
@@ -327,6 +383,8 @@ export class BattleView {
     this.roboSoundWanted = wanted;
     if (!wanted && this.audio.enabled) {
       this.audio.setEnabled(false).catch(() => {});
+    } else if (wanted && !this.audio.enabled && this.audio.context?.state === 'running') {
+      this.audio.setEnabled(true).catch(() => {});
     }
     const soundLabel = this.audio.enabled && wanted ? 'Tắt âm thanh' : 'Bật âm thanh';
     if ($('battle-sound')) {
@@ -436,26 +494,31 @@ export class BattleView {
         return;
       }
       this.culledSprites = 0;
-      const settingsModalOpen = !!document.querySelector('.m85-settings-surface') || !$('robo-settings').hidden;
-      if (this.roboActive) {
-        this.roboWorld.drawn.spawnArrow = false;
-        const inputLife = `${self.objectId}:${self.lifeEpoch}`;
-        if (!self.dead && this.roboInputLife !== inputLife && this.client.canControl()
-            && !settingsModalOpen && !document.hidden && document.hasFocus()) {
-          this.input.activate(now); this.roboInputLife = inputLife;
-        }
+      const settingsModalOpen = !!document.querySelector('.m85-settings-surface')
+        || !$('robo-settings').hidden
+        || ($('battle-surrender-modal') && !$('battle-surrender-modal').hidden);
+      if (this.roboActive) this.roboWorld.drawn.spawnArrow = false;
+      const inputLife = `${self.objectId}:${self.lifeEpoch}`;
+      if (!self.dead && !state.result && this.roboInputLife !== inputLife && this.client.canControl()
+          && !settingsModalOpen && !document.hidden && document.hasFocus()) {
+        this.input.activate(now); this.roboInputLife = inputLife;
       }
       const spectator = this.spectator.update(state, now);
       const followed = state.actors[String(spectator.followObjectId)] || self;
-      const position = visualPosition(followed, now), zoom = this.camera.zoom;
+      const cameraSubject = `${followed.objectId}:${followed.lifeEpoch}`;
+      if (this.cameraSubject !== cameraSubject || this.input.direction() !== 8 || state.result) {
+        this.tacticalPings.followTank();
+      }
+      this.cameraSubject = cameraSubject;
+      const pan = this.tacticalPings.cameraTarget;
+      const position = pan || visualPosition(followed, now), zoom = this.camera.zoom;
       if (this.roboActive) {
-        const native = this.roboCamera.follow(position.x, position.y);
+        const native = pan ? this.roboCamera.panTo(position.x, position.y)
+          : this.roboCamera.follow(position.x, position.y);
         this.camera.x = native.centerX; this.camera.y = native.centerY; this.camera.zoom = native.zoom;
       } else {
-        this.camera.x = clamp(position.x, Math.min(this.width / zoom / 2, this.geometry.width / 2),
-          Math.max(this.geometry.width - this.width / zoom / 2, this.geometry.width / 2));
-        this.camera.y = clamp(position.y, Math.min(this.height / zoom / 2, this.geometry.height / 2),
-          Math.max(this.geometry.height - this.height / zoom / 2, this.geometry.height / 2));
+        this.camera.x = mapCameraCenter(position.x, this.width / zoom, this.geometry.width);
+        this.camera.y = mapCameraCenter(position.y, this.height / zoom, this.geometry.height);
       }
       this.input.tick(now);
       const events = takeCombatEffects(state);
@@ -493,7 +556,11 @@ export class BattleView {
       this.drawMap();
       this.effects.draw('map-base', now, this.drawSequence);
       drawNativeFlags(this,state,now);
-      this.effects.draw('below-actors', now, this.drawSequence);
+      const visibleActor = id => {
+        const actor = state.actors[String(id)];
+        return actor && this.geometry.visibleToSelf(actor, state, now) ? actor : null;
+      };
+      this.effects.draw('below-actors', now, this.drawSequence, visibleActor, this.drawLuffyGroundRing);
       this.drawProjectiles(state, now, 'below-actors');
       this.drawPortals(state, now);
       // ActiveObjectLayer puts itemLayer under tankLayer. Native zero-HP
@@ -532,7 +599,7 @@ export class BattleView {
       for (const object of underSky.sort((a, b) => a.y - b.y || a.x - b.x)) this.drawNpc(object, now);
       if (this.prepared.map.sky) this.drawMapImage(this.prepared.map.sky);
       this.drawProjectiles(state, now, 'above-actors');
-      this.effects.draw('above-actors', now, this.drawSequence);
+      this.effects.draw('above-actors', now, this.drawSequence, visibleActor, null, this.drawSongokuBurst);
       this.skillNames?.draw(now, this.drawSequence);
       this.drawLinkBuffs(state, now);
       drawNativeFlags(this,state,now,true);
@@ -563,6 +630,7 @@ export class BattleView {
       }
       this.syncEngineSounds(actors, state, now);
       this.drawOverlays(actors, state, now);
+      this.tacticalPings.render(state, now, settingsModalOpen);
       this.pveBossHud.draw(this, state);
       drawWorldBossHud(this,state,now);
       if (this.roboActive) this.store.beginRoboHudFrame();
@@ -964,6 +1032,12 @@ export class BattleView {
       this.positions.get(actor.objectId).cannonAngle = cannon;
       this.positions.get(actor.objectId).nativeCannon = nativeCannon;
     }
+    const charge = actor.readyCast && (actor.readyCast.skillId === catalog.songokuCombat?.space
+      || actor.readyCast.skillId === catalog.luffyCombat?.space) && actor.lastSkillAim;
+    if (charge) {
+      cannon = angle(charge.startX, charge.startY, charge.x, charge.y);
+      this.positions.get(actor.objectId).cannonAngle = cannon;
+    }
     const presentation = this.roboActive ? nativeSkillPresentation(actor, catalog.buffs, now,
       {ctank}) : {componentScale: 1, objectScale: 1};
     this.positions.get(actor.objectId).presentation = presentation;
@@ -1016,12 +1090,24 @@ export class BattleView {
   }
 
   drawBuffs(actor, position, facing, cannon, now, bottom, alpha, staticNpc = false) {
+    const {luffyV2, luffyCombat} = this.prepared.catalog;
+    if (bottom) for (const cue of luffyAuras(luffyCombat, luffyV2, actor, now)) {
+      if (cue.radiusX != null) this.drawLuffyGroundRing({...cue, x: position.x, y: position.y, alpha: alpha * cue.alpha});
+      else this.drawSequence(cue.sequence, cue.index, position.x, position.y, 0, alpha * cue.alpha);
+    }
+    const stage = songokuStage(actor);
+    const aura = songokuAura(this.prepared.catalog.songokuV2, stage);
+    if (aura && !bottom && !actor.dead) {
+      const index = Math.floor(now / aura.frameMs) % aura.frames.length;
+      this.drawSequence(aura, index, position.x, position.y, 0, alpha, {autoCenter: true});
+    }
     const unique = new Map();
     for (const buff of nativeHaloBuffVector(actor, this.client.combat, this.prepared)) {
       const old = unique.get(buff.templateId);
       if (!old || buff.receivedAt < old.receivedAt) unique.set(buff.templateId, buff);
     }
     for (const buff of unique.values()) {
+      if (aura && (buff.templateId === 316310 + stage || [316131, 316132, 316133].includes(buff.templateId))) continue;
       const row = this.prepared.catalog.buffs[String(buff.templateId)];
       // Both CTank and ordinary AINpcObject route qualifying speed buffs to
       // the native body child. Their generic szBuffSwf branch is not executed.
@@ -1155,6 +1241,24 @@ export class BattleView {
     return canvas;
   }
 
+  drawLuffyGroundRing({x, y, radiusX, radiusY, alpha}) {
+    if (alpha <= 0) return;
+    const screen = this.screenPoint(x, y);
+    const {image, width, height} = luffyGroundRing(radiusX, radiusY);
+    this.surface.draw(image, {sw: image.width, sh: image.height, x: screen.x, y: screen.y,
+      width: width * this.camera.zoom, height: height * this.camera.zoom, alpha});
+  }
+
+  drawSongokuBurst({x, y, radius, stage, alpha, rotation = 0}) {
+    if (alpha <= 0) return;
+    const image = songokuKiBurstTexture(stage);
+    if (!image) return;
+    const screen = this.screenPoint(x, y);
+    const size = radius * 2 * this.camera.zoom;
+    this.surface.draw(image, {sw: image.width, sh: image.height, x: screen.x, y: screen.y,
+      width: size, height: size, rotation, alpha, additive: true});
+  }
+
   drawIndomitableAuras(actors, state, now) {
     this.indomitableDiagnostics = [];
     const selfCamp = state.actors[String(state.selfObjectId)]?.camp;
@@ -1256,7 +1360,9 @@ export class BattleView {
     for (const bullet of Object.values(state.projectiles)) {
       const exhibit = bulletExhibit(this.prepared.catalog, bullet, state);
       if (!exhibit || exhibitLifecycle(exhibit).layer !== layer) continue;
-      const sequence = resourceSequence(this.store, exhibit.resources?.szBulletImage, {kind: 'bullet', exhibit});
+      const {luffyV2, luffyCombat} = this.prepared.catalog;
+      const fist = luffyProjectile(luffyCombat, luffyV2, bullet.templateId);
+      const sequence = fist?.sequence || resourceSequence(this.store, exhibit.resources?.szBulletImage, {kind: 'bullet', exhibit});
       const destination = projectileDestination(bullet, this.prepared.catalog.skills[String(bullet.templateId)], this.geometry);
       const position = visualProjectilePosition(bullet, now, destination);
       if (!sequence) {
@@ -1288,7 +1394,8 @@ export class BattleView {
         const travelled = Math.hypot(position.x - bullet.startX, position.y - bullet.startY);
         index = Math.min(sequence.frames.length - 1, Math.floor(total ? travelled / total * (sequence.frames.length - 1) : 0));
       } else index = timelineSample(sequence.frames.length, now - bullet.startedAt, sequence.frameMs, true).index;
-      const drawn = this.drawSequence(sequence, index, position.x, position.y, rotation);
+      const scale = songokuKiScale(this.prepared.catalog.songokuCombat, bullet.templateId);
+      const drawn = this.drawSequence(sequence, index, position.x, position.y, rotation, 1, {scaleX: fist?.scaleX ?? scale, scaleY: scale});
       this.recordResourceDraw(`bullet:${bullet.bulletId}:${bullet.startedAt}`, sequence, index, now, drawn,
         {kind: 'projectile', objectId: bullet.bulletId, templateId: bullet.templateId,
           casterId: bullet.objectId, nativeReceivedAt: bullet.startedAt});
@@ -1410,23 +1517,23 @@ export class BattleView {
   }
 
   drawMinimap(actors, self, now) {
-    const c = this.context, size = 112, left = this.width - size - 12, top = this.height - size - 12;
+    const c = this.context, {left, top, size} = minimapBounds(this.width, this.height, false);
     const image = this.store.image(this.prepared.map.background);
     c.globalAlpha = .9; c.drawImage(image, left, top, size, size); c.globalAlpha = 1;
     c.strokeStyle = '#a9bbc5'; c.lineWidth = 1; c.strokeRect(left, top, size, size);
-    const scale = size / this.geometry.width;
-    c.strokeStyle = '#e3f9ff'; c.strokeRect(left + (this.camera.x - this.width / this.camera.zoom / 2) * scale,
-      top + (this.camera.y - this.height / this.camera.zoom / 2) * scale,
-      this.width / this.camera.zoom * scale, this.height / this.camera.zoom * scale);
+    const sx = size / this.geometry.width, sy = size / this.geometry.height;
+    c.strokeStyle = '#e3f9ff'; c.strokeRect(left + (this.camera.x - this.width / this.camera.zoom / 2) * sx,
+      top + (this.camera.y - this.height / this.camera.zoom / 2) * sy,
+      this.width / this.camera.zoom * sx, this.height / this.camera.zoom * sy);
     for (const actor of actors) {
       const pos = visualPosition(actor, now); c.fillStyle = actor.objectId === self.objectId ? '#80ffb7'
         : actor.camp === self.camp ? '#89caff' : '#ff9386';
-      c.beginPath(); c.arc(left + pos.x * scale, top + pos.y * scale, 2.3, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(left + pos.x * sx, top + pos.y * sy, 2.3, 0, Math.PI * 2); c.fill();
     }
     const warning = activeSupplyDropWarning(this.client.combat, now);
     if (warning && Number.isFinite(warning.x) && Number.isFinite(warning.y)) {
       c.strokeStyle = '#ffd54f'; c.lineWidth = 1.8;
-      c.beginPath(); c.arc(left + warning.x * scale, top + warning.y * scale, 4.2, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.arc(left + warning.x * sx, top + warning.y * sy, 4.2, 0, Math.PI * 2); c.stroke();
       c.textAlign = 'center'; c.font = '700 13px system-ui';
       c.fillStyle = '#fff3c4'; c.strokeStyle = '#1b0d00'; c.lineWidth = 3;
       const banner = `⚠ Tiếp tế rơi sau ${warning.remainingSeconds.toFixed(1)}s`;
@@ -1435,22 +1542,27 @@ export class BattleView {
   }
 
   drawHud(state, self, now) {
+    const room = this.client.state.play.room;
+    const practice = Number(state.mapId) === 7 && isPracticeRoom(room);
+    const surrenderAllowed = canSurrenderBattle(state, room) && clientReady(this.client.state);
+    if ($('battle-surrender')) { $('battle-surrender').hidden = !surrenderAllowed; $('battle-surrender').disabled = !surrenderAllowed; }
+    if ($('robo-surrender')) { $('robo-surrender').hidden = !surrenderAllowed; $('robo-surrender').disabled = !surrenderAllowed; }
+    if (state.result && $('battle-surrender-modal')) $('battle-surrender-modal').hidden = true;
     if (this.roboActive) {
       const input = this.input.snapshot(), clock = serverTimeAt(state, now);
-      const room=this.client.state.play.room,practice=Number(state.mapId)===7&&isPracticeRoom(room);
       const remaining = clock && state.startedAt != null ? Math.max(0,
         ([30,40].includes(Number(state.mapId))?150:Number(this.prepared.map.raw.iTime)) - (Number(clock) / 1000 - state.startedAt)) : null;
       this.roboHud.update({state, catalog: this.prepared.catalog, hudCatalog: this.prepared.roboHudCatalog,
         now, selectedSlot:input.selectedSlot, keyBindings:this.input.inputOptions?.mapping, connected: this.client.state.phase === 'ready', spectator: this.spectator.snapshot(),
         killFeed: this.effects.feed, pingMs: this.client.state.latencyMs,
-        practiceMode: practice, remainingSeconds: practice?null:['result','draw'].includes(state.deathRound?.phase)?0:remaining, serverTimeMs:clock, targetScore: practice?null:Number(this.prepared.map.raw.iWinParam),
+        room, practiceMode: practice, remainingSeconds: practice?null:['result','draw'].includes(state.deathRound?.phase)?0:remaining, serverTimeMs:clock, targetScore: practice?null:Number(this.prepared.map.raw.iWinParam),
         mapTitle: pkMapName(state.mapId,room), objectiveText: pkObjectiveText(state.mapId,room),
         message: this.messageAt != null && now - this.messageAt < 2500 ? $('battle-input-message').textContent
           : state.mapNotice && now - state.mapNotice.receivedAt < 8000 ? state.mapNotice.text : '',
         soundEnabled: this.audio.enabled});
       this.roboHud.score.hidden=isWorldBossScene(state);
-      $('battle-paused').hidden = input.active || self.dead || !!state.result || !this.client.canControl()
-        || !$('robo-settings').hidden || !!document.querySelector('.m85-settings-surface');
+      $('battle-paused').hidden = input.active || this.tacticalPings.open || self.dead || !!state.result || !this.client.canControl()
+        || !$('robo-settings').hidden || ($('battle-surrender-modal') && !$('battle-surrender-modal').hidden) || !!document.querySelector('.m85-settings-surface');
       if (state.result && this.resultSeen !== state.result) this.drawResult(state);
       return;
     }
@@ -1485,6 +1597,16 @@ export class BattleView {
     else if (controls.movementBlocked) flags.push('Đang bị hạn chế di chuyển');
     if (controls.blockedSlots.length) flags.push('Một số kỹ năng đang bị khóa');
     if (controls.unknownTemplates.length) flags.push('Đang chờ đối chiếu buff');
+    const kit = this.prepared.catalog.songokuCombat;
+    const rSlotSkill = state.skills[String(self.objectId)]?.['10'];
+    if (kit && self.tankId === kit.tankId && [kit.evolution, kit.burst].includes(rSlotSkill?.skillId)) {
+      flags.push(songokuEvolutionStatus(kit, songokuStage(self),
+        rSlotSkill?.skillId === kit.evolution && this.input.castAvailability(10, now).ready));
+    }
+    const luffy = this.prepared.catalog.luffyCombat;
+    const isLuffy = luffy?.tankId === self.tankId;
+    if (isLuffy) flags.push(luffyStatus(luffy, self,
+      cooldownView(state, self.objectId, 10, now), cooldownView(state, self.objectId, 1, now), now));
     $('battle-self-status').textContent = flags.join(' · ');
     for (const [id, slot] of [['skill-e', 1], ['skill-r', 10], ['skill-space', 2]]) {
       const node = $(id), skill = cooldownView(state, self.objectId, slot, now);
@@ -1492,7 +1614,10 @@ export class BattleView {
       const key = slot === 1 ? 'E' : slot === 10 ? 'R' : 'Space';
       const label = `${key} · ${row?.szName || 'Chưa có kỹ năng'}`;
       node.querySelector('.skill-name').textContent = label;
-      node.title = row?.szDesc2 || row?.szName || label;
+      const reworkText = isLuffy && slot === 10 && skill ? luffyRText(luffy, skill.skillId, luffyGear(luffy, self))
+        : kit && skill && (skill.skillId === kit.evolution || (kit.burst && skill.skillId === kit.burst))
+          ? songokuEvolutionText(kit, skill.skillId) : null;
+      node.title = reworkText?.description || row?.szDesc2 || row?.szName || label;
       const availability = this.input.castAvailability(slot, now), ready = availability.ready;
       node.disabled = !ready; node.classList.toggle('ready', ready);
       node.querySelector('.skill-timer').textContent = skill?.remainingMs == null ? '—'
@@ -1508,8 +1633,8 @@ export class BattleView {
     const kda = selfKdaView(state);
     $('battle-kda').textContent = `${kda.kills} tổng diệt · ${kda.deaths} chết · ${kda.assists} hỗ trợ`;
     $('battle-kda').title = 'Tổng diệt gồm Robo theo trạng thái server; bảng kết quả ghi riêng số tank bị hạ.';
-    $('battle-paused').hidden = input.active || self.dead || !!state.result || !this.client.canControl()
-      || !$('robo-settings').hidden || !!document.querySelector('.m85-settings-surface');
+    $('battle-paused').hidden = input.active || this.tacticalPings.open || self.dead || !!state.result || !this.client.canControl()
+      || !$('robo-settings').hidden || ($('battle-surrender-modal') && !$('battle-surrender-modal').hidden) || !!document.querySelector('.m85-settings-surface');
     const assets = this.store.stats();
     $('battle-asset-status').textContent = `${this.surface.backend} · ${assets.loadedImages} ảnh đã tải`
       + (assets.missing.length ? ` · ${assets.missing.length} tài nguyên hoặc cách hiển thị chưa được hỗ trợ trong bản này.` : '');

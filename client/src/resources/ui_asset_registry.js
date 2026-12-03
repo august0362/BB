@@ -7,7 +7,8 @@ import {applyMissingAssetFallback} from './thumbnail_cache.ts';
 import {M82MenuAnimations} from '../core/menu_animation.js';
 import {nativeTankHalo,nativePortraitViewport} from './loaders/tank_presentation.js';
 import {prepareM83BattleHalo} from '../rendering/battle_halo.js';
-import {fitSelectionPreview,selectionHeadIsSheet} from '../features/rooms/selection_preview.js';
+import {bitmapAlphaBounds,fitPreviewBounds,fitSelectionPreview,portraitAnimationBounds,
+  selectionHeadIsSheet,selectionPortraitPose} from '../features/rooms/selection_preview.js';
 import {loadPveCatalog} from './loaders/pve_companion_assets.js';
 import {hydrateM6Catalog} from './battle_catalog_loader.js';
 import {loadPvePresentation,mergePveMenus} from './loaders/pve_presentation.js';
@@ -22,7 +23,7 @@ import {loadM81334Skins,mergeM81334Menus} from './loaders/skin_pack_2.js';
 import {loadM81335Skins,mergeM81335Menus} from './loaders/skin_pack_3.js';
 import {loadM81335Icons,mergeM81335IconsMenus} from './loaders/skin_icons.js';
 import {loadM81338LevelLooks,mergeM81338LevelLooksMenus,m81338VisualExternal} from './loaders/level_looks.js';
-import {loadCustomUiCatalog,mergeCustomUiCatalog} from './loaders/custom_tanks.js';
+import {loadCustomUiCatalog,mergeCustomUiCatalog,loadOrganizedAssetOverrides,applyOrganizedAssetOverrides,resolveOrganizedIconDescriptor} from './loaders/custom_tanks.js';
 import {getRetiredTankIds, syncRosterPolicy} from '../gameplay/roster_policy.js';
 
 /** Counts completed native hash-verified reads during the inherited asset gate.
@@ -43,6 +44,11 @@ export class M8BattleAssets extends M7Assets {
     try {
       const result=await super.prepareScene(scene,accountId);
       await prepareM83BattleHalo(this,result,scene);
+      if(result.supported){
+        const atlas=await this.prepareSceneAtlasPages(this.roboLazyPages);
+        result.graphicsWarmUrls=[...new Set([...result.graphicsWarmUrls,...atlas.urls])];
+        result.atlasPagesDownloaded=atlas.downloaded;
+      }
       if(this.outsideLoad===load)progress({stage:'interface',completed:load.done.size,total:load.seen.size});
       return result;
     } finally {if(this.outsideLoad===load)this.outsideLoad=null;}
@@ -65,6 +71,8 @@ export class M8BattleAssets extends M7Assets {
 export class M8UIAssets {
   constructor(){
     this.animations=new Set();this.raf=0;this.resources=new Map();this.preloadedImages=new Map();this.enabled=true;this.menuAnimations=new M82MenuAnimations();
+    this.portraitBounds=new WeakMap();this.selectionPoses=new WeakMap();this.selectionPoseBounds=new WeakMap();
+    this.portraitBitmapBounds=new Map();
     this.onPortraitMotion=()=>{
       if(document.hidden||this.menuAnimations.motion?.matches){
         if(this.raf)cancelAnimationFrame(this.raf);this.raf=0;
@@ -182,6 +190,16 @@ export class M8UIAssets {
     await syncRosterPolicy();
     const customUi = await loadCustomUiCatalog();
     mergeCustomUiCatalog(this, customUi);
+    this.organizedAssetOverrides = await loadOrganizedAssetOverrides();
+    applyOrganizedAssetOverrides(this, this.organizedAssetOverrides, {surface: 'ui'});
+    if (this.organizedAssetOverrides.songokuCombat) {
+      this.garage.songokuCombat = this.organizedAssetOverrides.songokuCombat;
+      this.garage.songokuBaseIcons = this.organizedAssetOverrides.songokuV2?.icons?.[0];
+    }
+    if (this.organizedAssetOverrides.luffyCombat) {
+      this.garage.luffyCombat = this.organizedAssetOverrides.luffyCombat;
+      this.garage.luffyBaseIcons = this.organizedAssetOverrides.luffyV2?.icons?.[0];
+    }
     // M10 post-chain overlay: exclude retired tanks from selection/upgrade/recommendation UI
     // while keeping baseline SHA-256 catalogs and battle assets untouched.
     for(const retiredId of getRetiredTankIds()){
@@ -202,6 +220,10 @@ export class M8UIAssets {
     return this;
   }
   get(logical) {return this.resources.get(logical)||null;}
+  resolveShopOfferIcon(offer) {
+    if (!offer?.icon) return offer?.icon || null;
+    return resolveOrganizedIconDescriptor(offer.icon, this.organizedAssetOverrides);
+  }
   preloadImages(keys) {
     return Promise.all(keys.filter(Boolean).map(key=>{
       const asset=typeof key==='string'?this.get(key):key,rawUrl=asset?.stillUrl||asset?.url;
@@ -228,22 +250,22 @@ export class M8UIAssets {
     host.append(movie);host.dataset.nativeMovieViewport=asset.renderOffset.join(',');
     host.dispose=()=>this.menuAnimations.release(movie);return host;
   }
-  selectionHeadForTank(tank,{animate=true,className=''}={}) {
-    const externalId=this.tankExternal(tank),row=this.hud?.portraits?.[String(externalId)]?.presentationOnlyLevelLook
-      ?null:this.panels?.selectionHeads?.[String(externalId)];
-    let content,bounds;
-    if(row&&!selectionHeadIsSheet(row)) {
-      content=this.menuArt(row,'',className,{animate});
-      content.style.width=`${row.width}px`;content.style.height=`${row.height}px`;
-      bounds={left:row.renderOffset?.[0]||0,top:row.renderOffset?.[1]||0,
-        width:row.renderWidth||row.width,height:row.renderHeight||row.height};
-    } else {
-      if(!this.hud?.portraits?.[String(externalId)])return null;
-      content=this.portraitForTank(tank,{size:200,animate,clearEffect:true});
-      bounds=nativePortraitViewport(this.presentation?.portraits?.[String(externalId)])
-        ||{left:0,top:0,width:200,height:200};
+  selectionHeadForTank(tank,{className='',animate=false,size=178,height=74,
+    fitBox={left:49,top:2,width:80,height:70}}={}) {
+    const externalId=this.tankExternal(tank);
+    const row=this.panels?.selectionHeads?.[String(externalId)];
+    const headUrl=row?.stillUrl||row?.url;
+    if(this.hud?.portraits?.[String(externalId)] || (headUrl&&!selectionHeadIsSheet(row)&&!/\.swf(?:$|[?#])/i.test(headUrl))){
+      const content=this.portraitForTank(tank,{size,selectionPose:true,animate,className,clearEffect:!animate,fitBox});
+      Object.assign(content.style,{height:`${height}px`,overflow:'hidden',pointerEvents:'none'});
+      return content;
     }
-    return fitSelectionPreview(content,bounds);
+    if(!row||selectionHeadIsSheet(row))return null;
+    const content=this.menuArt(row,'',className,{animate});
+    content.style.width=`${row.width}px`;content.style.height=`${row.height}px`;
+    const bounds={left:row.renderOffset?.[0]||0,top:row.renderOffset?.[1]||0,
+      width:row.renderWidth||row.width,height:row.renderHeight||row.height};
+    return fitSelectionPreview(content,bounds,{size,height,fitBox});
   }
   tankName(id) {return this.garage?.tanks?.[id]?.name||`Tank ${id}`;}
   tankExternal(tank) {
@@ -252,7 +274,7 @@ export class M8UIAssets {
     return m81338VisualExternal(tank,nativeExternal);
   }
   portraitForTank(tank,options={}) {return this.createPortrait(this.tankExternal(tank),{...options,tank});}
-  createPortrait(externalId,{size=200,className='',animate=true,tank=null,preferNative=size>=160,haloBehindBody=false,...options}={}) {
+  createPortrait(externalId,{size=200,className='',selectionPose=false,animate=!selectionPose,tank=null,preferNative=size>=160,haloBehindBody=false,fitBox=null,...options}={}) {
     if(tank)externalId=m81338VisualExternal(tank,externalId);
     const host=element('span',null,`m8-portrait ${className}`);host.style.width=`${size}px`;host.style.height=`${size}px`;
     // AvatarView is not a 200px clipping mask. TankCellProxy adds its own hex mask.
@@ -260,11 +282,27 @@ export class M8UIAssets {
     host.dataset.externalId=String(externalId);
     const content=element('span',null,'m8-portrait-content');
     content.style.transform=`scale(${size/200})`;host.append(content);
+    const fit=bounds=>{
+      if(!fitBox||!bounds)return;
+      const {x,y,scale}=fitPreviewBounds(bounds,fitBox);
+      content.style.transform=`translate(${x}px,${y}px) scale(${scale})`;
+    };
+    const fitBitmap=(image,source,left,top,width,height)=>{
+      if(!fitBox)return;
+      const refit=()=>{
+        const bounds=this.measurePortraitBitmap(image,source?.url,selectionPose ? .025 : 0);
+        if(bounds)fit({left:left+bounds.left*width,top:top+bounds.top*height,
+          width:bounds.width*width,height:bounds.height*height});
+      };
+      fit({left,top,width,height});
+      if(image.complete&&image.naturalWidth)refit();
+      else image.addEventListener('load',refit,{once:true});
+    };
     const entries=[],movieHosts=[],begun=performance.now();
-    const makeSequence=(sequence,className,offset=[0,0])=>{
+    const makeSequence=(sequence,className,offset=[0,0],still=sequence)=>{
       const layer=element('span',null,className);
       Object.assign(layer.style,{position:'absolute',left:'0',top:'0',width:'200px',height:'200px'});
-      const entry={host,content:layer,sequence,offset,layers:[],begun,lastTick:-1};entries.push(entry);
+      const entry={host,content:layer,sequence,still,offset,layers:[],begun,lastTick:-1};entries.push(entry);
       this.drawPortrait(entry,0);if(animate){this.animations.add(entry);this.schedule();}
       return {layer,entry};
     };
@@ -282,10 +320,30 @@ export class M8UIAssets {
     const fallbackHead=!portrait?this.panels?.selectionHeads?.[String(externalId)]:null;
     const validHead=fallbackHead&&!selectionHeadIsSheet(fallbackHead)&&(fallbackHead.stillUrl||fallbackHead.url)?fallbackHead:null;
     const sequence=portrait&&(portrait.animation||this.hud.effects?.[portrait.effect]);
+    let pose=sequence;
+    if(sequence&&selectionPose){
+      if(!this.selectionPoses.has(sequence))this.selectionPoses.set(sequence,selectionPortraitPose(sequence));
+      pose=this.selectionPoses.get(sequence);
+    }
     if(sequence) {
       const native=this.presentation?.portraits?.[String(externalId)];
-      const viewport=animate&&(preferNative||native?.requiresNativeTimeline||sequence.mode==='independent-layers')?nativePortraitViewport(native):null;
-      const body=makeSequence(sequence,'m83-body-fallback',viewport?[0,0]:(portrait.bitmapOffset||[0,0]));
+      const viewport=!selectionPose&&!fitBox&&animate&&(preferNative||native?.requiresNativeTimeline||sequence.mode==='independent-layers')?nativePortraitViewport(native):null;
+      const body=makeSequence(animate?sequence:pose,'m83-body-fallback',viewport?[0,0]:(portrait.bitmapOffset||[0,0]),pose);
+      if(fitBox){
+        if(selectionPose){
+          const [left=0,top=0]=portrait.bitmapOffset||[];
+          const bounds=portraitAnimationBounds(pose);
+          if(bounds){
+            const placePose=pose=>fit({...pose,left:pose.left+left,top:pose.top+top});
+            placePose(bounds);
+            this.measureSelectionPose(pose,bounds).then(placePose);
+          }
+        }
+        else {
+          if(!this.portraitBounds.has(portrait))this.portraitBounds.set(portrait,portraitAnimationBounds(sequence,portrait.bitmapOffset));
+          fit(this.portraitBounds.get(portrait));
+        }
+      }
       if(viewport){
         const fallback=element('span',null,'m83-native-body-fallback');fallback.append(body.layer);
         Object.assign(body.layer.style,{left:`${viewport.fallbackLeft}px`,top:`${viewport.fallbackTop}px`});
@@ -299,18 +357,21 @@ export class M8UIAssets {
         content.append(movie);movieHosts.push(movie);
       }else content.append(body.layer);
     } else if(portrait) {
-      const image=assetImage(portrait.asset||portrait.source,'','m8-portrait-bitmap',{lazy:size<160,fallbackOnError:true});
-      image.style.left=`${portrait.bitmapOffset?.[0]||0}px`;image.style.top=`${portrait.bitmapOffset?.[1]||0}px`;
-      image.style.width=`${(portrait.asset||portrait.source)?.width||200}px`;
-      image.style.height=`${(portrait.asset||portrait.source)?.height||200}px`;
+      const source=portrait.asset||portrait.source;
+      const image=assetImage(source,'','m8-portrait-bitmap',{lazy:size<160,fallbackOnError:true});
+      const [left=0,top=0]=portrait.bitmapOffset||[];
+      const width=source?.width||200,height=source?.height||200;
+      Object.assign(image.style,{left:`${left}px`,top:`${top}px`,width:`${width}px`,height:`${height}px`});
+      fitBitmap(image,source,left,top,width,height);
       content.append(image);
     } else if(validHead) {
-      const headUrl=animate?(validHead.url||validHead.stillUrl):(validHead.stillUrl||validHead.url);
+      const headUrl=animate&&!selectionPose?(validHead.url||validHead.stillUrl):(validHead.stillUrl||validHead.url);
       const image=assetImage({...validHead,url:headUrl},'','m8-portrait-bitmap m9-portrait-selection-head',{lazy:size<160,fallbackOnError:true});
       const w=validHead.width||200,h=validHead.height||200,scale=Math.min(200/w,200/h,1);
-      const drawW=Math.round(w*scale),drawH=Math.round(h*scale);
-      Object.assign(image.style,{position:'absolute',left:`${Math.round((200-drawW)/2)}px`,top:`${Math.round((200-drawH)/2)}px`,
+      const drawW=Math.round(w*scale),drawH=Math.round(h*scale),left=Math.round((200-drawW)/2),top=Math.round((200-drawH)/2);
+      Object.assign(image.style,{position:'absolute',left:`${left}px`,top:`${top}px`,
         width:`${drawW}px`,height:`${drawH}px`,objectFit:'contain'});
+      fitBitmap(image,{url:headUrl},left,top,drawW,drawH);
       host.dataset.portraitSource='selectionHead';
       content.append(image);
     } else {
@@ -325,8 +386,59 @@ export class M8UIAssets {
     host.dispose=()=>{for(const entry of entries)this.animations.delete(entry);for(const movie of movieHosts)this.menuAnimations.release(movie);};
     return host;
   }
+  measurePortraitBitmap(image,url,trim=0) {
+    if(!url||image.dataset.assetMissing||!image.naturalWidth||!image.naturalHeight)return null;
+    const key=`${url}:${trim}`;
+    if(this.portraitBitmapBounds.has(key))return this.portraitBitmapBounds.get(key);
+    const bounds=this.samplePortraitAlpha(context=>context.drawImage(image,0,0,64,64),trim);
+    this.portraitBitmapBounds.set(key,bounds);
+    return bounds;
+  }
+  measureSelectionPose(sequence,bounds) {
+    if(this.selectionPoseBounds.has(sequence))return this.selectionPoseBounds.get(sequence);
+    const frames=nativeHudFrames(sequence,0).filter(Boolean);
+    const measured=Promise.all(frames.map(async sample=>{
+      const box=nativeHudFrameGeometry(sample);
+      if(!box)return null;
+      const image=new Image();image.decoding='async';image.src=resolveAssetUrl(box.url);
+      await image.decode();
+      return {box,frame:sample.frame,image};
+    })).then(parts=>{
+      const alpha=this.samplePortraitAlpha(context=>{
+        const sx=64/bounds.width,sy=64/bounds.height;
+        for(const part of parts){
+          if(!part)continue;
+          const {image,frame,box}=part;
+          context.drawImage(image,frame.sx,frame.sy,frame.w,frame.h,
+            (box.left-bounds.left)*sx,(box.top-bounds.top)*sy,box.width*sx,box.height*sy);
+        }
+      },.025);
+      return alpha ? {left:bounds.left+alpha.left*bounds.width,top:bounds.top+alpha.top*bounds.height,
+        width:alpha.width*bounds.width,height:alpha.height*bounds.height} : bounds;
+    }).catch(()=>bounds);
+    this.selectionPoseBounds.set(sequence,measured);
+    return measured;
+  }
+  samplePortraitAlpha(paint,trim) {
+    if(!this.portraitMeasureCanvas){
+      this.portraitMeasureCanvas=element('canvas');
+      this.portraitMeasureCanvas.width=this.portraitMeasureCanvas.height=64;
+    }
+    const context=this.portraitMeasureCanvas.getContext('2d',{willReadFrequently:true});
+    if(!context)return null;
+    try {
+      context.clearRect(0,0,64,64);
+      paint(context);
+      const pixels=bitmapAlphaBounds(context.getImageData(0,0,64,64).data,64,64,trim);
+      return pixels ? Object.fromEntries(Object.entries(pixels).map(([key,value])=>[key,value/64])) : null;
+    } catch {
+      // Reset a canvas whose source cannot be read, so later portraits can use it.
+      this.portraitMeasureCanvas.width=64;
+      return null;
+    }
+  }
   drawPortrait(entry,elapsed) {
-    const samples=nativeHudFrames(entry.sequence,elapsed,true);
+    const samples=nativeHudFrames(elapsed===0?entry.still:entry.sequence,elapsed,true);
     samples.forEach((sample,index)=>{
       const geometry=nativeHudFrameGeometry(sample,entry.offset||[0,0]);
       let layer=entry.layers[index];

@@ -1,5 +1,6 @@
 import {bindSupplementCannon} from '../../rendering/file_timeline.js';
 import {WORLD_BOSS_MAP,isWorldBossScene} from '../../network/codecs/world_boss_protocol.js';
+import {fetchCatalogWithSha256} from '../catalog_cache.ts';
 
 const loads=new Map(),digest=/^[a-f0-9]{64}$/;
 const tables=new Set(['skills','buffs','exhibits','sceneItems','aiNPCs','aiArms','mapNPCs','appearances']);
@@ -57,13 +58,9 @@ export function validateWorldBossCatalog(extra,baseSha256){
 export async function loadWorldBossCatalog(url='./m81330_worldboss_catalog.json',{refresh=false}={}){
   if(refresh)loads.delete(url);
   if(!loads.has(url))loads.set(url,(async()=>{
-    const response=await fetch(url,{cache:'no-store'});
-    if(!response.ok)throw new Error('Không tải được tài nguyên Boss Thế Giới.');
-    const bytes=await response.arrayBuffer();
-    const sha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(v=>v.toString(16).padStart(2,'0')).join('');
-    const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    const {data:catalog,sha256,bytes}=await fetchCatalogWithSha256(url,{refresh,errorMessage:'Không tải được tài nguyên Boss Thế Giới.'});
     validateWorldBossCatalog(catalog,catalog.source?.m6CatalogSha256);
-    return {catalog,sha256,bytes:bytes.byteLength};
+    return {catalog,sha256,bytes};
   })().catch(error=>{loads.delete(url);throw error;}));
   return loads.get(url);
 }

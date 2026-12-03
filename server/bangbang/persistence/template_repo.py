@@ -27,7 +27,7 @@ _OVERLAY_KEYS = {
     'SceneItem_Templet.xml': ('nItemId',),
     'PropsTemplate_table.xml': ('nTemplateId',),
 }
-_OVERLAY_FILES = ('supplementary_skills.json', 'map_buffs_v1.json')
+_OVERLAY_FILES = ('supplementary_skills.json', 'map_buffs_v1.json', 'songoku_v2.json', 'luffy_rework.json')
 _CUSTOM_OVERLAYS: dict[str, dict[str, list[dict[str, str]]]] = {}
 _CACHE_LISTENERS: list[Callable[[], None]] = []
 

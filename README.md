@@ -1,158 +1,70 @@
-# BangBang HTML5 — Hướng dẫn cài và chơi
+# BangBang HTML5 — Bản Offline (Local / Thử nghiệm)
 
-Bản chạy trên máy cá nhân, có sẵn server, dữ liệu game và Python đi kèm. Chỉ cần giải nén đầy đủ rồi mở **run.bat** (và dùng **stop.bat** để dừng server khi cần).
+Thư mục hiện tại là **bản Offline / thử nghiệm trên máy cá nhân**, tách biệt hoàn toàn với bản **Online (`Bang Bang VIE`)**:
+- Tại đây dùng **`run.bat`** (vào sảnh trực tiếp), **`stop.bat`** (dừng server Offline), và **`run_tank_studio.bat`** (công cụ dev Tank Studio).
+- Để xuất sang thư mục độc lập **`..\Bang Bang VIE`** (`run_online.bat`, `run_admin.bat`, `stop.bat` với DB sạch, Access Key 1:1 và Web Admin tách riêng), xem mục 7 bên dưới.
 
-## 1. Chuẩn bị
+## 1. Yêu cầu & Cài đặt nhanh
+- **Windows 10/11 64-bit**, trình duyệt hiện đại (Edge/Chrome), trống khoảng **5 GB**. Không cần cài Python hay Flash Player.
+- Giải nén **toàn bộ gói** ra thư mục có quyền ghi (không chạy trực tiếp trong ZIP), giữ nguyên cấu trúc `run.bat`, `stop.bat`, `client/`, `server/`, `assets/`, `data/`, `runtime/`.
+- Khi chỉnh sửa mã nguồn frontend trong `client/src/`, chạy `npm --prefix client run build` (hoặc `python tools/build_client.py`) để cập nhật `client/dist/`.
 
-- Máy chạy **Windows 10/11 64-bit**.
-- Có trình duyệt web, chẳng hạn Microsoft Edge hoặc Google Chrome.
-- Có khoảng **5 GB trống** để chứa thư mục game và dữ liệu phát sinh; nếu giữ cả ZIP tải về thì cần thêm chỗ cho ZIP.
-- Không cần cài Python, pip, Flash Player hoặc phần mềm quản lý database.
+## 2. Mở game và vào sảnh trực tiếp
+1. Nhấp đúp **`run.bat`** và chờ cửa sổ server báo **SẴN SÀNG**.
+2. Trình duyệt mở mặc định tại `http://127.0.0.1:19083/html5/` (tự chọn cổng trống khác nếu bị chiếm) và **vào thẳng sảnh** bằng tài khoản mẫu `html5_m5_xayda` / `nxAZXXe5MzepFg`.
+3. Muốn hiện màn hình đăng nhập hoặc đổi tài khoản: chạy `run.bat --require-login` hoặc bấm Đăng xuất trong sảnh.
 
-File BAT đi kèm dùng cho Windows. Không dùng file này để khởi động trên macOS, Linux hoặc điện thoại.
-
-## 2. Tải và giải nén
-
-1. Tải **toàn bộ gói**, không tải riêng file `run.bat`.
-2. Giải nén ra thư mục bạn có quyền ghi, ví dụ `C:\Games\BangBang`. Không chạy trực tiếp từ bên trong ZIP.
-3. Trong thư mục gốc phải thấy `run.bat`, `stop.bat`, `client/`, `server/`, `assets/`, `data/`, `runtime/`, `tests/`, `benchmarks/`, `deployment/`, `tools/`, `docs/`.
-
-Giữ các thư mục này nằm cạnh nhau. Không đổi tên hoặc xóa các thư mục tài nguyên chỉ vì tên có số phiên bản cũ: game hiện tại vẫn sử dụng chúng. Khi sửa mã nguồn frontend trong `client/src/`, chạy `npm --prefix client run build` (hoặc `tools\build_client.py`) để cập nhật `client/dist/`.
-
-## 3. Mở game và vào sảnh trực tiếp
-
-1. Nhấp đúp **run.bat**.
-2. Giữ cửa sổ server mở và đợi dòng **SẴN SÀNG**.
-3. Trình duyệt mặc định sẽ mở trang game (`/html5/`) và **vào thẳng sảnh** bằng tài khoản mặc định `html5_m5_xayda` (không hiện màn hình đăng nhập để tiện kiểm tra/chơi thử).
-4. Nếu muốn bật lại màn hình đăng nhập (hoặc đổi tài khoản khác): chạy `run.bat --require-login`, hoặc bấm nút thoát/đăng xuất trong sảnh.
-
-Tài khoản có sẵn để tham khảo khi bật `--require-login`:
-
-| Mục | Giá trị |
-|---|---|
-| Tài khoản | `html5_m5_xayda` |
-| Mật khẩu | `nxAZXXe5MzepFg` |
-
-Đây là dữ liệu mẫu đi kèm. Nếu muốn dùng tài khoản riêng, tạo tài khoản trong web buff theo mục 5 (mở thủ công địa chỉ `/admin/buff/` in trong cửa sổ server).
-
-Game thường mở tại `http://127.0.0.1:19083/html5/`. Khi cổng đó đang được dùng, chương trình tự chọn cổng khác và mở đúng địa chỉ. Hãy dùng địa chỉ hiện trong cửa sổ server, không cố truy cập cổng cũ.
-
-Nếu trình duyệt không tự mở, sao chép địa chỉ **Game** trong cửa sổ server vào thanh địa chỉ trình duyệt. Nhấp BAT lần nữa khi cùng bản game đã chạy sẽ mở lại hai trang, không cần mở thêm một server.
-
-`127.0.0.1` là máy đang chạy game. Gói này mặc định dùng trên một máy; gửi địa chỉ đó cho người khác sẽ không giúp họ vào server của bạn. Xem mục 9 về giới hạn LAN hiện tại.
-
-## 4. Bắt đầu chơi
-
-1. Vào sảnh, chọn tank muốn sử dụng.
-2. Chọn **Đấu trường (PvP)** hoặc **Phụ bản (PvE)**. Có thể bắt đầu với luyện tập để làm quen.
-3. Chọn phòng/chế độ, thiết lập các lựa chọn đang hiện rồi bắt đầu trận. Nếu tham gia phòng của người khác, làm theo trạng thái sẵn sàng của phòng.
-
-Điều khiển cơ bản khi chưa đổi phím:
-
+## 3. Điều khiển & Hòm đồ cơ bản
 | Thao tác | Điều khiển |
 |---|---|
-| Di chuyển | W, A, S, D hoặc các phím mũi tên |
-| Ngắm | Di chuyển chuột trong vùng trận |
-| Bắn thường | Chuột trái |
-| Kỹ năng | Xem phím ngay trên ô kỹ năng; thường là E, Space, R và Q tùy tank |
+| Di chuyển | `W, A, S, D` hoặc phím mũi tên |
+| Ngắm / Bắn thường | Chuột / Chuột trái trong vùng trận |
+| Kỹ năng | Phím trên ô kỹ năng (thường `E`, `Space`, `R`, `Q`) |
 
-Mỗi tank có kỹ năng khác nhau. Xem biểu tượng, mô tả và thời gian hồi trong game. Có thể chỉnh phím và cách dùng kỹ năng trong phần cài đặt; tài khoản mẫu có thể đã lưu lựa chọn riêng. Nếu đang nhập chat hoặc ô chữ, đưa thao tác trở lại vùng trận trước khi điều khiển tank.
+- **Bán vật phẩm/nguyên liệu**: vào **Túi đồ → Vật phẩm hoặc Nguyên liệu**, chọn số lượng hoặc cả chồng → **Xem trước tại máy chủ** → **Xác nhận bán** (mỗi đơn vị 1 Xu vàng; đồ khóa/đang dùng/có thời hạn chưa hỗ trợ bán; phải bán hết cả chồng mới trống ô).
 
-Khi túi đầy, vào **Túi đồ → Vật phẩm hoặc Nguyên liệu**, chọn món không cần rồi bấm **Bán**. Chọn số lượng hoặc **Chọn cả chồng**, bấm **Xem trước tại máy chủ**, kiểm tra rồi **Xác nhận bán**. Bấm **Hủy** để giữ nguyên đồ. Muốn giải phóng một ô phải bán hết chồng đồ trong ô đó; bán bớt số lượng chưa làm trống ô. Mỗi đơn vị bán được 1 Xu vàng. Đồ khóa, đang dùng hoặc có thời hạn chưa hỗ trợ bán.
+## 4. Quản trị Online & Ghi log chẩn đoán
+- **Web Admin Control tách tiến trình** (`run_admin.bat` — cấp Access Key 1:1, Ban/Xóa tài khoản, Thao tác hàng loạt, Gửi quà có icon, Biểu đồ người chơi, Tỉ lệ thắng và Bật/Tắt/Bảo trì Game Server) chỉ kích hoạt trong bản **Online (`..\Bang Bang VIE`)**. Nếu chạy thủ công ở bản Offline, bật `--enable-admin-buff` và mở khóa bằng `data/admin_buff.key`.
+- **Log chẩn đoán** tắt mặc định; khi bật từ Web Admin sẽ ghi xoay vòng vào `data/packet_log/diagnostic.log` (~15 MB tối đa). Dừng server trước khi xóa thủ công nếu cần dọn dung lượng.
 
-## 5. Dùng web buff
+## 5. Thoát game, dừng server & sao lưu
+1. Rời trận về sảnh và đóng tab trình duyệt.
+2. Nhấp đúp **`stop.bat`** (hoặc `Ctrl+C` trong cửa sổ server) để flush SQLite WAL an toàn.
+3. **`data/bangbang.sqlite3`** là database thật, không xóa. Khi sao lưu, dừng server rồi copy cả thư mục `data/`.
 
-Web buff là trang quản lý local: tạo tài khoản và gửi đồ/tiền qua hòm thư. Trang này có thể mở cùng lúc với game.
-
-### Mở khóa
-
-1. Mở thư mục game, vào `data` rồi mở file **admin_buff.key** bằng Notepad.
-2. Sao chép toàn bộ nội dung file vào ô **Khóa quản trị riêng** trên web buff.
-3. Bấm **Mở khóa**.
-
-File khóa tự được tạo ở lần chạy đầu. Nếu chưa thấy file, đợi server báo sẵn sàng. Không nhập đường dẫn file vào ô khóa; phải nhập nội dung bên trong. Không dùng khóa này làm mật khẩu đăng nhập game.
-
-### Tạo tài khoản riêng
-
-1. Mở **Quản lý tài khoản** trong web buff.
-2. Chọn tạo tài khoản và nhập tên/mật khẩu theo biểu mẫu.
-3. Đăng nhập tài khoản mới trong game ít nhất một lần để tạo nhân vật.
-4. Quay lại web buff và tìm nhân vật nếu muốn gửi đồ cho tài khoản đó.
-
-### Gửi đồ hoặc tiền
-
-1. Chọn đúng **người nhận**.
-2. Chọn vật phẩm/tiền trong **kho tiếp tế**, thêm vào thư và đặt số lượng.
-3. Bấm **Kiểm tra trước khi gửi**, kiểm tra lại rồi xác nhận gửi.
-4. Vào **Hòm thư** trong game để nhận. Đồ không tự cộng thẳng vào túi lúc gửi.
-
-Nếu túi đầy, thu xếp chỗ trống rồi nhận thư lại. Khi trang báo mất kết nối hoặc kết quả chưa rõ, kiểm tra trạng thái yêu cầu theo nút trên trang trước khi tạo thư khác để tránh gửi trùng.
-
-## 6. Bật/tắt ghi log khi cần tìm lỗi
-
-- Mặc định **tắt ghi log** mỗi lần mở server. Chơi bình thường có thể giữ tắt.
-- Sau khi mở khóa web buff, tìm phần **Ghi log chẩn đoán** và bấm **Bật ghi log**.
-- Tái hiện lỗi, sau đó bấm **Tắt ghi log**. Thao tác có hiệu lực ngay, không cần khởi động lại server.
-- File nằm trong `data/packet_log/`: `diagnostic.log` và tối đa hai file cũ. Tổng dung lượng thường không quá khoảng 15 MB.
-- Tắt log ngừng ghi nhưng vẫn giữ file đã có để xem/gửi kèm khi báo lỗi. Nếu muốn xóa chúng, dừng server rồi xóa các file trong thư mục `packet_log`.
-
-Khi báo lỗi, ghi rõ thao tác, chế độ/map/tank, điều mong đợi và điều thực tế xảy ra; kèm ảnh hoặc log nếu có. Không cần gửi file khóa web buff.
-
-## 7. Thoát game, dừng server và giữ dữ liệu
-
-1. Kết thúc/rời trận về sảnh.
-2. Đóng tab trình duyệt.
-3. Nhấp đúp **stop.bat** (hoặc nhấn **Ctrl+C** / đóng cửa sổ server) để dừng server an toàn và flush dữ liệu xuống SQLite.
-
-Chỉ đóng tab trình duyệt thì server vẫn còn chạy. Muốn chơi lại, mở `run.bat` như bình thường.
-
-Tài khoản, túi đồ và tiến độ được lưu trong **data/bangbang.sqlite3**. Đây là database thật, không phải file log; không xóa nó để dọn dung lượng.
-
-Để sao lưu: dừng server, sao chép **toàn bộ thư mục `data`** ra một nơi riêng. Không chép đè dữ liệu mẫu lên thư mục `data` đang chơi. Không tự xóa các file `bangbang.sqlite3-wal` hoặc `bangbang.sqlite3-shm` khi server còn chạy.
-
-## 8. Lỗi thường gặp
-
+## 6. Lỗi thường gặp & Giới hạn LAN
 | Hiện tượng | Cách xử lý |
 |---|---|
-| Báo thiếu Python portable | Giải nén lại toàn bộ gói, kiểm tra `runtime/python/python.exe` còn nằm đúng chỗ. Không cần cài Python vào Windows. |
-| Báo thiếu database mẫu | Kiểm tra `data/bangbang.sqlite3`. Khôi phục từ gói đầy đủ hoặc bản sao lưu của bạn; không tạo file rỗng cùng tên. |
-| Trình duyệt không tự mở | Dùng địa chỉ Game/Web buff in trong cửa sổ server. |
-| Trang không kết nối được | Kiểm tra cửa sổ server vẫn mở và đã báo sẵn sàng; dùng đúng cổng hiện tại. |
-| Cửa sổ báo không khởi động được | Đọc dòng lỗi phía trên, kiểm tra đã giải nén đầy đủ và thư mục có quyền ghi. Nếu mọi cổng đều bận, đóng các bản server không dùng rồi thử lại. |
-| Web buff báo khóa không đúng | Dùng nội dung `data/admin_buff.key` của đúng thư mục/server đang mở, không dùng khóa của một bản game khác. |
-| Không tìm thấy tài khoản mới trong danh sách người nhận | Đăng nhập game bằng tài khoản đó một lần để tạo nhân vật, rồi tìm lại trong web buff. |
-| Game báo thiếu tài nguyên | Kiểm tra thư mục `assets/` và bản build `client/dist/`, giữ nguyên cấu trúc thư mục; nhấn Ctrl+F5 để tải lại trang. |
-| Phím điều khiển không phản hồi | Kiểm tra không đang nhập chat/ô chữ, xem lại phím trong cài đặt và đưa thao tác trở lại vùng trận. |
+| Báo thiếu Python / DB | Kiểm tra `runtime/python/python.exe` và `data/bangbang.sqlite3`; giải nén lại đủ gói. |
+| Trang không mở được | Dùng đúng địa chỉ/cổng in trong cửa sổ server (`run.bat` đang chạy). |
+| Tài nguyên lỗi / thiếu ảnh | Giữ nguyên `assets/` & `client/dist/`, nhấn `Ctrl+F5`. |
+| Phím không phản hồi | Kiểm tra không đang gõ chat và cài đặt phím trong game. |
 
-## 9. Chơi LAN — giới hạn của bản hiện tại
+- **Giới hạn LAN**: `run.bat` mặc định bind `127.0.0.1`. Client cần Secure Context (`localhost` hoặc **HTTPS** hợp lệ) cho `crypto.subtle` / `crypto.randomUUID`; đổi sang HTTP IP LAN (`http://192.168.x.x`) không đủ để chạy ổn định nếu chưa bọc HTTPS/reverse proxy.
 
-**Bản này chưa được cấu hình để tải về rồi chơi LAN ngay.** `run.bat` mặc định chỉ nhận kết nối từ chính máy chạy server (`127.0.0.1`). Máy khác cùng Wi-Fi/mạng dây không thể dùng địa chỉ này để vào game trên máy chủ.
+## 7. Xuất & cập nhật bản Online (`..\Bang Bang VIE`)
+Bản Offline và bản Online tách hoàn toàn về thư mục, cổng, cookie trình duyệt, lock và database:
 
-### Đổi địa chỉ bind thôi có đủ không?
+| Thành phần | Bản Offline (thư mục này) | Bản Online (`..\Bang Bang VIE`) |
+|---|---|---|
+| Mở game | `run.bat` | `run_online.bat` (bắt buộc đăng nhập + Access Key 1:1) |
+| Web Admin Control | *(Tắt mặc định)* | `run_admin.bat` (tách tiến trình riêng, điều khiển Game Server) |
+| Dừng server | `stop.bat` | `stop.bat` (dừng cả Game Server Online + Web Admin Online) |
+| Cổng mặc định | Game `19083` / TCP `49119` | Game `19200` / TCP `49200` / Admin `19210` |
+| Cookie phiên | `bb_web_session` | `bb_vie_web_session` / `bb_vie_admin_session` |
+| Khởi đầu người chơi | Save thử nghiệm sẵn có | DB sạch, tân binh từ **LV1** (`config/vie_starter.json`) + 1 TK `admin` gốc (`data/vie_admin_credentials.txt`) |
 
-Chưa đủ. Client lấy địa chỉ WebSocket theo trang đang mở, nên không bị cố định vào localhost. Nhưng game còn dùng `crypto.subtle` để kiểm tra tài nguyên và `crypto.randomUUID` cho một số thao tác. Các chức năng này cần môi trường trình duyệt an toàn: localhost được chấp nhận, còn địa chỉ dạng `http://192.168.1.10:19083` thông thường thì không. Vì vậy đổi sang `--bind 0.0.0.0` và mở cổng có thể giúp máy khác mở trang, nhưng game vẫn có thể lỗi nạp tài nguyên, giao diện hoặc giao dịch. Xem [quy định Web Crypto của trình duyệt](https://developer.mozilla.org/en-US/docs/Web/API/Crypto).
+- **Xuất mới `..\Bang Bang VIE`**:
+  ```powershell
+  .\runtime\python\python.exe -I -B -X utf8 tools\export_bangbang_vie.py --force
+  ```
+- **Cập nhật code sang `..\Bang Bang VIE` mà giữ nguyên DB người chơi**:
+  ```powershell
+  .\runtime\python\python.exe -I -B -X utf8 tools\export_bangbang_vie.py --force --keep-db
+  ```
 
-Kết nối qua Radmin VPN/ZeroTier cũng không tự giải quyết yêu cầu này nếu trình duyệt vẫn truy cập bằng HTTP qua IP mạng.
-
-### Nếu triển khai LAN sau này
-
-Cần có đủ các phần sau trước khi coi là dùng được:
-
-1. Một máy chạy server, nhận kết nối qua địa chỉ LAN và cho phép cổng HTTP/HTTPS tương ứng qua tường lửa. Máy khách mở địa chỉ của máy chủ bằng trình duyệt; không chạy server riêng để tham gia cùng phòng.
-2. Thiết lập HTTPS với chứng chỉ được các máy khách tin cậy, hoặc dùng phiên bản client đã bổ sung tương thích HTTP LAN mà vẫn giữ kiểm tra tài nguyên. Gói hiện tại chưa cấu hình sẵn hai cách này.
-3. Mỗi người dùng tài khoản riêng; dữ liệu chơi chung được lưu ở máy chủ. Cần kiểm tra đăng nhập, tải trận và tham gia cùng phòng từ các máy khác nhau.
-
-Web buff hiện chỉ cho truy cập từ chính máy chủ qua `localhost`/`127.0.0.1`, dù server có nhận kết nối LAN. Nếu tự chạy `server/app.py`, phải có `--enable-admin-buff` mới bật chức năng quản trị; `run.bat` đã truyền tùy chọn này. Máy khách không cần khóa web buff để đăng nhập chơi game.
-
-Hiện hãy dùng mục 3 để chơi trên một máy. Phần LAN này giải thích điều kiện và giới hạn, không phải hướng dẫn xác nhận rằng chỉ đổi bind là chơi LAN được.
-
-## Thành phần đi kèm
-
-Gói gồm mã nguồn chạy game, database mẫu, tài nguyên và Python 3.13.15 x64. Giấy phép của Python và thư viện đi kèm được giữ trong các thư mục tương ứng. Hiện tại bản local vận hành với danh sách **81 tank khả dụng** (`10` tank đã được tạm ngừng trong M10; xem [`docs/ROSTER_RETIREMENT.md`](docs/ROSTER_RETIREMENT.md)).
-
-## Tài liệu kỹ thuật & Lộ trình
-
-- Kiến trúc hiện tại & hướng dẫn phát triển tank: [`DEVELOPMENT.md`](DEVELOPMENT.md)
-- Trạng thái các cột mốc & kế hoạch M11+: [`ROADMAP.md`](ROADMAP.md)
-- Đánh giá bản quyền & tính sẵn sàng thương mại: [`docs/ip/IP_AUDIT.md`](docs/ip/IP_AUDIT.md)
-- Triển khai Incus/Linux staging: [`deployment/incus/DEPLOY.md`](deployment/incus/DEPLOY.md)
+## Tài liệu kỹ thuật
+- Kiến trúc, `tools/tank_sdk` & hướng dẫn dev tank: [`DEVELOPMENT.md`](DEVELOPMENT.md)
+- Danh sách 81/91 tank & lộ trình các cột mốc: [`ROADMAP.md`](ROADMAP.md) | [`docs/ROSTER_RETIREMENT.md`](docs/ROSTER_RETIREMENT.md)
+- Tham chiếu cân bằng M10A & bản quyền: [`docs/M10A_COMBAT_REFERENCE.md`](docs/M10A_COMBAT_REFERENCE.md) | [`docs/ip/IP_AUDIT.md`](docs/ip/IP_AUDIT.md)
+- Triển khai Linux/Incus staging: [`deployment/incus/DEPLOY.md`](deployment/incus/DEPLOY.md)

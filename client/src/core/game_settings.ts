@@ -80,7 +80,7 @@ export const GRAPHICS_PRESET_PROFILES: Readonly<
 });
 
 export const DEFAULT_GAME_SETTINGS: Readonly<GameSettings> = Object.freeze({
-  version: 2,
+  version: 3,
   graphics: Object.freeze({
     preset: 'auto',
     renderer: 'auto',
@@ -106,6 +106,7 @@ export const DEFAULT_GAME_SETTINGS: Readonly<GameSettings> = Object.freeze({
   }),
   gameplay: Object.freeze({
     hudMode: 'full',
+    autoFire: false,
   }),
 });
 
@@ -254,7 +255,7 @@ export function normalizeGameSettings(raw?: Partial<GameSettings> | Record<strin
     : DEFAULT_GAME_SETTINGS.gameplay.hudMode;
 
   return {
-    version: 2,
+    version: DEFAULT_GAME_SETTINGS.version,
     graphics: {
       preset,
       renderer,
@@ -281,6 +282,8 @@ export function normalizeGameSettings(raw?: Partial<GameSettings> | Record<strin
     },
     gameplay: {
       hudMode,
+      // V2 saved the enabled default even when the player never opted in.
+      autoFire: src.version !== 2 && pRaw.autoFire === true,
     },
   };
 }
@@ -514,7 +517,7 @@ export class GameSettingsStore {
 
   get(): GameSettings {
     return {
-      version: 2,
+      version: this.state.version,
       graphics: { ...this.state.graphics },
       audio: { ...this.state.audio },
       controls: {

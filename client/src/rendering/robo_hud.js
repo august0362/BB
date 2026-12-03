@@ -1,11 +1,15 @@
 import {NATIVE_KEYCAPS} from './keycaps_art.js';
 import {cooldownView, activeSupplyDropWarning} from '../gameplay/combat_state.js';
 import {selfKdaView} from '../gameplay/team_hud_state.js';
+import {canSurrenderBattle} from '../gameplay/game_modes.js';
 import {nativeHonorLayout, nativeHonorPhase, roboKillBannerPresentation} from './kill_banner.js';
 import {bindNativeSkillTooltip} from '../features/garage/tank_ui.js';
 import {modeScoreView} from './objectives.js';
 import {isDeathMap,deathBannerView} from './death.js';
 import {m81338VisualExternal} from '../resources/loaders/level_looks.js';
+import {resolveAssetUrl} from '../core/runtime_paths.ts';
+import {songokuEvolutionStatus, songokuEvolutionText, songokuStage} from './songoku_visuals.js';
+import {luffyGear, luffyHaki, luffyIcon, luffyRText, luffyStatus} from './luffy_visuals.js';
 import {
   M10A_ICONS,
   MAP_PICKUP_SPECS,
@@ -26,8 +30,6 @@ let hudInstanceId = 0;
 const timeText = seconds => !finite(seconds) ? '—:—'
   : `${Math.floor(Math.max(0, seconds) / 60)}:${String(Math.floor(Math.max(0, seconds) % 60)).padStart(2, '0')}`;
 const SLOT = Object.freeze({E: 1, Space: 2, P: 3, Q: 4, R: 10, B: 12, Commander: 13});
-// Current TankLib BattleTool.isOpenSurrender and BulkDataEnum.ROOM_TYPE.
-const SURRENDER_ROOM_TYPES = new Set([1, 2, 5, 6, 9, 12, 15, 16, 17, 18, 19]);
 // GameText CONTROL_TEXT79/354/287/BATTLE_KILL_30 translated by original vi_VN/game.mo.
 const RELIVE_TEXT = Object.freeze({countdown: 'Còn @num1@ s hồi sinh', lives: 'Còn @num1@ mạng',
   vip: 'VIP có thể rút ngắn thời gian đợi hồi sinh', killed: 'Bạn bị @text1@ đánh bại'});
@@ -105,8 +107,8 @@ export function nativeRosterCooldownText(milliseconds) {
 }
 
 /** Called only inside BATTLE. Following an ally after death is not native isLook. */
-export function nativeBattleExitVisible(state) {
-  return !!state?.isLook || !SURRENDER_ROOM_TYPES.has(Number(state?.roomType));
+export function nativeBattleExitVisible(state, room) {
+  return !state?.result && (Number(state?.roomType) === 4 || !canSurrenderBattle(state, room));
 }
 
 function fallbackHudBuffTemplate(templateId) {
@@ -246,6 +248,10 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
   const entries = state.skills?.[String(self.objectId)] || {};
   const first = entries[String(SLOT.R)] ? ['R', SLOT.R] : ['P', SLOT.P];
   const q = entries[String(SLOT.Commander)] ? SLOT.Commander : SLOT.Q;
+  const kit = self.tankId === catalog?.songokuCombat?.tankId ? catalog.songokuCombat : null;
+  const formIcons = kit ? catalog.songokuV2?.icons[songokuStage(self)] : null;
+  const luffy = self.tankId === catalog?.luffyCombat?.tankId ? catalog.luffyCombat : null;
+  const haki = luffyHaki(luffy, self, now);
   return [first, ['E', SLOT.E], ['Space', SLOT.Space], ['Q', q]].map(([key, slot], index) => {
     const skill = cooldownView(state, self.objectId, slot, now);
     const compSkill = competitiveHudSkillOverride(skill?.skillId, state);
@@ -256,7 +262,10 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
     const icon = hudCatalog?.skills?.[String(skill?.skillId)];
     const path = icon?.logical || (icon?.szIconPath1 || template?.szIconPath1
       ? `zh_CN/icon/skills/${icon?.szIconPath1 || template.szIconPath1}` : '');
-    const resolvedIcon = (path ? roboHudAsset(hudCatalog, path) : null)
+    const role = ({P: 'passive', R: 'r', E: 'e', Space: 'space'})[key];
+    const formIcon = luffyIcon(luffy, catalog?.luffyV2, self, role, skill?.skillId) || formIcons?.[role];
+    const resolvedIcon = (formIcon ? {...formIcon, url: resolveAssetUrl(formIcon.url)} : null)
+      || (path ? roboHudAsset(hudCatalog, path) : null)
       || icon?.asset
       || (isIndomitableBuffId(skill?.skillId) ? M10A_ICONS.indomitableSkill : null);
     const availability = key === 'P' ? {ready: false, reason: 'passive'}
@@ -264,15 +273,24 @@ export function roboHudSkills(state, catalog, hudCatalog, now, castAvailability 
     const actionCode=({R:82,E:69,Space:32,Q:81})[key],bound=keyBindings?.[actionCode];
     const remapped=bound!=null&&bound!==actionCode;
     const keyLabel=!remapped?key:bound===1000?'Chuột trái':bound===1001?'Chuột phải':bound===32?'Space':bound>=96&&bound<=105?`Num ${bound-96}`:String.fromCharCode(bound);
-    const tooltip = compSkill
+    let currentText = kit && skill && (skill.skillId === kit.evolution || (kit.burst && skill.skillId === kit.burst))
+      ? songokuEvolutionText(kit, skill.skillId) : kit?.skills[skill?.skillId];
+    if (luffy && key === 'R' && skill) currentText = luffyRText(luffy, skill.skillId, luffyGear(luffy, self));
+    else if (luffy?.skills[skill?.skillId]) {
+      currentText = luffy.skills[skill.skillId];
+      if (haki && (skill.skillId === luffy.space || skill.skillId === luffy.punch)) {
+        currentText = {...currentText, description: `${currentText.description}\nĐang cường hóa bằng Haki.`};
+      }
+    }
+    const tooltip = (currentText ? {...currentText, skillId: skill.skillId, cooldownMs: template?.iCoolTime} : null) || compSkill
       || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]
       || (template ? {skillId: skill.skillId, name: template.szName, description: template.szDesc, cooldownMs: template.iCoolTime, mpCost: template.iMpCost} : null);
     return {key:keyLabel,passive:key==='P',remapped,keycap:remapped&&NATIVE_KEYCAPS[bound]?.pixelVerified?NATIVE_KEYCAPS[bound]:null, slot, x: [150, 211, 272, 333][index], skill, template,
-      icon: resolvedIcon, availability,
-      locked: !skill && key !== 'P', cooldownText: availability.cooldownIgnored && availability.ready
+      icon: resolvedIcon, availability, haki: !!haki && (key === 'Space' || key === 'R' || skill?.skillId === luffy?.punch),
+      locked: (!skill && key !== 'P') || (key === 'R' && (kit || luffy) && skill?.count === 0), cooldownText: availability.cooldownIgnored && availability.ready
         ? '' : nativeCooldownText(skill?.remainingMs),
       tooltip,
-      name: compSkill?.name || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]?.name || template?.szName || (key === 'P' ? 'Nội tại' : `${key}: chưa có kỹ năng`)};
+      name: currentText?.name || compSkill?.name || catalog?.modePresentation?.skillText?.[String(skill?.skillId)]?.name || template?.szName || (key === 'P' ? 'Nội tại' : `${key}: chưa có kỹ năng`)};
   });
 }
 
@@ -284,12 +302,12 @@ function element(document, tag, className, parent = null) {
 
 /** Overlay-only HUD. Callbacks are the existing client's confirmed actions. */
 export class RoboHud {
-  constructor({host, onCast, onSkillHover = null, castAvailability, onExit, onSettings, onSound, onFullscreen,
+  constructor({host, onCast, onSkillHover = null, castAvailability, onExit, onSurrender = null, onSettings, onSound, onFullscreen,
     onSelectAccount, onPortraitHover = null, portraitCopyAvailability = null,
     onChat, onSignal, onInteraction = null, resolveFrameAsset = () => true} = {}) {
     if (!host?.ownerDocument) throw new TypeError('RoboHud needs an overlay host');
     this.document = host.ownerDocument; this.host = host;
-    Object.assign(this, {onCast, onSkillHover, castAvailability, onExit, onSettings, onSound, onFullscreen,
+    Object.assign(this, {onCast, onSkillHover, castAvailability, onExit, onSurrender, onSettings, onSound, onFullscreen,
       onSelectAccount, onPortraitHover, portraitCopyAvailability, onChat, onSignal, onInteraction, resolveFrameAsset});
     this.root = element(this.document, 'div', 'm7-robo-hud', host);
     this.root.setAttribute('aria-label', 'Giao diện trận đấu');
@@ -333,6 +351,10 @@ export class RoboHud {
     this.ping = this.make('span', 'm7-ping', this.system);
     this.exit = this.button('m7-exit', 'Rời trận', this.system, () => this.onExit?.());
     this.exitImage = this.image('', this.exit);
+    this.surrenderQuick = this.button('m122-hud-surrender', 'Đầu hàng', this.system, () => this.onSurrender?.());
+    this.surrenderQuick.dataset.testid = 'm122-hud-surrender';
+    text(this.surrenderQuick, 'Đầu hàng');
+    this.surrenderQuick.hidden = true;
     this.settings = this.button('m7-settings', 'Cài đặt', this.system, () => {
       if (this.onSettings) this.onSettings(); else this.settingsMenu.hidden = !this.settingsMenu.hidden;
     });
@@ -342,6 +364,12 @@ export class RoboHud {
     text(this.soundButton, 'Âm thanh');
     this.fullscreenButton = this.button('', 'Toàn màn hình', this.settingsMenu, () => this.onFullscreen?.());
     text(this.fullscreenButton, 'Toàn màn hình');
+    this.surrenderButton = this.button('', 'Đầu hàng', this.settingsMenu, () => {
+      this.settingsMenu.hidden = true;
+      this.onSurrender?.();
+    });
+    text(this.surrenderButton, 'Đầu hàng');
+    this.surrenderButton.hidden = true;
     this.rosterA = this.make('div', 'm7-roster m7-roster-a');
     this.rosterB = this.make('div', 'm7-roster m7-roster-b');
     this.feed = this.make('div', 'm7-kill-feed'); this.feedRows = new Map();
@@ -356,6 +384,8 @@ export class RoboHud {
     this.honorTip = this.make('span', 'm71-honor-tip', this.honor);
     this.honorCurrent = null; this.honorHistory = [];
     this.bottom = this.make('div', 'm7-bottom');
+    this.evolution = this.make('div', 'm7-songoku-evolution', this.bottom);
+    this.evolution.hidden = true;
     this.info = this.make('div', 'm7-self-info', this.bottom);
     this.life = this.make('div', 'm7-self-life', this.info);
     this.hpWord = this.image('m7-hp-word', this.info);
@@ -710,7 +740,12 @@ export class RoboHud {
     this.bindImage(this.settingsImage, 'system_set');
     text(this.ping, finite(pingMs) ? `${Math.round(pingMs)}ms` : '');
     this.exit.disabled = !this.onExit || !connected; this.exit.title = this.onExit ? 'Rời trận' : 'Rời trận chưa khả dụng';
-    this.exit.hidden = !nativeBattleExitVisible(state);
+    this.exit.hidden = !nativeBattleExitVisible(state, options.room);
+    const canSurrender = !!this.onSurrender && canSurrenderBattle(state, options.room);
+    this.surrenderQuick.hidden = !canSurrender;
+    this.surrenderQuick.disabled = !canSurrender || !connected;
+    this.surrenderButton.hidden = !canSurrender;
+    this.surrenderButton.disabled = !canSurrender || !connected;
     this.settings.disabled = !(this.onSettings || this.onSound || this.onFullscreen);
     this.soundButton.disabled = !this.onSound; this.fullscreenButton.disabled = !this.onFullscreen;
     if (typeof options.soundEnabled === 'boolean') text(this.soundButton, options.soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh');
@@ -743,6 +778,20 @@ export class RoboHud {
     }
     this.updateVitals(self); this.skillRows = roboHudSkills(state, catalog, hudCatalog, now, this.castAvailability, this.last?.keyBindings);
     this.skillRows.forEach((row, index) => this.updateSkill(this.skills[index], row, connected && !self.dead && !state.result));
+    const songoku = catalog.songokuCombat;
+    const evolutionSlot = state.skills[String(self.objectId)]?.[String(SLOT.R)];
+    const kit = songoku && self.tankId === songoku.tankId && [songoku.evolution, songoku.burst].includes(evolutionSlot?.skillId)
+      ? songoku : null;
+    const luffy = self.tankId === catalog.luffyCombat?.tankId ? catalog.luffyCombat : null;
+    this.evolution.hidden = !kit && !luffy;
+    if (luffy) {
+      text(this.evolution, luffyStatus(luffy, self, cooldownView(state, self.objectId, SLOT.R, now),
+        cooldownView(state, self.objectId, SLOT.E, now), now));
+    } else if (kit) {
+      text(this.evolution, songokuEvolutionStatus(kit, songokuStage(self),
+        evolutionSlot?.skillId === kit.evolution && connected && !self.dead && !state.result
+        && this.castAvailability?.(10, now).ready));
+    }
     this.updateBuffs(self, catalog, now, state);
     this.updateSupplyWarning(state, now);
     this.signals.forEach(({kind, button, image}) => {
@@ -790,6 +839,7 @@ export class RoboHud {
         ()=>({width:this.root.clientWidth||1000,height:this.root.clientHeight||600})):null;
     }
     this.bindImage(node.icon, row.icon, false); this.bindImage(node.border, 'imgSkillCellMask');
+    node.button.classList.toggle('m7-skill-haki', !!row.haki);
     this.bindImage(node.mp, 'MPmask'); node.mp.hidden = row.availability.reason !== 'mp';
     this.bindImage(node.ban, 'skillBan'); node.ban.hidden = row.availability.reason !== 'control';
     this.bindImage(node.lock, 'locked'); node.lock.hidden = !row.locked;

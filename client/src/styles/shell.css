@@ -82,6 +82,14 @@ body :is(.m8-shell,.m81-settings,.m8-account) select option:disabled{background:
 .m8-select-tank{width:96px;height:96px;padding:0;position:relative;background-color:transparent;background-size:96px 96px;border:0;border-radius:0;box-shadow:none;overflow:hidden}
 .m8-select-tank>.m8-portrait{position:absolute;left:10px;top:0}.m8-select-tank>span:last-child:not(.m8-portrait){position:absolute;left:4px;right:4px;bottom:4px;font-size:10px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:#fff;text-shadow:0 1px 3px #00395d}
 .m8-select-tank.selected{outline:2px solid #ffedaa;outline-offset:-3px}
+@media(prefers-reduced-motion:no-preference){
+  .m8-select-tank.selected::before,.m8-roster-portrait::before{content:'';position:absolute;pointer-events:none;background:radial-gradient(ellipse,#e6ffff 0%,var(--tank-pick-highlight,#62dcf7b3) 24%,transparent 70%);animation:m8-tank-pick-glow 680ms ease-out both}
+  [data-camp="2"]>.m8-roster-portrait{--tank-pick-highlight:#ff7d7db3}
+  .m8-select-tank.selected::before{inset:46px 7px 5px}
+  .m8-selection-player>.m8-roster-portrait::before{inset:52% 23% 0}
+  .m86-loading-player>.m8-roster-portrait::before{inset:54% 5% 6%}
+  @keyframes m8-tank-pick-glow{from{opacity:.9;transform:scale(.65)}to{opacity:0;transform:scale(1.22)}}
+}
 .m8-select-tank>.m8135-selection-level{position:absolute;z-index:2;pointer-events:none;object-fit:contain}
 .m8-selection-player{position:relative;width:178px;height:98px;margin-bottom:6px;background-size:100% 100%;background-repeat:no-repeat}
 .m8-selection-player>.m8-portrait{left:3px;top:1px}.m8-selection-player>strong{position:absolute;left:79px;right:7px;top:11px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

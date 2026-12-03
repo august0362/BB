@@ -1,169 +1,89 @@
 # Bang Bang — Rework Batch 01: Saiyan Evolution & Gear/Haki
 
-**Status:** Design direction approved by user; numerical values are provisional V1 candidates, pending B/S/P calibration and gameplay tests. Not implemented.  
-**Scope:** M10B, first rework batch. Preserve existing game engine, 2D renderer, PvP/PvE separation and M10A global combat rules.
+Songoku V2 (`10000042`) and Luffy M12 (`10000046`) are implemented locally with provisional tuning, preserving M10A PvP/PvE separation, global combat caps, and post-chain organized artwork overrides.
 
-## 1. Decisions and scope
+## 1. Scope & Decisions
 
 | Tank | ID | Decision |
 |---|---|---|
-| Teddy Bear | 10000032 | **Retired in M10 — planned rework cancelled.** |
-| Bọt Biển (Sponge) | 10000045 | Retain current kit. Do not add Soap Slide R. |
-| Superman | 10000053 | **Retired in M10 — planned rework cancelled.** |
-| Iron Man | 10000001 | **Retired in M10 — planned rework cancelled.** |
-| Apocalypse / Strike | 10000072 | **Retired in M10 — planned rework cancelled.** |
-| Songoku | 10000042 | Rework specification approved (pending implementation): persistent in-match Saiyan evolution, Kamehameha, stage-dependent visuals. |
-| Luffy | 10000046 | Rework specification approved (pending implementation): two-stage E, Gear progression, contextual Haki R, stage-dependent visuals. |
+| Teddy Bear | 10000032 | Retired in M10 — planned rework cancelled |
+| Bọt Biển (Sponge) | 10000045 | Retain current kit (no Soap Slide R) |
+| Superman | 10000053 | Retired in M10 — planned rework cancelled |
+| Iron Man | 10000001 | Retired in M10 — planned rework cancelled |
+| Apocalypse / Strike | 10000072 | Retired in M10 — planned rework cancelled |
+| Songoku | 10000042 | **M12.1 active locally**: persistent Saiyan Evolution, Kamehameha, stage visuals |
+| Luffy | 10000046 | **M12 active locally**: 2-stage E, Gear progression, contextual Haki R, V2 visuals |
 
-In M10 Task 1, Teddy Bear (`10000032`), Superman (`10000053`), Iron Man (`10000001`), and Apocalypse / Strike (`10000072`) were retired from the active 81-tank roster and all planned reworks for them were cancelled. Sponge (`10000045`) retains its current kit without adding Soap Slide R. The approved Songoku (`10000042`) and Luffy (`10000046`) rework specifications below remain preserved unchanged and unimplemented.
+---
 
 ## 2. Songoku — Saiyan Evolution
 
-**Identity:** Energy-based fighter with teleportation, escalating in-match power and increasingly large energy projectiles. No new mana system.
+**Identity:** Energy fighter with Instant Transmission teleportation, escalating persistent forms, and larger Ki attacks (no new mana system).
 
-### 2.1 Original baseline
+### 2.1 Original Baseline (Pre-Rework Reference)
+- Basic: energy damage, form multiplier; Passive: `+20/40/60%` attack speed with 1/2/3 enemies within `432` while untransformed; E: 1s prep teleport within `432`, `200%` EATK + 1s stun, 6s CD; Space: 12s SSJ1–4 transform burst (`144` radius, `200%` EATK, push `144`, `2.0–2.5×` power); no R.
 
-Source: [songoku_actions.py](https://github.com/VuongGiaKayn98/BangBang_Offline/blob/main/server/songoku_actions.py), original `main`, plus `data/xmlpack/BuffTemplate_table.xml`. Re-audit migrated local code before implementation.
-
-- Basic attack: energy damage; existing form-dependent damage multiplier.
-- Passive: +20/40/60% attack speed with 1/2/3 nearby enemy tanks within 432 while not transformed.
-- E: teleport to ally or enemy within 432 after 1s; enemy hit 200% effective EATK and stun 1s; CD 6s.
-- Space: 200% effective EATK in radius 144, push enemies 144 units, transform for 12s based on enemy count at cast time. Existing SSJ1–4 total outgoing power factors 2.0/2.1/2.3/2.5; reductions 10/20/40/60%; move speed +10/20/40/60%.
-- No R.
-
-### 2.2 Target kit
-
-| Slot | Design |
+### 2.2 Active M12.1 Kit & Evolution Rules
+| Slot / Form | Specification |
 |---|---|
-| Passive | Retain nearby-enemy attack-speed identity. Recalibrate magnitude and interaction with permanent forms; do not disable it for the rest of the match inadvertently. |
-| Basic | Ki projectile; increase visible size and collision width by form, subject to calibration. |
-| E | Instant Transmission: teleport to ally/enemy; preserve targeting and valid destination rules. Existing damage/CD/stun serve as initial baseline. Candidate preparation 0.6s instead of 1s (not final). |
-| Space | Kamehameha: charged directional beam, multi-target, interruptible during preparation. |
-| R | Saiyan Evolution: unlock next eligible SSJ form in sequence; persistent until match ends. Move the old transformation burst to R as a candidate, with separately calibrated damage/push. |
+| **Passive (Saiyan Rage)** | `+20%` attack speed per enemy tank within `432` (up to 3 stacks, subject to global AS cap); active at every stage. |
+| **Basic (Ki Blast)** | Visible `28px` width & collision scale `1.00 / 1.12 / 1.25 / 1.40 / 1.55`; damage `100% / 104% / 108% / 112% / 116%` EATK across Base → SSJ4. |
+| **E (Instant Transmission)** | `432` range, `0.6s` prep, `6s` base CD. Enemy targets take `200%` EATK + `1s` stun; allied targets take neither. |
+| **Space (Kamehameha)** | `0.65s` interruptible charge, `20s` base CD, beam stops at solid/water walls; single damage check per target along the strip at release (table below). |
+| **R (Saiyan Evolution)** | Unlocks next stage once elapsed time reaches threshold (`1s` base lockout; burst `75%` EATK within `144` radius, push up to `72`). Persists through death, rounds & reconnect; SSJ4 has no further activation. |
 
-### 2.3 Evolution rules
+| Form | Elapsed Time | Kamehameha Width | Range | Raw Damage | Visual Evolution |
+|---|---:|---:|---:|---:|---|
+| **Base** | Start | 72 | 480 | 220% EATK | Subtle Ki glow, small blue-white beam |
+| **SSJ1** | 15 s | 96 | 528 | 250% EATK | Golden aura/accents, larger Ki & beam |
+| **SSJ2** | 35 s | 120 | 576 | 280% EATK | Stronger golden aura + lightning sparks |
+| **SSJ3** | 60 s | 144 | 624 | 320% EATK | Distinct silhouette/aura, dense wide charge |
+| **SSJ4** | 90 s | 168 | 672 | 360% EATK | Red/black form & red-gold aura/beam |
 
-| Form | Non-level map (elapsed match time) | Level-enabled map (in-match level) |
-|---|---:|---:|
-| Base | Start | 1 |
-| SSJ1 | 1 min | 4 |
-| SSJ2 | 3 min | 8 |
-| SSJ3 | 5 min | 12 |
-| SSJ4 | 7 min | 16 |
+- **Artwork Install:** `python tools/tank_sdk/import_songoku_v2.py` verifies `assets/tanks/New version/songoku_v2.zip` and installs stage visuals under `assets/tanks/songoku/` (`BB_ORGANIZED_ASSETS_MODE=off` disables the override).
 
-- These thresholds are proposed, not finalized. Match time starts at battle start, not lobby creation.
-- Select progression rule based on map/mode before battle. Use **in-match** level, not garage/account level. No external PvP advantage.
-- R advances one eligible form at a time; display current/next form and eligibility. Prevent repeated activation farming the transformation burst. Exact evolution lockout and combat restrictions to settle during implementation design.
-- Keep acquired forms across death; reset at next match. Reconnect/checkpoint must preserve current form and progression.
-- Permanent forms require smaller power bonuses than original temporary 2–2.5x multipliers. Do not carry original form multipliers unchanged into this kit. Exact basic damage, armor, movement, E power and passive interaction await B/S/P.
-- SSJ1–4 only for this batch. Blue, Ultra Instinct and other forms deferred.
-
-### 2.4 Kamehameha (Space): candidate parameters
-
-| Form | Beam width | Range | Raw damage coefficient |
-|---|---:|---:|---:|
-| Base | 72 | 480 | 220% EATK |
-| SSJ1 | 96 | 528 | 250% EATK |
-| SSJ2 | 120 | 576 | 280% EATK |
-| SSJ3 | 144 | 624 | 320% EATK |
-| SSJ4 | 168 | 672 | 360% EATK |
-
-All values provisional. Use ordinary energy armor and damage pipeline. Do not double-count form scaling (beam coefficients already scale with form; explicitly define EATK reference and any other modifiers). Charged cast, interruptible by applicable hard CC; one damage application per target per cast unless a separately approved channel design replaces it. Initial candidate preparation 0.65s; cooldown to tune (current Space baseline 20s). Decide wall interaction explicitly, with consistent preview and collision. No final global cooldown reduction exemption.
-
-### 2.5 Visual evolution (required)
-
-| Form | Character/tank presentation | Basic Ki / Kamehameha |
-|---|---|---|
-| Base | Original tank appearance, subtle Ki glow | Small blue-white projectile and beam |
-| SSJ1 | Golden aura / gold-accented form sprite | Larger projectile and golden-edged energy effects |
-| SSJ2 | Stronger golden aura, intermittent lightning | Wider beam, lightning accents |
-| SSJ3 | Distinct silhouette/form artwork, dense golden aura | Stronger charge, wider and longer beam |
-| SSJ4 | Distinct red/black Saiyan-inspired form, red-gold aura | Largest beam, distinctive red/gold outer energy with readable core |
-
-Visual choices are candidate art direction, not claims about existing assets. Use available form sprites if they exist; otherwise create compatible original tank sprites/overlays. Transform animation, aura, charge, projectile, impact, sound, ability icon and HUD should reflect current form. Show truthful beam width and range; no cosmetic size mismatch with hit detection. E teleport can use stage-colored energy trails without changing movement rules.
+---
 
 ## 3. Luffy — Gear & Haki
 
-**Identity:** Physical fighter with rubber mobility, positional knockback, stage-dependent attacks and temporary Haki combat enhancement. Progression is an in-match game design, not a claim that the anime requires Gear levels to unlock Haki.
+**Identity:** Physical fighter with rubber dash/knockback mobility, sustained energy-bar gatling barrage, and contextual Haki / Gear evolution.
 
-### 3.1 Original baseline
+### 3.1 Original Baseline (Pre-Rework Reference)
+- Basic: `100%` ATK; Passive: lethal HP-below-40% survival floor to 1 HP + 3s immunity (`30s` internal CD); E: `124%` ATK strip (`360×72`), push `240` + 5% target max-HP collision bonus & 1s stun, 8s CD; Space: 5 hits × `91%` ATK (`455%` total) over 1s, 25s CD; no R.
 
-Source: [luffy_actions.py](https://github.com/VuongGiaKayn98/BangBang_Offline/blob/main/server/luffy_actions.py), original `main`, plus buff XML.
-
-- Basic attack: 100% ATK.
-- Passive: taking HP loss that leaves HP below 40%, if ready, sets HP floor to 1 for trigger hit and applies original immunity buff (3s); internal cooldown 30s.
-- E: 124% ATK in strip length 360/width parameter 72; push 240; collision with wall/tank adds damage equal to 5% max HP of pushed target and 1s stun via buff, bounded collision handling; CD 8s.
-- Space: five 91% ATK hits over 1s (455% total), cone length 360, angle parameter 60, root effects; stationary channel, interruptible according to existing rules; CD 25s.
-- No R.
-
-### 3.2 Target kit
-
-| Slot | Design |
+### 3.2 Active M12 Kit & Rules
+| Slot | Design & Runtime Rules |
 |---|---|
-| Passive | Retain rubber-body survival identity. Existing 3s immunity and 30s ICD are baseline, not guaranteed final values; validate against expanded kit. |
-| Basic | Rubber punches, visibly change with Gear and Haki. |
-| E | Rubber Rush: E1 fast dash, E2 rubber punch/knockback. |
-| Space | Barrage: retain five-hit concept; Gear changes cadence/reach/area as appropriate. |
-| R | Out of combat: Gear evolution. In combat: Haki activation. |
+| **Passive** | Rubber survival identity: `3s` immunity, `30s` internal cooldown. |
+| **Basic** | Rubber punches scaled in speed, damage & visuals by active Gear and Haki. |
+| **E (Rubber Rush)** | **E1**: directional dash (no immunity, stops at bounds/blockers). **E2** (`3s` recast window): rubber punch/knockback with end stun; wall/tank collisions deal bonus damage + `1s` stun. `8s` CD starts when E2 fires, expires, or death closes recast. |
+| **Space (Gatling)** | Hold to root Luffy and consume a 100-pt energy bar (`20/s` regen outside barrage, `25s` CD); punch reach and cone fan out as hold continues, with micro-gaps in root. |
+| **R (Gear / Haki)** | Starts as **Haki** (`6s` duration, `18s` base CD continues running) and switches to **Gear Evolution** at time milestones (usable in combat, persists across death/rounds/reconnect; at Gear 4 stays Haki). |
 
-### 3.3 E — Rubber Rush
+| Gear | Elapsed Time | Walk Mult | Basic Speed / Dmg | E1 Dist / Speed | E2 Reach / Width / Push | E2 Dmg / Stun | Full Space (Duration, Hits × ATK) |
+|---|---:|---:|---:|---:|---:|---|---:|
+| **Base** | Start | 1.00 | 1.00 / 1.00 | 336 / 1050 | 360 / 72 / 240 | 144% ATK / 300 ms | 2.80 s, 14 × 32.5% |
+| **Gear 2** | 30 s | 1.12 | 1.25 / 1.00 | 380 / 1540 | 375 / 80 / 220 | 150% ATK / 280 ms | 2.24 s, 16 × 32.5% |
+| **Gear 3** | 1 min 10 s | 0.96 | 0.90 / 1.12 | 336 / 875 | 400 / 118 / 285 | 180% ATK / 480 ms | 2.52 s, 14 × 44% |
+| **Gear 4** | 2 min | 1.16 | 1.40 / 1.16 | 408 / 1730 | 420 / 104 / 265 | 168% ATK / 400 ms | 2.00 s, 20 × 38% |
 
-- E1: fast directional dash, candidate distance 336, can be used to engage, evade or retreat. Respect map bounds and collision; no automatic immunity or wall traversal.
-- E2: recast within 3s to launch extended punch; preserve knockback and bounded wall/tank collision mechanism from original E. Start with existing punch coefficient/collision damage for testing.
-- Initial CD candidate 8s after E2 or recast expiry. No repeated free dash. Recast expiry/death/interrupt behavior must be explicit.
-- Gear-specific visual and mechanical variations below. Exact dash speed/range, punch width/range and recovery timing need calibration.
-
-### 3.4 Contextual R
-
-When R is pressed, resolve state server-side:
-
-- **Out of combat:** advance one Gear if eligible; otherwise show requirement and do not consume the ability. Use elapsed battle time on non-level maps and in-match level on level maps as a proposed progression policy; exact Luffy thresholds not yet agreed. Acquired Gear persists in this match (candidate, consistent with progression direction), survives death, and resets on match end.
-- **In combat:** activate Haki tier appropriate to current Gear, if ready. Candidate duration 6s and CD 18s.
-- Candidate combat predicate: dealt or received qualifying hostile damage in past 4s, OR team-visible enemy tank within 480. Do not reveal hidden enemy presence via R mode. Distinguish NPC/objects/periodic damage consistently with mode rules; finalize predicate and behavior during combat-state changes.
-- Maintain distinct evolution eligibility and Haki cooldown state so mode switching cannot bypass cooldowns. HUD shows which action R will perform and why it is unavailable. Form/Haki state and timers are authoritative and persist correctly across reconnect.
-
-### 3.5 Gear progression
-
-| Stage | Distinct identity | Candidate skill change | Required visible distinction |
-|---|---|---|---|
-| Base / Gear 1 (game label) | Basic rubber fighter | E1 dash + E2 punch; standard barrage | Original appearance, elastic arm effects |
-| Gear 2 | Speed | Longer/faster E1, faster Space hits | Red/pink glow, steam, speed streaks, rapid punches |
-| Gear 3 | Strength | Enlarged E2 fist, stronger positional knockback | Giant fist projectile/impact and heavier animation |
-| Gear 4 | Strength + mobility | Fast approach, wider E2 punch/area | Distinct Boundman-inspired silhouette, Haki patterns, rebound effects |
-| Gear 5 | Future expansion | Out of scope | Out of scope |
-
-Gear 1 is a convenience label for ordinary Luffy, not a formal anime transformation. Gear 2–4 effects replace earlier stage profiles, not indiscriminately stack every stat. Keep a meaningful weakness and counterplay per stage. Do not add separate mana or a complex skill tree. Gear 5 deferred. Candidate faster barrage for Gear 2: 5 hits in 0.75s, no automatic damage increase; final tuning pending.
-
-### 3.6 Haki progression
-
-| Stage eligibility | Haki effect (provisional) | Visual effect |
+| Haki Tier | Effect (Provisional) | Visual Effect |
 |---|---|---|
-| Base / Gear 1–2 | Armament Haki: +20% physical penetration (percentage penetration, not flat 20), 15% physical damage reduction | Black-coated fist, black highlights |
-| Gear 3 | Advanced Armament: +30% physical penetration replaces +20%; E2 and Space damage enhancement, coefficient TBD | Black coating with colored aura, stronger impact |
-| Gear 4 | Armament plus Conqueror's Haki: one activation pulse, radius 216, stun 0.75s; retain appropriate Armament tier | Black/red lightning, visible activation shockwave and empowered punches |
+| **Base / Gear 1–2** | Armament: `+20%` % physical pen (never creates negative armor), `15%` physical DR | Black-coated fists & highlights |
+| **Gear 3** | Advanced Armament: `+30%` % physical pen, `15%` physical DR | Black coating + colored aura, stronger impact |
+| **Gear 4** | Armament + Conqueror's: 1 activation pulse (`216` radius, `0.75s` stun; respects CC immunity) + `+30%` % pen & `15%` DR | Black/red lightning, activation shockwave |
 
-- No repeated Conqueror stun per hit. Respect CC immunity, targeting and damage-reduction rules.
-- Haki is temporary, Gear is persistent; visuals must layer correctly and clear at Haki expiry. Do not unintentionally lose Gear on Haki expiry or death.
-- Armor penetration cannot create or worsen negative armor per M10A rules. Respect shared mitigation/CDR/speed/fire-rate/healing/shield caps.
-- Exact advanced Haki bonuses, stacking and cooldowns are not final. No automatic all-damage immunity from Haki.
+- Provisional profiles live in [`luffy_data.py`](../server/bangbang/gameplay/tanks/luffy_data.py).
+- **Artwork Install:** `python tools/tank_sdk/import_luffy_v2.py` verifies `assets/tanks/New version/luffy_v2.zip` and activates V2 form bindings under `assets/tanks/luffy/` (`BB_ORGANIZED_ASSETS_MODE=off` disables the override).
 
-## 4. Shared implementation and art requirements
+---
 
-- Reuse existing TankActions, registry, event queue, buff/skill XML, projectile, collision, renderer, animation, cooldown and NPC/bot interfaces where suitable. R is slot 10 in existing protocol; allocate collision-free skill/buff/effect IDs via actual catalog audit. Do not invent IDs in this design file.
-- Keep stable tank IDs, inventories, skins and ownership; preserve external contracts and public URLs. Do not remove retained tanks.
-- Stage changes must be visible to all clients: tank sprite/overlay, aura, projectile and hit effect, icons, tooltip, sound and HUD. Clearly display evolution progress and R availability. Reuse sprites/atlases and existing effects before making new assets. Avoid a second renderer, real-time 3D migration, new framework or universal evolution DSL. New 3D art may be rendered offline to compatible 2D assets if actually needed.
-- Cosmetic effects must not alter combat independently. Visible hitboxes, timing and server-side geometry must match. Respect low-quality graphics settings without hiding critical telegraphs. Ensure sprites and assets work in garage/shop and battle; no unnecessary large asset payload.
-- Same authoritative battle engine for human play, bot play and headless simulation. Bots need legal actions, form-aware decision policy, and proper R context; no omniscient detection of stealth.
-- Calibrate with B/S/P after M10A; B remains base stats, S/P capture progression and skills. Evaluate early/mid/late game separately, elapsed match length, level modes, skill usability, damage/healing/mitigation, role contribution and counterplay. Do not infer balance from form counts alone. Avoid permanent power creep.
-- Use targeted regression tests and actual browser playtests: evolution eligibility and ordering, map-specific progression, death/respawn/reconnect, Haki state transitions, E recast/expiry, no hidden-information leak, wall/collision rules, caps, multi-hit budget, visual/audio cleanup, input/HUD, bot competence, deterministic headless parity, asset validity and performance.
-- Before implementation, re-audit current migrated local repository and M10A status. No production deployment or unapproved changes implied by this document.
+## 4. Shared Engine Constraints & Open Numerical Decisions
 
-## 5. Open decisions for numerical balancing
-
-1. Final Songoku form thresholds, permanent stat multipliers and evolution-burst behavior.
-2. Final beam charge/cooldown, exact wall rules and stage-dependent basic projectile hitbox widths.
-3. Luffy Gear eligibility thresholds, evolution restrictions, exact per-stage E/Space profiles and Gear persistence semantics confirmation.
-4. Haki cooldown/duration, advanced damage coefficients, combat-state edges and passive survival tuning.
-5. Exact art assets available in the original/migrated repository; new art/animation only if needed.
-
-**User-approved direction:** Rework only Songoku and Luffy in Batch 01; both must visibly change effects as they upgrade. Teddy Bear (`10000032`), Superman (`10000053`), Iron Man (`10000001`), and Apocalypse / Strike (`10000072`) were retired in M10 and their reworks cancelled; Bọt Biển (`10000045`) stays as-is. Numerical balance follows simulation and human playtests.
+- Reuse `TankActions`, `REGISTRY`, packet slots (`R = slot 10`), global combat caps (mitigation/CDR/speed/attack-speed/healing/shield/non-negative armor pen), checkpoint/reconnect persistence, identical bot/headless rules (no stealth leaks), and truthful server vs client hitboxes.
+- **Open items for final B/S/P & playtest tuning:**
+  1. Final Songoku evolution thresholds, permanent multipliers, and burst values.
+  2. Final Kamehameha charge/cooldown, exact wall rules, and per-stage Ki hitbox widths.
+  3. Luffy Gear time milestones, evolution lockouts, and per-stage E/Space profiles.
+  4. Haki cooldown/duration, Conqueror's values, and passive survival edge tuning.
+  5. Final art polish/replacement scope once live playtest feedback is collected.

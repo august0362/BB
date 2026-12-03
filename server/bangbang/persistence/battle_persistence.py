@@ -26,7 +26,7 @@ TIMES.update(('pk_safe_until','notice_at','observed_at','repath_at'))
 TIMES.update(('respawn_at','hit_at','kill_at','repair_ready_at'))
 TIMES.update(('match_started_at','round_reset_at','collapse_at','collapse_tick_at'))
 TIMES.update(('vent_due_at','vent_burst_at','vent_end_at','vent_tick_at'))
-TIMES.add('beam_aim_at')
+TIMES.update(('beam_aim_at', 'recent_hostile_until', 'next_context_at'))
 TIMES.add('weather_hold_until')
 TIMES.add('repair_check_at')
 TIMES.add('crystal_heal_at')
@@ -227,6 +227,10 @@ def restore_arena(state, text, clock=None):
         # Older checkpoints stored guns as inert MapObjects; preserve their
         # HP/death state while enabling the newly approved shooting behavior.
         actor=arena.actors[ident]
+        if actor.info['tank_id'] in (10000042, 10000046):
+            actor.cooldowns.setdefault(10, 0)
+        if actor.info['tank_id'] == 10000046:
+            actor.r_wire = None
         if getattr(actor,'ordinary_obstacle',False):actor.camp=0
         from bangbang.gameplay.modifiers.battle_levels import refresh_stats
         refresh_stats(actor)
@@ -425,6 +429,12 @@ def resume_packets(arena, viewer=None):
             cast_id,generation,start,dest,_ = args[1]
             if actor.ready==cast_id and actor.alive and actor.generation==generation:
                 packets.append(scene(skills=(actor._skill_event(302801,start,dest,ready=1),)))
+        if args[0] == 'goku_beam':
+            from bangbang.gameplay.tanks.abilities.base import CastPreparation
+            actor = callback.__self__
+            cast = args[1][0]
+            if CastPreparation.matches_token(actor, cast):
+                packets.append(scene(skills=(actor._skill_event(cast['skill_id'], cast['start'], cast['dest'], ready=1),)))
         if args[0]!='flight':
             continue
         flight = args[1][0]
@@ -451,6 +461,12 @@ def resume_packets(arena, viewer=None):
                 *(round(x) for x in (*actor.position_at(now),*actor.motion[1])),720,314201),)))
         if actor.id==player.id and donor in (10000077,10000111):
             packets.extend(private(actor,(1590,b'')) for request in actor.reflections)
+        if donor == 10000046 and channel and channel['end'] > now:
+            from bangbang.gameplay.tanks.luffy_data import GEARS, SPACE
+            gear = channel.get('gear', 0)
+            start, dest = actor._gatling_axis(channel, now)
+            muzzle, endpoint = actor._attack_line(start, dest, gear, GEARS[gear].channel_range)
+            packets.append(scene(skills=(actor._skill_event(SPACE, muzzle, endpoint, ready=1),)))
         if actor.info['tank_id']==10000106 and channel:
             packets.append(scene(skills=(actor._skill_event(381301,actor.position_at(now),channel['pos'],ready=1),)))
         if channel and actor.info['tank_id']==10000067 and actor.id==player.id and channel['aim_pending']:

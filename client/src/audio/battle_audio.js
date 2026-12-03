@@ -22,7 +22,8 @@ export class NativeBattleAudio {
     this.store = store; this.getSpace = getSpace;
     this.context = null; this.master = null; this.analyser = null; this.enabled = false;
     this.masterGain = 0.5; this.muted = false;
-    this.voices = new Map(); this.loops = new Map(); this.pendingLoops = new Map(); this.seen = new Set(); this.nextId = 0;
+    this.lastMapImpactAt = -Infinity;
+    this.voices = new Map(); this.loops = new Map(); this.pendingLoops = new Map(); this.seen = new Set(); this.recentFires = new Map(); this.nextId = 0;
     this.history = []; this.generation = 0; this.stats = {played: 0, ended: 0, blocked: 0,
       duplicates: 0, offscreen: 0, decodeFailures: 0, missing: 0, limited: 0, peak: 0, rms: 0,
       samplePeak: 0, sampleRms: 0, sampleTime: 0};
@@ -74,7 +75,7 @@ export class NativeBattleAudio {
   }
 
   async play(resource, position, {eventKey = null, kind = 'effect', normalFire = false, loopId = null,
-    casterId = null, objectId = null, sourceSequence = null} = {}) {
+    casterId = null, objectId = null, sourceSequence = null, clipSeconds = null} = {}) {
     if (!this.enabled || !resource || this.muted || this.masterGain <= 0) return null;
     const source = this.store.source(resource);
     if (!source?.exists) { this.stats.missing += 1; this.store.recordMissing(source, 'source_absent'); return null; }
@@ -87,6 +88,21 @@ export class NativeBattleAudio {
     if (!mix.gain) { this.stats.offscreen += 1; return null; }
     const key = eventKey == null ? null : `${this.generation}:${eventKey}:${source.sha256}`;
     if (key && this.seen.has(key)) { this.stats.duplicates += 1; return null; }
+    if (kind === 'map-npc-hp') {
+      const now = this.context?.currentTime ?? 0;
+      if (now - this.lastMapImpactAt < .25) { this.stats.limited += 1; return null; }
+      this.lastMapImpactAt = now;
+      mix.gain *= .25;
+      clipSeconds = .22;
+    }
+    if (kind === 'fire' && casterId != null) {
+      const fireKey = `${casterId}:${source.logical || source.url}`;
+      const nowMs = globalThis.performance?.now?.() ?? Date.now();
+      const prevAt = this.recentFires.get(fireKey);
+      if (prevAt != null && nowMs - prevAt < 40) { this.stats.duplicates += 1; return null; }
+      this.recentFires.set(fireKey, nowMs);
+      if (this.recentFires.size > 256) this.recentFires.delete(this.recentFires.keys().next().value);
+    }
     if (loopId && this.pendingLoops.has(loopId)) return null;
     if (key) {
       this.seen.add(key);
@@ -111,8 +127,13 @@ export class NativeBattleAudio {
     gain.gain.value = mix.gain; panner.pan.value = mix.pan;
     node.connect(gain); gain.connect(panner); panner.connect(this.master);
     const id = ++this.nextId, startedAt = context.currentTime;
+    const duration = !node.loop && clipSeconds > 0 ? Math.min(clipSeconds, buffer.duration) : buffer.duration;
+    if (duration < buffer.duration) {
+      gain.gain.setValueAtTime(mix.gain, startedAt + Math.max(0, duration - .02));
+      gain.gain.linearRampToValueAtTime(0, startedAt + duration);
+    }
     const record = {id, logical: source.logical, sha256: source.sha256, kind, eventKey, casterId, objectId, sourceSequence,
-      sceneId: this.store.sceneId, startedAt, duration: buffer.duration, gain: mix.gain,
+      sceneId: this.store.sceneId, startedAt, duration, gain: mix.gain,
       pan: mix.pan, loopId, endedAt: null, stopped: false};
     this.voices.set(id, {node, gain, panner, record});
     if (loopId) this.loops.set(loopId, id);
@@ -122,7 +143,9 @@ export class NativeBattleAudio {
       node.disconnect(); gain.disconnect(); panner.disconnect(); this.voices.delete(id);
       if (loopId && this.loops.get(loopId) === id) this.loops.delete(loopId);
     };
-    node.start(); this.stats.played += 1;
+    if (duration < buffer.duration) node.start(0, 0, duration);
+    else node.start();
+    this.stats.played += 1;
     return id;
     } finally {
       if (loopId && this.pendingLoops.get(loopId) === pendingLoop) this.pendingLoops.delete(loopId);
@@ -150,7 +173,8 @@ export class NativeBattleAudio {
       voice.record.stopped = true;
       try { voice.node.stop(); } catch { /* Already ended. */ }
     }
-    this.loops.clear(); this.pendingLoops.clear(); this.seen.clear();
+    this.loops.clear(); this.pendingLoops.clear(); this.seen.clear(); this.recentFires.clear();
+    this.lastMapImpactAt = -Infinity;
   }
 
   sample() {

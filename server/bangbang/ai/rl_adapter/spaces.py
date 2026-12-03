@@ -237,6 +237,13 @@ def _build_obs_from_view(arena: Any, actor_id: int, view: dict[str, Any]) -> lis
     cd_e = _clamp(max(0, int(cds.get(1, 0)) - now) / 15_000.0, 0.0, 1.0)
     cd_space = _clamp(max(0, int(cds.get(2, 0)) - now) / 20_000.0, 0.0, 1.0)
     cd_r = _clamp(max(0, int(cds.get(10, 0)) - now) / 60_000.0, 0.0, 1.0)
+    if actor.info['tank_id'] == 10000042 and not actor.evolution_requirement_met(now):
+        cd_r = 1.0
+    if actor.info['tank_id'] == 10000046:
+        _, count, end = actor.r_action(now)
+        cd_r = _clamp(max(0, end - now) / 60_000.0, 0.0, 1.0) if count else 1.0
+        if actor.rush:
+            cd_e = _clamp(max(0, actor.rush['finish'] - now) / 15_000.0, 0.0, 1.0)
     guild_ready = int(getattr(actor, "guild_ready_at", 0) or 0)
     cd_guild = _clamp(max(0, guild_ready - now) / 60_000.0, 0.0, 1.0)
 

@@ -60,7 +60,7 @@ export async function prepareM83BattleHalo(store, prepared, scene,
     await store.loadResource(resource, true); // M6 verifies the atlas SHA256.
     aborted(store, generation);
     if (!store.image(asset)) throw new Error('Chưa giải mã được vòng sáng của tank.');
-    (prepared.graphicsWarmUrls ||= []).push(asset.url);
+    (prepared.graphicsPriorityUrls ||= []).push(asset.url);
     readyBuffIds.push(id);
   }
   prepared.m83BattleHalo = {sceneId: scene.sceneId, byAccount,

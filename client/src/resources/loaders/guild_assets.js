@@ -1,14 +1,11 @@
 import {mergeM10AGuildPresentation} from './m10a_combat_overlay.js';
+import {fetchCatalogWithSha256} from '../catalog_cache.ts';
 
 /** Additional native Guild art. No gameplay values or ownership are created. */
-export async function loadNativeGuildCatalog(url) {
-  const response = await fetch(url, {cache: 'no-store'});
-  if (!response.ok) throw new Error('Không tải được tài nguyên kỹ năng Guild.');
-  const bytes = await response.arrayBuffer();
-  const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-    .map(value => value.toString(16).padStart(2, '0')).join('');
-  return {catalog: JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes)),
-    sha256, bytes: bytes.byteLength};
+export async function loadNativeGuildCatalog(url, {refresh = false} = {}) {
+  const {data: catalog, sha256, bytes} = await fetchCatalogWithSha256(
+    url, {refresh, errorMessage: 'Không tải được tài nguyên kỹ năng Guild.'});
+  return {catalog, sha256, bytes};
 }
 
 export function mergeNativeGuildCatalog(catalog, extra, baseSha256) {

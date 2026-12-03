@@ -13,6 +13,11 @@ const FREE_HEIGHT = 50;
 // AS3 int parameters/locals truncate toward zero and convert to signed int32.
 const int32 = value => Number(value) | 0;
 
+export function mapCameraCenter(position, viewSize, mapSize) {
+  const halfView = Math.min(viewSize, mapSize) / 2;
+  return Math.max(halfView, Math.min(position, mapSize - halfView));
+}
+
 function followAxis(begin, position, viewSize, mapSize, freeSize) {
   // Keep the original relative distance for both comparisons, as AS3 does.
   // In particular, do not center the actor or clamp begin before this step.
@@ -89,6 +94,12 @@ export class RoboCamera {
       this.viewWidth, this.mapWidth, FREE_WIDTH);
     this.beginY = followAxis(this.beginY, this.followedY,
       this.viewHeight, this.mapHeight, FREE_HEIGHT);
+    return this.snapshot();
+  }
+
+  panTo(worldX, worldY) {
+    this.beginX = Math.max(0, int32(mapCameraCenter(worldX, this.viewWidth, this.mapWidth) - this.viewWidth / 2));
+    this.beginY = Math.max(0, int32(mapCameraCenter(worldY, this.viewHeight, this.mapHeight) - this.viewHeight / 2));
     return this.snapshot();
   }
 

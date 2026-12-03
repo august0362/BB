@@ -4,6 +4,7 @@ import math
 from bangbang.ai.legacy.tanks.bot_ai01 import aim_in_range,ratio
 from bangbang.engine.collision import point_at
 from bangbang.gameplay.tanks._melee_common import aimed
+from bangbang.gameplay.tanks.luffy_data import EVOLUTION as LUFFY_EVOLUTION, TANK_ID as LUFFY
 
 TANKS=frozenset((10000034,10000036,10000046,10000066,10000103))
 LAST_STAND={10000034:(2,10),10000036:(2,10),10000046:(1,2),
@@ -53,6 +54,11 @@ def mobility(actor,brain,target,seen,dest,retreat,now,length,*,fixed=False,blink
 
 def support_choices(actor,allies,seen,now):
     tank=actor.info['tank_id'];pos=actor.position_at(now)
+    if tank == LUFFY:
+        skill, count, end = actor.r_action(now)
+        if count and end <= now and (skill == LUFFY_EVOLUTION or actor.in_r_combat(now)):
+            return [(10, pos, actor.id)]
+        return []
     if tank==10000034 and not actor.has_buff(308601,now):
         if ratio(actor)<.45 or ratio(actor)<.8 and near(pos,seen,300):return [(2,pos,actor.id)]
     if tank==10000066:
@@ -88,10 +94,17 @@ def choices(actor,brain,target,seen,dest,retreat,blocked,now):
             endpoint=actor.blink_destination(pos,point)
             if math.dist(endpoint,target['pos'])<=185 and mobility_goal_ok(brain,pos,endpoint):
                 result.append((2,point,ident))
-    elif tank==10000046:
-        if distance<=335 and (not retreat or actor.has_buff(320101,now)):
-            result.append((2,aim_in_range(actor,dest,360,now),ident))
-        if distance<=350:result.append((1,aim_in_range(actor,dest,360,now),ident))
+    elif tank == LUFFY:
+        gear = actor.profile
+        if actor.rush:
+            if actor.rush['finish'] <= now < actor.rush['end'] and distance <= gear.punch_range:
+                result.append((1, aim_in_range(actor, dest, gear.punch_range, now), ident))
+        elif retreat and distance < 360 or not retreat and 220 < distance < gear.dash_range + 200:
+            point = mobility(actor, brain, target, seen, dest, retreat, now, gear.dash_range, fixed=True)
+            if point is not None:
+                result.append((1, point, ident))
+        if distance <= gear.channel_range - 25 and (not retreat or actor.has_buff(320101, now)):
+            result.append((2, aim_in_range(actor, dest, gear.channel_range, now), ident))
     elif tank==10000066:
         if actor.forced_until>now:return []
         escape=retreat or distance<300 and (ratio(actor)<.45 or actor.blocked('attack',now))

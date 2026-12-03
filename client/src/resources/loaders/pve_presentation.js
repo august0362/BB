@@ -1,14 +1,12 @@
+import {fetchCatalogWithSha256} from '../catalog_cache.ts';
+
 // Overlay only verified presentation fields. The 88-tank roster and all combat
 // rules continue to come from the inherited catalogs and native server.
 let pending;
 export async function loadPvePresentation(assetCatalogSha256){
   if(!pending)pending=(async()=>{
-    const response=await fetch('./m81314_presentation_catalog.json',{cache:'no-store'});
-    if(!response.ok)throw new Error('Không tải được danh mục icon và skin bổ sung.');
-    const bytes=await response.arrayBuffer();
-    const sha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))]
-      .map(value=>value.toString(16).padStart(2,'0')).join('');
-    const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    const {data:catalog,sha256}=await fetchCatalogWithSha256('./m81314_presentation_catalog.json',{
+      errorMessage:'Không tải được danh mục icon và skin bổ sung.'});
     if(catalog.schemaVersion!==1)throw new Error('Danh mục hiển thị bổ sung không hợp lệ.');
     return {catalog,sha256};
   })().catch(error=>{pending=null;throw error;});
