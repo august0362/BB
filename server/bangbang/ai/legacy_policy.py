@@ -634,6 +634,8 @@ def _native_perform(arena,actor,slot,dest,target,now):
         _, count, cooldown = actor.r_action(now)
         if not count:
             return []
+    elif slot == 10 and actor.info['tank_id'] == 10000042:
+        _, cooldown = actor.r_action(now)
     if not repeat and cooldown > now:return []
     arena.damage_context=(actor.id,actor.generation,0,arena.new_id(2));arena.current_slot=slot
     try:

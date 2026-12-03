@@ -30,12 +30,49 @@ import threading
 import time
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
+from bangbang.network.combat_codecs import MAP_PING_REQUEST, read_map_ping
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 TCP_DESTINATION = ("127.0.0.1", 49119)
 MAX_FRAME = 1024 * 1024
 SESSION_CHECK_INTERVAL = 5.0
 CLIENT_IDLE_TIMEOUT = 90.0
+_active_lock = threading.Lock()
+_active_sockets: dict[str, set[tuple[socket.socket, object]]] = {}
+
+
+def active_usernames() -> set[str]:
+    with _active_lock:
+        return {u for u, entries in _active_sockets.items() if entries}
+
+
+def _close_entries(entries: list[tuple[socket.socket, object]], reason: str) -> int:
+    closed_count = 0
+    for sock, stop_fn in entries:
+        try:
+            stop_fn()
+        except Exception:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        closed_count += 1
+    return closed_count
+
+
+def kick_username(username: str, reason: str = 'Tài khoản đã bị ngắt kết nối bởi quản trị viên.') -> int:
+    with _active_lock:
+        entries = list(_active_sockets.get(username, ()))
+    return _close_entries(entries, reason)
+
+
+def kick_all(*, except_usernames: set[str] | frozenset[str] = frozenset(), reason: str = 'Server bảo trì.') -> int:
+    entries: list[tuple[socket.socket, object]] = []
+    with _active_lock:
+        for uname, sock_set in _active_sockets.items():
+            if uname not in except_usernames:
+                entries.extend(sock_set)
+    return _close_entries(entries, reason)
 # Only operations exposed by the current outside-match UI. No chat messages,
 # arbitrary native commands, alternate TCP targets or authentication shortcuts.
 M8_MESSAGES = frozenset((60000, 60002, 60004, 60006, 60008, 350, 556, 557, 68, 69, 75, 76, 77, 78, 79, 88, 153, 155, 156, 157, 158, 159, 166, 200, 203, 204, 207, 210, 250, 304, 558,
@@ -44,7 +81,7 @@ M8_MESSAGES = frozenset((60000, 60002, 60004, 60006, 60008, 350, 556, 557, 68, 6
 ALLOWED_MESSAGES = {
     "AUTH": frozenset((51, 52)),
     "GATE": frozenset((52, 54, 56, 61, 72, 165, 215, 501, 503, 509, 510, 512, 514, 552,
-                       600, 601, 602, 605, 607, 610, 611, 613, 614)) | M8_MESSAGES,
+                       600, 601, 602, 605, 607, 610, 611, 613, 614, MAP_PING_REQUEST)) | M8_MESSAGES,
     "CHAT": frozenset((54, 60)),
 }
 
@@ -126,7 +163,12 @@ def _same_origin(handler):
         return False
     try:
         parsed = urlsplit(origin)
-        scheme = "https" if isinstance(handler.connection, ssl.SSLSocket) else "http"
+        peer = getattr(handler, "client_address", ("", 0))[0]
+        forwarded_proto = (handler.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        is_https = isinstance(handler.connection, ssl.SSLSocket) or (
+            peer in ("127.0.0.1", "::1") and forwarded_proto == "https"
+        )
+        scheme = "https" if is_https else "http"
         return (parsed.scheme == scheme and parsed.netloc.lower() == host.lower()
                 and parsed.username is None and not parsed.path.rstrip("/")
                 and not parsed.query and not parsed.fragment)
@@ -154,6 +196,7 @@ class SessionLease:
         self.username = session["username"]
         self.cookie = session["cookie"]
         self.database = getattr(store, "path", None)
+        self.require_access_key = bool(getattr(store, "require_access_key", False))
         self._active_ok = False
         self._active_checked_at = 0.0
 
@@ -166,9 +209,20 @@ class SessionLease:
         now = time.monotonic()
         if not force and self._active_ok and (now - self._active_checked_at) < SESSION_CHECK_INTERVAL:
             return True
-        row = self._row("SELECT username FROM sessions WHERE cookie=? AND exp>=? LIMIT 1",
-                        (self.cookie, time.time()))
-        ok = row is not None and secrets.compare_digest(row[0], self.username)
+        from bangbang.persistence import storage
+        from bangbang.services import access_keys, account_lifecycle, server_telemetry
+        with storage.connection(self.database) as db:
+            row = db.execute("SELECT username FROM sessions WHERE cookie=? AND exp>=? LIMIT 1",
+                             (self.cookie, time.time())).fetchone()
+            ok = row is not None and secrets.compare_digest(row[0], self.username)
+            if ok:
+                ok = account_lifecycle.valid_user(db, self.username)
+            if ok:
+                maint = server_telemetry.get_maintenance(db=db)
+                if maint.get("enabled") and not (maint.get("allow_admin") and self.username == "admin"):
+                    ok = False
+            if ok and self.require_access_key:
+                ok = access_keys.user_has_active_key(db, self.username)
         self._active_ok = ok
         self._active_checked_at = now
         return ok
@@ -341,9 +395,20 @@ class NativeGuard:
         Schema sources: protocol_m3_rooms.json and protocol_m3_scene.json.
         C215 is per-match selection. M8 C200 is a separate garage request.
         """
+        if mid == MAP_PING_REQUEST:
+            read_map_ping(body)
+            return
         from bangbang.services import character_service as characters
-        lengths = {215: 13, 509: 4, 512: 4, 552: 4, 601: 18, 602: 5, 605: 16,
+        lengths = {215: 13, 509: 4, 552: 4, 601: 18, 602: 5, 605: 16,
                    607: 5, 610: 1, 611: 0, 614: 4}
+        if mid == 512:
+            if len(body) not in (4, 5):
+                raise ValueError("M3 payload length")
+            if not struct.unpack_from("<I", body, 0)[0]:
+                raise ValueError("Scene ID required")
+            if len(body) == 5 and body[4] not in (0, 1):
+                raise ValueError("Surrender vote required")
+            return
         if mid == 600:
             struct.unpack_from("<BBII", body)
             _, pos = characters.read_string(body, 10)
@@ -631,6 +696,14 @@ def handle_websocket(handler, *, session, store):
         handler.send_error(HTTPStatus.UNAUTHORIZED, "Login required")
         return
     try:
+        from bangbang.services import server_telemetry
+        maint = server_telemetry.get_maintenance(path=getattr(store, "path", None))
+        if maint.get("enabled") and not (maint.get("allow_admin") and session["username"] == "admin"):
+            handler.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Server under maintenance")
+            return
+    except Exception:
+        pass
+    try:
         native = socket.create_connection(TCP_DESTINATION, timeout=3)
         native.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         native.settimeout(min(1.0, SESSION_CHECK_INTERVAL))
@@ -680,6 +753,10 @@ def handle_websocket(handler, *, session, store):
             handler.connection.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
+
+    ws_entry = (handler.connection, stop_browser)
+    with _active_lock:
+        _active_sockets.setdefault(session["username"], set()).add(ws_entry)
 
     def from_native():
         next_check = time.monotonic() + SESSION_CHECK_INTERVAL
@@ -755,6 +832,12 @@ def handle_websocket(handler, *, session, store):
         send_close(1011, "Session service unavailable")
     finally:
         closed.set()
+        with _active_lock:
+            bucket = _active_sockets.get(session["username"])
+            if bucket is not None:
+                bucket.discard(ws_entry)
+                if not bucket:
+                    _active_sockets.pop(session["username"], None)
         try:
             native.shutdown(socket.SHUT_RDWR)
         except OSError:

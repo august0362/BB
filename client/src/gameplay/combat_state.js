@@ -7,6 +7,7 @@
 
 import {nativeBodyDirectionForVector} from '../rendering/body_motion.js';
 import {songokuStage} from '../rendering/songoku_visuals.js';
+import {MAP_PING_DURATION_MS} from './tactical_ping.js';
 
 export const MOVE_DIRECTIONS = Object.freeze([
   [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [0, 0],
@@ -19,12 +20,13 @@ const key = value => String(value);
 const FORCED_MOVES = new Set([1, 3, 4]);
 const BODY_COMMAND_HISTORY_LIMIT = 64;
 const BUFF_PRESENTATION_HISTORY_LIMIT = 128;
+const SONGOKU_SSJ4_KI_TEMPLATE = 316107;
 const PACKET_TYPES = new Set(['tick', 'sceneEntered', 'sceneSelf', 'sceneOthers', 'sceneAdd',
   'sceneStop', 'sceneUpdate', 'tankRelive', 'sceneObjectAdd', 'buffAdd', 'buffRemove',
   'tankAttr', 'sceneStats', 'killInfo', 'skillCooldown', 'skillChanged', 'buffTime',
   'skillStopped', 'campScore', 'battleEnd', 'bulletOrbit', 'objectThrow', 'skillDest',
   'battleExp', 'battleLevel', 'autoBulletRequest', 'hpChange', 'portalStates', 'systemError','occupyState','occupyAddScore',
-  'roundScore','roundStart','roundResult','roundAlive']);
+  'roundScore','roundStart','roundResult','roundAlive','mapPing']);
 
 function requireTime(now) {
   if (!Number.isFinite(now)) throw new TypeError('A finite monotonic time is required');
@@ -51,7 +53,7 @@ export function createCombatState(scene, accountId, now) {
     characters: (scene.characters ?? []).map(normalizeCharacter),
     actors: {}, objects: {}, actorOrder: [], objectOrder: [],
     objectsReady: false, accountObjects: {}, projectiles: {}, effects: [],
-    portals: {}, flags:{}, mapNotice: null, supplyDropWarning: null, deathRound:null,
+    portals: {}, flags:{}, mapPings: [], mapNotice: null, supplyDropWarning: null, deathRound:null,
     effectSequence: 0, skills: {}, respawns: {}, stats: {}, scores: {camp1: null, camp2: null},
     result: null, finishedAt: null, startedAt: scene.startedAt ?? null,
     selfSpeed: null, selfFireRate: null, fireReadyAt: null, selfSnapshotReceived: false,
@@ -545,7 +547,7 @@ function handleFire(state, fire, now) {
     if (caster.cannonFireHistory.length > 128) caster.cannonFireHistory.splice(0, caster.cannonFireHistory.length - 128);
   }
   const basicId = state.skills[key(state.selfObjectId)]?.['0']?.skillId;
-  const evolvedKi = basicId === 316100 && fire.templateId >= 316104 && fire.templateId <= 316107;
+  const evolvedKi = basicId === 316100 && fire.templateId >= 316104 && fire.templateId <= SONGOKU_SSJ4_KI_TEMPLATE;
   if (fire.objectId === state.selfObjectId
       && (basicId === fire.templateId || evolvedKi)
       && state.selfFireRate != null) state.fireReadyAt = now + state.selfFireRate;
@@ -570,7 +572,8 @@ function recordCannonAim(actor, angle, now, kind = 'goal') {
 
 function handleSkill(state, skill, now) {
   const caster = entity(state, skill.casterId), target = entity(state, skill.targetId);
-  if (caster) {
+  // SSJ4 Ki comes through fires on launch and skills only as an impact cue.
+  if (caster && skill.skillId !== SONGOKU_SSJ4_KI_TEMPLATE) {
     caster.lastSkillAim = {x: skill.x, y: skill.y, startX: skill.startX, startY: skill.startY,
       skillId: skill.skillId, isReady: skill.isReady, receivedAt: now, sourceSequence: state.sourceSequence,
       packetOrder: state.presentationOrder ?? 0};
@@ -595,7 +598,7 @@ function handleSkill(state, skill, now) {
     startPosition: point(skill.startX, skill.startY), endPosition: point(skill.x, skill.y),
     casterLifeEpoch: caster?.lifeEpoch ?? null, targetLifeEpoch: target?.lifeEpoch ?? null,
     casterTankId: caster?.tankId ?? null, casterExternalId: caster?.externalId ?? null,
-    ...(skill.skillId === 316301 ? {songokuStage: songokuStage(caster)} : {})});
+    ...([316301, 316401, 316402].includes(skill.skillId) ? {songokuStage: songokuStage(caster)} : {})});
 }
 
 function removeObject(state, objectId, now, reason) {
@@ -717,7 +720,7 @@ export function applyCombatPacket(state, packet, now) {
   state.eventCounts[packet.type] = (state.eventCounts[packet.type] ?? 0) + 1;
   if (state.result && ['sceneUpdate', 'sceneStop', 'sceneSelf', 'sceneOthers', 'sceneAdd',
     'sceneObjectAdd', 'bulletOrbit', 'objectThrow', 'portalStates', 'occupyState', 'occupyAddScore',
-    'campScore', 'systemError','roundScore','roundStart','roundResult','roundAlive'].includes(packet.type)) {
+    'campScore', 'systemError','roundScore','roundStart','roundResult','roundAlive','mapPing'].includes(packet.type)) {
     state.diagnostics.discardedAfterFinish += 1; return true;
   }
   switch (packet.type) {
@@ -728,6 +731,12 @@ export function applyCombatPacket(state, packet, now) {
     }
     case 'sceneEntered':
       state.startedAt = packet.startTime; state.overtime = packet.overtime; break;
+    case 'mapPing': {
+      const {ownerId, kind, x, y} = packet;
+      state.mapPings = state.mapPings.filter(ping => ping.expiresAt > now).slice(-23);
+      state.mapPings.push({ownerId, kind, x, y, id: state.revision, expiresAt: now + MAP_PING_DURATION_MS});
+      break;
+    }
     case 'sceneSelf': {
       const actor = replaceActor(state, packet.actor, now, true);
       state.selfSpeed = actor.speed = packet.speed;
@@ -963,6 +972,7 @@ export function applyCombatPacket(state, packet, now) {
     }
     case 'battleEnd': {
       state.result = packetData(packet); state.finishedAt = now;
+      state.mapPings = [];
       for (const actor of [...Object.values(state.actors), ...Object.values(state.objects)]) {
         cancelMotion(actor, visualPosition(actor, now));
       }
@@ -1163,16 +1173,20 @@ export function nativeControlFlags(actor, buffCatalog, now, skillCatalog = {}) {
       }
     }
   }
+  let readyAllowsMovement = false;
   if (actor.readyCast) {
     const row = catalogRow(skillCatalog, actor.readyCast.skillId);
     if (!row) flags.ready = true;
     else if (!(row.isGuide === true || Number(row.iGuide) === 1)) {
       flags.ready = now <= actor.readyCast.receivedAt + Math.max(0, Number(row.iReadyTime) || 0);
     }
+    if (row?.readyMoveBuffs) {
+      readyAllowsMovement = Object.values(actor.buffs ?? {}).some(buff => row.readyMoveBuffs.includes(buff.templateId));
+    }
   }
   const forced = actor.motion && now < actor.motion.endsAt && FORCED_MOVES.has(actor.motion.moveType);
   flags.movementBlocked ||= Boolean(forced || flags.autoMove || flags.disappeared
-    || flags.flying || flags.staticState || flags.ready);
+    || flags.flying || flags.staticState || (flags.ready && !readyAllowsMovement));
   flags.attackBlocked ||= Boolean(flags.disappeared || flags.flying || flags.staticState || flags.ready);
   if (flags.hardBlocked) {
     flags.movementBlocked = true; flags.attackBlocked = true;

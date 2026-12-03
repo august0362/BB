@@ -21,13 +21,18 @@ import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from bangbang.persistence import storage
+from bangbang.services import game_server_controller
 from bangbang.services import mail_service as offline_mail
 from bangbang.services import mail_rewards
 from bangbang.services.mail_rewards import RewardError
 
 COOKIE = 'bb_admin_session'
+
+
+def _cookie_name() -> str:
+    return f"{game_server_controller.cookie_prefix()}admin_session"
 PREFIX = '/api/admin/'
-MAX_BODY = 32768
+MAX_BODY = 65536
 SESSION_SECONDS = 1800
 PREVIEW_SECONDS = 300
 _TOKEN = re.compile(r'^[0-9a-f]{64}$')
@@ -164,8 +169,9 @@ def enable(key_path=None):
             raise ValueError('Admin key must be owned by this account and chmod 600')
         secret = stream.read(129).strip().decode('ascii')
     _access = Access(secret)
-    from bangbang.services import admin_accounts
+    from bangbang.services import access_keys, admin_accounts
     admin_accounts.initialize()
+    access_keys.initialize()
     return path
 
 
@@ -230,10 +236,11 @@ def _cookie(handler):
     raw = _single(handler, 'Cookie') or ''
     if len(raw) > 8192:
         raise AdminError(400, 'cookie_invalid', 'Cookie quá dài.')
+    cookie_name = _cookie_name()
     found = []
     for part in raw.split(';'):
         key, sep, value = part.strip().partition('=')
-        if sep and key == COOKIE:
+        if sep and key == cookie_name:
             found.append(value)
     if len(found) > 1:
         raise AdminError(400, 'cookie_invalid', 'Cookie quản trị bị lặp.')
@@ -284,7 +291,7 @@ def _send(handler, status, value, *, cookie=None, clear=False):
     handler.send_header('Content-Length', str(len(raw)))
     if cookie is not None or clear:
         suffix = '; Secure' if isinstance(handler.connection, ssl.SSLSocket) else ''
-        handler.send_header('Set-Cookie', COOKIE + '=' + (cookie or '') +
+        handler.send_header('Set-Cookie', _cookie_name() + '=' + (cookie or '') +
                             '; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=' +
                             ('0' if clear else str(SESSION_SECONDS)) + suffix)
     if handler.command == 'POST' and status >= 400 and not getattr(handler, '_body_drained', False):
@@ -402,11 +409,64 @@ def handle(handler):
             result = admin_accounts.execute(body, _access.secret_hash,
                                             lambda proof, digest: _access.check_proof(session, proof, digest))
             return _send(handler, 200, dict(ok=True, **result))
+        if path == PREFIX + 'accounts/bulk_preview' and mutation:
+            from bangbang.services import admin_accounts
+            result, payload_hash = admin_accounts.bulk_preview(body, _access.secret_hash)
+            proof, expiry = _access.prove(session, payload_hash) if payload_hash else (None, None)
+            return _send(handler, 200, dict(ok=True, preview_token=proof, expires_at=expiry, **result))
+        if path == PREFIX + 'accounts/bulk_execute' and mutation:
+            from bangbang.services import admin_accounts
+            result = admin_accounts.bulk_execute(body, _access.secret_hash,
+                                                 lambda proof, digest: _access.check_proof(session, proof, digest))
+            return _send(handler, 200, dict(ok=True, **result))
         if path == PREFIX + 'accounts/cancel' and mutation:
             from bangbang.services import admin_accounts
             if set(body) != {'request_id'}:
                 raise AdminError(400, 'payload_invalid', 'Nội dung hủy thao tác tài khoản không hợp lệ.')
             return _send(handler, 200, dict(ok=True, **admin_accounts.cancel(body['request_id'])))
+        if path == PREFIX + 'access_keys' and not mutation:
+            from bangbang.services import access_keys, game_server_controller
+            values = _query(parsed.query, {'q', 'status', 'offset', 'limit'})
+            offset, limit = _page(values, maximum=100)
+            query = values.get('q', '').strip()
+            if len(query) > 128:
+                raise AdminError(400, 'query_invalid', 'Từ khóa Access Key quá dài.')
+            try:
+                result = access_keys.list_keys(query, values.get('status', 'all'), offset, limit)
+            except ValueError as exc:
+                raise AdminError(400, 'access_key_invalid', str(exc)) from exc
+            return _send(handler, 200, dict(ok=True, require_access_key=game_server_controller.effective_require_access_key(), **result))
+        if path == PREFIX + 'access_keys/issue' and mutation:
+            from bangbang.services import access_keys
+            if set(body) - {'label', 'username'}:
+                raise AdminError(400, 'payload_invalid', 'Nội dung tạo Access Key không hợp lệ.')
+            label = body.get('label', '')
+            username = body.get('username')
+            if not isinstance(label, str) or (username is not None and not isinstance(username, str)):
+                raise AdminError(400, 'payload_invalid', 'Ghi chú hoặc tên tài khoản không hợp lệ.')
+            try:
+                key_record = access_keys.issue_key(label=label, username=username)
+            except ValueError as exc:
+                raise AdminError(400, 'access_key_invalid', str(exc)) from exc
+            return _send(handler, 200, dict(ok=True, key_record=key_record))
+        if path == PREFIX + 'access_keys/revoke' and mutation:
+            from bangbang.services import access_keys
+            if set(body) != {'key_id'} or not isinstance(body.get('key_id'), str):
+                raise AdminError(400, 'payload_invalid', 'Thiếu mã định danh Access Key cần thu hồi.')
+            try:
+                key_record = access_keys.revoke_key(body['key_id'])
+            except ValueError as exc:
+                raise AdminError(400, 'access_key_invalid', str(exc)) from exc
+            return _send(handler, 200, dict(ok=True, key_record=key_record))
+        if path == PREFIX + 'access_keys/reactivate' and mutation:
+            from bangbang.services import access_keys
+            if set(body) != {'key_id'} or not isinstance(body.get('key_id'), str):
+                raise AdminError(400, 'payload_invalid', 'Thiếu mã định danh Access Key cần mở lại.')
+            try:
+                key_record = access_keys.reactivate_key(body['key_id'])
+            except ValueError as exc:
+                raise AdminError(400, 'access_key_invalid', str(exc)) from exc
+            return _send(handler, 200, dict(ok=True, key_record=key_record))
         if path == PREFIX + 'recipients' and not mutation:
             values = _query(parsed.query, {'q', 'offset', 'limit'})
             offset, limit = _page(values, maximum=100)
@@ -422,11 +482,12 @@ def handle(handler):
             category, query = values.get('category', 'all'), values.get('q', '').casefold()
             if category not in {'all', *(k for k, _ in mail_rewards.CATEGORIES)} or len(query) > 128:
                 raise AdminError(400, 'query_invalid', 'Bộ lọc danh mục không hợp lệ.')
+            category_order = {k: idx for idx, (k, _) in enumerate(mail_rewards.CATEGORIES)}
             with storage.connection() as db:
                 available = mail_rewards.catalog(db)
             selected = sorted((r for r in available.values() if (category == 'all' or category == r['category']) and
                                (not query or query in r['name'].casefold() or query in str(r['id']).casefold())),
-                              key=lambda r: (r['category'], r['name'].casefold(), str(r['id'])))
+                              key=lambda r: (category_order.get(r['category'], 99), r['name'].casefold(), str(r['id'])))
             return _send(handler, 200, dict(ok=True, rows=selected[offset:offset + limit], total=len(selected),
                                            offset=offset, limit=limit,
                                            categories=[dict(id=k, label=v) for k, v in mail_rewards.CATEGORIES]))
@@ -457,6 +518,163 @@ def handle(handler):
                     result = offline_mail.send(db, payload, request_id, proof_checked=valid)
             offline_mail.notify(result['recipient']['id'])
             return _send(handler, 200, dict(ok=True, **result))
+        if path == PREFIX + 'mail/bulk_preview' and mutation:
+            payload = offline_mail.canonical_bulk(body)
+            with storage.connection() as db:
+                db.execute('BEGIN')
+                result = offline_mail.bulk_preview(db, payload)
+                db.commit()
+            proof, expiry = _access.prove(session, offline_mail.digest(payload)) if result['can_send'] else (None, None)
+            return _send(handler, 200, dict(ok=True, preview_token=proof, expires_at=expiry, **result))
+        if path == PREFIX + 'mail/bulk_send' and mutation:
+            if set(body) != {'recipients', 'subject', 'body', 'rewards', 'request_id', 'preview_token'}:
+                raise AdminError(400, 'payload_invalid', 'Nội dung gửi thư hàng loạt không hợp lệ.')
+            request_id = body['request_id']
+            if not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id):
+                raise AdminError(400, 'request_id_invalid', 'Mã yêu cầu không hợp lệ.')
+            bulk_payload = offline_mail.canonical_bulk({k: body[k] for k in ('recipients', 'subject', 'body', 'rewards')})
+            bulk_hash = offline_mail.digest(bulk_payload)
+            proof_valid = _access.check_proof(session, body['preview_token'], bulk_hash)
+            results = []
+            notify_ids = []
+            sent_count = 0
+            duplicate_count = 0
+            skipped_count = 0
+            for rec in bulk_payload['recipients']:
+                sub_req_id = 'bm_' + hashlib.sha256(f"{request_id}:{rec['id']}".encode('utf-8')).hexdigest()[:32]
+                single_payload = offline_mail.canonical({
+                    'recipient': rec,
+                    'subject': bulk_payload['subject'],
+                    'body': bulk_payload['body'],
+                    'rewards': bulk_payload['rewards'],
+                })
+                single_hash = offline_mail.digest(single_payload)
+                with storage.connection(write=True) as db:
+                    previous = offline_mail.send_receipt(db, sub_req_id, single_hash)
+                    if previous is not None:
+                        duplicate_count += 1
+                        results.append(dict(id=rec['id'], name=rec['name'], status='duplicate',
+                                            mail_id=previous['mail_id']))
+                    else:
+                        try:
+                            res = offline_mail.send(db, single_payload, sub_req_id, proof_checked=proof_valid)
+                            sent_count += 1
+                            notify_ids.append(rec['id'])
+                            results.append(dict(id=rec['id'], name=rec['name'], status='sent',
+                                                mail_id=res['mail_id']))
+                        except RewardError as exc:
+                            if exc.code == 'preview_required' and sent_count == 0 and duplicate_count == 0:
+                                raise
+                            skipped_count += 1
+                            results.append(dict(id=rec['id'], name=rec['name'], status='skipped',
+                                                code=exc.code, message=str(exc)))
+            for pid in notify_ids:
+                offline_mail.notify(pid)
+            return _send(handler, 200, dict(
+                ok=True,
+                request_id=request_id,
+                total=len(bulk_payload['recipients']),
+                sent_count=sent_count,
+                duplicate_count=duplicate_count,
+                skipped_count=skipped_count,
+                results=results,
+            ))
+        if path == PREFIX + 'overview' and not mutation:
+            from bangbang.services import access_keys, admin_accounts, game_server_controller, server_telemetry
+            from bangbang.application import logging_config as server_logging
+            if parsed.query:
+                raise AdminError(400, 'query_invalid', 'Tổng quan không nhận tham số URL.')
+            srv = game_server_controller.game_status()
+            with storage.connection() as db:
+                acct_summary = admin_accounts.accounts(db, _access.secret_hash, '', 'all', 0, 1)['counts']
+            match_stats = server_telemetry.tank_winrates(include_bots=False)
+            key_all = access_keys.list_keys('', 'all', 0, 1)['total']
+            key_bound = access_keys.list_keys('', 'bound', 0, 1)['total']
+            key_unused = access_keys.list_keys('', 'unused', 0, 1)['total']
+            key_revoked = access_keys.list_keys('', 'revoked', 0, 1)['total']
+            return _send(handler, 200, dict(
+                ok=True,
+                server=srv,
+                accounts=acct_summary,
+                access_keys=dict(total=key_all, bound=key_bound, unused=key_unused, revoked=key_revoked),
+                matches=dict(total=match_stats['total_matches'], total_picks=match_stats['total_picks']),
+                logging=server_logging.status(),
+            ))
+        if path == PREFIX + 'analytics/players' and not mutation:
+            from bangbang.services import game_server_controller, server_telemetry
+            values = _query(parsed.query, {'window'})
+            try:
+                window = int(values.get('window', '3600'))
+            except ValueError as exc:
+                raise AdminError(400, 'query_invalid', 'Khoảng thời gian biểu đồ không hợp lệ.') from exc
+            srv = game_server_controller.game_status()
+            live_online = srv['online_count'] if srv['reachable'] else 0
+            data = server_telemetry.player_history(window, live_online=live_online)
+            return _send(handler, 200, dict(ok=True, server_state=srv['state'], **data))
+        if path == PREFIX + 'analytics/winrates' and not mutation:
+            from bangbang.services import server_telemetry
+            values = _query(parsed.query, {'include_bots', 'ranked_only', 'days', 'q'})
+            include_bots = values.get('include_bots', '0') == '1'
+            ranked_only = values.get('ranked_only', '0') == '1'
+            try:
+                days = int(values.get('days', '0'))
+            except ValueError as exc:
+                raise AdminError(400, 'query_invalid', 'Bộ lọc ngày không hợp lệ.') from exc
+            if days not in (0, 7, 30):
+                raise AdminError(400, 'query_invalid', 'Khoảng ngày chỉ nhận 0, 7 hoặc 30.')
+            query = values.get('q', '').strip()
+            if len(query) > 128:
+                raise AdminError(400, 'query_invalid', 'Từ khóa tìm kiếm quá dài.')
+            data = server_telemetry.tank_winrates(
+                include_bots=include_bots, ranked_only=ranked_only, days=days, query=query
+            )
+            return _send(handler, 200, dict(ok=True, **data))
+        if path == PREFIX + 'server/start' and mutation:
+            from bangbang.services import game_server_controller
+            if set(body) - {'require_access_key', 'require_login'}:
+                raise AdminError(400, 'payload_invalid', 'Tham số khởi động server không hợp lệ.')
+            req_key = body.get('require_access_key')
+            req_login = body.get('require_login')
+            if (req_key is not None and type(req_key) is not bool) or (req_login is not None and type(req_login) is not bool):
+                raise AdminError(400, 'payload_invalid', 'Cờ cấu hình khởi động phải là boolean.')
+            try:
+                srv = game_server_controller.start_game_server(require_access_key=req_key, require_login=req_login)
+            except RuntimeError as exc:
+                raise AdminError(500, 'server_start_failed', str(exc)) from exc
+            return _send(handler, 200, dict(ok=True, server=srv))
+        if path == PREFIX + 'server/stop' and mutation:
+            from bangbang.services import game_server_controller
+            if body:
+                raise AdminError(400, 'payload_invalid', 'Lệnh tắt server không nhận tham số dư.')
+            try:
+                srv = game_server_controller.stop_game_server()
+            except RuntimeError as exc:
+                raise AdminError(500, 'server_stop_failed', str(exc)) from exc
+            return _send(handler, 200, dict(ok=True, server=srv))
+        if path == PREFIX + 'server/restart' and mutation:
+            from bangbang.services import game_server_controller
+            if body:
+                raise AdminError(400, 'payload_invalid', 'Lệnh khởi động lại không nhận tham số dư.')
+            try:
+                srv = game_server_controller.restart_game_server()
+            except RuntimeError as exc:
+                raise AdminError(500, 'server_restart_failed', str(exc)) from exc
+            return _send(handler, 200, dict(ok=True, server=srv))
+        if path == PREFIX + 'server/maintenance' and mutation:
+            from bangbang.services import game_server_controller
+            if set(body) - {'enabled', 'message', 'allow_admin', 'kick_active'} or 'enabled' not in body:
+                raise AdminError(400, 'payload_invalid', 'Nội dung bật/tắt bảo trì không hợp lệ.')
+            if type(body['enabled']) is not bool:
+                raise AdminError(400, 'payload_invalid', 'Trạng thái bảo trì phải là boolean.')
+            msg = body.get('message', '')
+            allow_admin = body.get('allow_admin', True)
+            kick_active = body.get('kick_active', True)
+            if not isinstance(msg, str) or type(allow_admin) is not bool or type(kick_active) is not bool:
+                raise AdminError(400, 'payload_invalid', 'Thông số bảo trì không hợp lệ.')
+            srv = game_server_controller.set_maintenance_mode(
+                body['enabled'], message=msg, allow_admin=allow_admin, kick_active=kick_active
+            )
+            return _send(handler, 200, dict(ok=True, server=srv))
         raise AdminError(404, 'route_missing', 'Không có chức năng quản trị này.')
     except RewardError as exc:
         status = getattr(exc, 'status', 409 if exc.code in ('idempotency_conflict', 'recipient_changed',

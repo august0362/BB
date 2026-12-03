@@ -1,7 +1,7 @@
 import {resolveAssetUrl} from '../../core/runtime_paths.ts';
 import {
   SONGOKU_ID, SONGOKU_LABELS, songokuAura, songokuBeamFrames, songokuEvolutionStatus,
-  songokuMuzzle, songokuParts, songokuStage,
+  songokuKiBurstTexture, songokuMuzzle, songokuParts, songokuStage,
 } from '../../rendering/songoku_visuals.js';
 import {drawSequence2D} from './sprite_renderer.js';
 
@@ -11,6 +11,19 @@ export function drawSongokuFrame2D(ctx, host, item, x, y, zoom) {
   ctx.rotate(item.angle);
   ctx.scale(item.scaleX * zoom, item.scaleY * zoom);
   drawSequence2D(ctx, host, item.sequence, item.frameIndex, 0, 0);
+  ctx.restore();
+}
+
+export function drawSongokuBurst2D(ctx, item, x, y, zoom) {
+  const image = songokuKiBurstTexture(item.stage);
+  if (!image || item.alpha <= 0) return;
+  const size = item.radius * 2 * zoom;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = item.alpha;
+  ctx.translate(x, y);
+  ctx.rotate(item.rotation || 0);
+  ctx.drawImage(image, -size / 2, -size / 2, size, size);
   ctx.restore();
 }
 
@@ -80,8 +93,8 @@ export class SongokuPreview {
     if (!active) return snapshot;
     const stage = songokuStage(player);
     const evolution = player.slots.find(slot => slot.slot === 10);
-    this.arenaStatus.textContent = songokuEvolutionStatus(songokuCombat, stage, snapshot.mapId,
-      player.alive && evolution && !evolution.sealed && !evolution.readyInMs);
+    this.arenaStatus.textContent = songokuEvolutionStatus(songokuCombat, stage,
+      player.alive && evolution && evolution.skillId === songokuCombat.evolution && !evolution.sealed && !evolution.readyInMs);
     const icons = songokuV2?.icons[stage];
     if (!icons) return snapshot;
     return {...snapshot, player: {...player, slots: player.slots.map(slot => ({
@@ -92,12 +105,15 @@ export class SongokuPreview {
   zoom(x, y, externalId, zoom, now) {
     if (this.startedAt === null) return zoom;
     const {beam, dissipate} = this.visuals.beam;
-    if (now - this.startedAt >= 650 + beam.frames.length * beam.frameMs + dissipate.frames.length * dissipate.frameMs) {
+    const stageInfo = this.host.catalog?.songokuCombat?.stages?.[this.stage];
+    const chargeMs = stageInfo?.chargeMs ?? 650;
+    const beamMs = stageInfo?.beamMs ?? (beam.frames.length * beam.frameMs);
+    if (now - this.startedAt >= chargeMs + beamMs + dissipate.frames.length * dissipate.frameMs) {
       this.startedAt = null;
       return zoom;
     }
     const distance = this.visuals.muzzles[externalId] || 0;
-    const range = this.visuals.stages[this.stage].beamRange;
+    const range = (stageInfo || this.visuals.stages[this.stage]).beamRange;
     return Math.min(zoom, (Math.min(x, y) - 22) / (range + distance + 100));
   }
 
@@ -109,14 +125,17 @@ export class SongokuPreview {
       drawSequence2D(ctx, this.host, aura, frame, x, y, 0, zoom, 1, {autoCenter: true});
     }
     if (this.startedAt === null) return;
+    const stageInfo = this.host.catalog?.songokuCombat?.stages?.[this.stage];
+    const chargeMs = stageInfo?.chargeMs ?? 650;
+    const beamMs = stageInfo?.beamMs ?? (this.visuals.beam.beam.frames.length * this.visuals.beam.beam.frameMs);
     const angle = (cannonAngle - 90) * Math.PI / 180;
     const muzzle = songokuMuzzle(this.visuals, externalId, angle, 0, 0);
-    const {beamWidth, beamRange} = this.visuals.stages[this.stage];
+    const {beamWidth, beamRange} = stageInfo || this.visuals.stages[this.stage];
     const geometry = {
       ...muzzle, endX: muzzle.x + beamRange * Math.cos(angle),
       endY: muzzle.y + beamRange * Math.sin(angle), width: beamWidth,
     };
-    for (const item of songokuBeamFrames(this.visuals, this.stage, geometry, now - this.startedAt, 650)) {
+    for (const item of songokuBeamFrames(this.visuals, this.stage, geometry, now - this.startedAt, chargeMs, beamMs)) {
       drawSongokuFrame2D(ctx, this.host, item, x + item.x * zoom, y + item.y * zoom, zoom);
     }
   }

@@ -187,11 +187,22 @@ function render(state) {
   byId('status-badge').textContent = phaseNames[state.phase] || state.phase;
   byId('status-badge').className = `badge ${ready ? 'ready' : state.phase === 'error' ? 'error' : ''}`;
   byId('status-message').textContent = state.message;
+  if (byId('maintenance-banner')) {
+    const maint = !!state.maintenance;
+    byId('maintenance-banner').hidden = !maint;
+    byId('maintenance-banner').textContent = maint ? (state.maintenanceMessage || 'Server đang bảo trì tạm thời. Vui lòng quay lại sau.') : '';
+  }
   document.body.dataset.phase = state.phase;
   for (const node of document.querySelectorAll('[data-stage]')) node.classList.toggle('done', state.stages[node.dataset.stage]);
   byId('login').disabled = busy;
   byId('username').disabled = busy;
   byId('password').disabled = busy;
+  const needKey = !!state.requireAccessKey;
+  if (byId('access-key-field')) byId('access-key-field').hidden = !needKey;
+  if (byId('access-key')) {
+    byId('access-key').required = needKey;
+    byId('access-key').disabled = busy;
+  }
   byId('reconnect').disabled = busy || (!state.stages.web && !['disconnected', 'error'].includes(state.phase));
   byId('disconnect').disabled = !busy && !ready;
   byId('logout').disabled = busy || (!state.stages.web && !['disconnected', 'error'].includes(state.phase));
@@ -229,10 +240,9 @@ const client = new M8Connection(state => {
   if (renderTimer != null) return;
   renderTimer = setTimeout(() => { renderTimer = null; render(queuedState); }, 80);
 }, async(scene, accountId, progress) => {
-  const [prepared, view] = await Promise.all([
-    battleAssets.prepareScene(scene, accountId, progress),
-    ensureBattleView(),
-  ]);
+  const view = await ensureBattleView();
+  if (scene !== client.state.play.scene) throw new DOMException('Đợt tải trận đã thay đổi.','AbortError');
+  const prepared = await battleAssets.prepareScene(scene, accountId, progress);
   return view.prepareSceneGraphics(prepared, scene, progress);
 });
 function ensureBattleView() {
@@ -266,7 +276,8 @@ outsideUI.update(client.snapshot());
 byId('login-form').addEventListener('submit', event => {
   event.preventDefault();
   const username = byId('username').value.trim(), password = byId('password').value;
-  byId('password').value = ''; run(() => client.login(username, password));
+  const accessKey = byId('access-key')?.value.trim() || '';
+  byId('password').value = ''; run(() => client.login(username, password, accessKey));
 });
 byId('reconnect').onclick = () => run(() => client.connect());
 byId('disconnect').onclick = () => run(() => client.disconnect());
@@ -333,5 +344,17 @@ Promise.all([
   catalog = loadedCatalog;
   assets = loadedAssets;
   renderingKey = ''; hallKey = ''; if (lastState) render(lastState);
+  const warmBattleCatalogs = () => {
+    Promise.allSettled([
+      battleAssets.loadCatalog(),
+      battleAssets.loadRoboCatalog(),
+      battleAssets.loadRoboExtensions(),
+    ]).catch(() => {});
+  };
+  if (typeof globalThis.requestIdleCallback === 'function') {
+    globalThis.requestIdleCallback(warmBattleCatalogs, {timeout: 1200});
+  } else {
+    setTimeout(warmBattleCatalogs, 400);
+  }
 }).catch(() => {});
 client.restore();

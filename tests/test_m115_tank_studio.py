@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import threading
@@ -16,7 +17,7 @@ SERVER_DIR = ROOT / "server"
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
-from bangbang.gameplay.tanks.custom_assets import sha256_file
+from bangbang.gameplay.tanks.custom_assets import read_png_dimensions, sha256_file
 from bangbang.gameplay.tanks.registry import REGISTRY
 from bangbang.persistence import roster_policy, storage
 from bangbang.services import tank_studio
@@ -61,6 +62,15 @@ def test_tank_listing_counts_and_registry_isolation(monkeypatch: pytest.MonkeyPa
     assert payload["counts"]["active"] == 81
     assert payload["counts"]["retired"] == 10
     assert payload["counts"]["custom"] >= 2
+    for row in payload["tanks"]:
+        purl = row.get("portraitUrl")
+        assert purl, f"Missing portraitUrl for {row['slug']}"
+        if purl.startswith("/organized-assets/"):
+            disk = ROOT / "assets" / purl[len("/organized-assets/"):]
+            assert disk.is_file(), f"Missing portrait file {disk}"
+            if disk.suffix.lower() == ".png":
+                pw, ph = read_png_dimensions(disk)
+                assert pw <= 512 and ph <= 512, f"Oversized portrait {row['slug']}: {pw}x{ph}"
     # Listing disabled dev-only custom tanks must NOT mutate production REGISTRY.
     assert len(REGISTRY.active_tank_ids()) == 81
     assert len(REGISTRY.all_tank_ids()) == 91
@@ -76,6 +86,15 @@ def test_detail_inspection_pilots_retired_and_custom() -> None:
     assert len(goku["appearances"]["skins"]) == 2
     assert not goku["appearances"]["transforms"]
     assert any(sk["skillId"] == 316201 for sk in goku["skills"])
+    cjk_re = re.compile(r"[\u4e00-\u9fff]")
+    goku_skills = {sk["slotKey"]: sk for sk in goku["skills"]}
+    assert set(("basic", "e", "space", "r")).issubset(goku_skills.keys())
+    for sk in goku["skills"]:
+        assert sk.get("slotKey"), f"Missing slotKey on {sk}"
+        assert not cjk_re.search(sk["name"]), f"CJK in skill name: {sk['name']}"
+        assert "offline_empty_skill" not in (sk.get("iconUrl") or "")
+    for slot_k in ("e", "space", "r"):
+        assert goku_skills[slot_k]["iconUrl"], f"Missing iconUrl for {slot_k}"
 
     luffy = tank_studio.get_tank_detail("10000046")
     assert luffy is not None
@@ -115,6 +134,13 @@ def test_authoritative_practice_sessions_across_tank_archetypes(monkeypatch: pyt
     goku_s = mgr.step_or_action({"sessionId": sid, "action": "cast", "slot": 2, "x": int(enemy["x"]), "y": int(enemy["y"]), "dtMs": 100})
     e_slot = next(s for s in goku_s["player"]["slots"] if s["slot"] == 1)
     assert e_slot["readyInMs"] > 0
+    assert all(s["skillId"] > 0 for s in goku_s["player"]["slots"])
+    cjk_re = re.compile(r"[\u4e00-\u9fff]")
+    assert all(not cjk_re.search(s["name"]) for s in goku_s["player"]["slots"])
+    assert e_slot.get("iconUrl") and next(s for s in goku_s["player"]["slots"] if s["slot"] == 2).get("iconUrl")
+    perm_buff = next(b for b in goku_s["player"]["buffs"] if b["templateId"] == 316141)
+    assert perm_buff["permanent"] is True and perm_buff["hudVisible"] is False
+    assert all("name" in b and "permanent" in b and "hudVisible" in b for b in goku_s["player"]["buffs"])
     assert any(ev["kind"] in ("skill", "fire", "damage", "buff_add") for ev in goku_s["events"])
     reset_s = mgr.step_or_action({"sessionId": sid, "action": "reset"})
     assert reset_s["player"]["slots"][1]["readyInMs"] == 0
@@ -126,6 +152,15 @@ def test_authoritative_practice_sessions_across_tank_archetypes(monkeypatch: pyt
     luffy_enemy = next(a for a in luffy_s["actors"] if a["camp"] == 2)
     luffy_s = mgr.step_or_action({"sessionId": lsid, "action": "cast", "slot": 1, "x": int(luffy_enemy["x"]), "y": int(luffy_enemy["y"]), "dtMs": 120})
     assert any(s["readyInMs"] > 0 for s in luffy_s["player"]["slots"] if s["slot"] == 1)
+    luffy_s = mgr.step_or_action({"sessionId": lsid, "action": "reset"})
+    x, y = int(luffy_s["player"]["x"]), int(luffy_s["player"]["y"])
+    mgr.step_or_action({"sessionId": lsid, "action": "cast", "slot": 2, "x": x + 150, "y": y, "dtMs": 40})
+    luffy_s = mgr.step_or_action({"sessionId": lsid, "action": "step", "dtMs": 180,
+                                  "gatlingAim": {"x": x, "y": y + 150}})
+    hit = next(ev for ev in luffy_s["events"] if ev.get("skillId") == 320904)
+    assert hit["dest"][0] == hit["start"][0] == x and hit["dest"][1] > hit["start"][1]
+    luffy_s = mgr.step_or_action({"sessionId": lsid, "action": "release_cast", "dtMs": 20})
+    assert any(ev["kind"] == "cast_interrupted" and ev["skillId"] == 320201 for ev in luffy_s["events"])
     mgr.close_session(lsid)
 
     # 3. Retired tank (Iron Man 10000001) inspectable & playable in studio only while staying retired globally

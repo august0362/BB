@@ -19,12 +19,14 @@ import time
 import uuid
 
 from bangbang.persistence import async_checkpoint, storage
+from bangbang.network.combat_codecs import MAP_PING_BODY, MAP_PING_REQUEST
 
 log = logging.getLogger(__name__)
 TICK_SECONDS = .02
 LOADING_TIMEOUT = 20.0
 DISCONNECT_GRACE = 120.0
 QUEUE_BYTES = 4 * 1024 * 1024
+INPUT_MIN_BYTES = {501: 9, 503: 13, 510: 12, 514: 8, MAP_PING_REQUEST: MAP_PING_BODY.size}
 DDL = ('CREATE TABLE IF NOT EXISTS multiplayer_matches ('
        'room_id INTEGER PRIMARY KEY,match_uuid TEXT UNIQUE NOT NULL,phase TEXT NOT NULL,'
        'state TEXT NOT NULL,arena TEXT,updated_ms INTEGER NOT NULL)')
@@ -641,7 +643,9 @@ class BattleService:
         bind, entry and settlement remain synchronous ordered barriers.
         """
         self._ensure()
-        if int(mid) not in (501,503,510,514) or not {501:9,503:13,510:12,514:8}[int(mid)]<=len(payload)<=128:return False
+        min_bytes = INPUT_MIN_BYTES.get(int(mid))
+        if min_bytes is None or not min_bytes <= len(payload) <= 128:
+            return False
         try:
             self._commands.put_nowait(('handle',(int(profile),int(mid),bytes(payload)),None,None))
         except queue.Full:return False
@@ -652,9 +656,14 @@ class BattleService:
 
     def _handle(self,profile,mid,payload):
         match=self._match(profile)
-        if (match is None or match.phase!='battle' or profile not in match.connected
-                or profile not in match.entered or mid not in (501,503,510,514)
-                or not {501:9,503:13,510:12,514:8}[mid]<=len(payload)<=128):
+        min_bytes = INPUT_MIN_BYTES.get(mid)
+        if (match is None or match.phase!='battle' or profile not in match.connected or profile not in match.entered
+                or min_bytes is None or not min_bytes <= len(payload) <= 128):
+            return
+        if mid == MAP_PING_REQUEST:
+            if profile not in match.left:
+                actor = match.arena.actors[match.objects[profile]]
+                self._fanout(match, match.arena.tactical_ping(actor, payload))
             return
         if mid==503:
             scene,target,slot=struct.unpack_from('<IIB',payload)
@@ -692,6 +701,25 @@ class BattleService:
             now=time.monotonic()
         self._advance_clock(match,now)
         if match.phase=='battle' and match.active() and not match.arena.pk['finished'] and not match.error:
+            votes = getattr(match, 'surrender_votes', None)
+            if votes:
+                expired_camps = [camp for camp, v in votes.items() if now >= v['deadline']]
+                if expired_camps:
+                    from bangbang.services import cosmetic_shop_service as cosmetic_shop
+                    from bangbang.engine.viewers import private
+                    cooldowns = getattr(match, 'surrender_cooldowns', None)
+                    if cooldowns is None:
+                        cooldowns = match.surrender_cooldowns = {}
+                    tip_packets = []
+                    for camp in expired_camps:
+                        votes.pop(camp, None)
+                        cooldowns[camp] = now + 60.0
+                        for ident in match.states:
+                            if ident not in match.left and match.arena.actors[match.objects[ident]].camp == camp:
+                                tip_packets.append(private(match.arena.actors[match.objects[ident]],
+                                                           cosmetic_shop.tip(512, 'Hết thời gian bỏ phiếu đầu hàng.')))
+                    if tip_packets:
+                        self._fanout(match, tip_packets)
             match.ticks+=1
             match.pending.extend(match.arena.tick());match.dirty=True
             try:
@@ -890,6 +918,82 @@ class BattleService:
         self._clear_mailbox(match,profile)
         self._commit_and_publish(match,[stop_move(match.arena.scene_id,actor.id,actor.position)])
 
+    def surrender(self, profile, scene_id, vote=1):
+        return self._call('surrender', int(profile), int(scene_id), int(vote))
+
+    def _surrender(self, profile, scene_id, vote):
+        match = self._match(profile)
+        if match is None or match.phase != 'battle' or profile in match.left:
+            raise ValueError('Không tìm thấy trận đấu đang diễn ra.')
+        if match.arena.scene_id != scene_id:
+            raise ValueError('Mã trận đầu hàng không khớp.')
+        if not match.arena.pk or match.arena.pk['finished']:
+            raise ValueError('Trận đấu đã kết thúc.')
+        if match.state['room'].get('mode') == 'test_desert':
+            raise ValueError('Phòng luyện tập không hỗ trợ đầu hàng.')
+        if vote not in (0, 1):
+            raise ValueError('Phiếu đầu hàng không hợp lệ.')
+        now_mono = time.monotonic()
+        self._advance_clock(match, now_mono)
+        actor = match.arena.actors[match.objects[profile]]
+        camp = actor.camp
+        camp_humans = [
+            ident for ident in match.states
+            if ident not in match.left and match.arena.actors[match.objects[ident]].camp == camp
+        ]
+        if len(camp_humans) <= 1:
+            if vote == 1:
+                from bangbang.gameplay.modes.pvp.pk_rules import finish, settlement
+                finish(match.arena, match.clock())
+                match.arena.pk['winner'] = 3 - camp
+                match.states[profile]['battle']['forfeit'] = True
+                self._commit_and_publish(match, [settlement(match.arena)])
+            return
+        from bangbang.services import cosmetic_shop_service as cosmetic_shop
+        from bangbang.engine.viewers import private
+        votes = getattr(match, 'surrender_votes', None)
+        if votes is None:
+            votes = match.surrender_votes = {}
+        cooldowns = getattr(match, 'surrender_cooldowns', None)
+        if cooldowns is None:
+            cooldowns = match.surrender_cooldowns = {}
+        state = votes.get(camp)
+        if state is None:
+            if vote != 1:
+                raise ValueError('Chưa có bỏ phiếu đầu hàng nào.')
+            cd_until = cooldowns.get(camp, 0.0)
+            if now_mono < cd_until:
+                wait_s = max(1, int(cd_until - now_mono) + 1)
+                raise ValueError(f'Vui lòng đợi {wait_s}s trước khi bỏ phiếu đầu hàng lại.')
+            state = votes[camp] = {'started': now_mono, 'deadline': now_mono + 30.0, 'voters': {profile: True}}
+        else:
+            if profile in state['voters']:
+                raise ValueError('Bạn đã bỏ phiếu đầu hàng rồi.')
+            state['voters'][profile] = (vote == 1)
+        active_set = set(camp_humans)
+        yes_count = sum(1 for ident, ok in state['voters'].items() if ok and ident in active_set)
+        no_count = sum(1 for ident, ok in state['voters'].items() if not ok and ident in active_set)
+        needed = (len(active_set) // 2) + 1
+        if yes_count >= needed:
+            votes.pop(camp, None)
+            from bangbang.gameplay.modes.pvp.pk_rules import finish, settlement
+            finish(match.arena, match.clock())
+            match.arena.pk['winner'] = 3 - camp
+            for ident in active_set:
+                match.states[ident]['battle']['forfeit'] = True
+            self._commit_and_publish(match, [settlement(match.arena)])
+            return
+        if no_count > len(active_set) - needed:
+            votes.pop(camp, None)
+            cooldowns[camp] = now_mono + 60.0
+            msg = f'Bỏ phiếu đầu hàng thất bại ({yes_count}/{needed} đồng ý).'
+        else:
+            msg = f'Bỏ phiếu đầu hàng: {yes_count}/{needed} đồng ý (cần đa số đội).'
+        self._fanout(match, [
+            private(match.arena.actors[match.objects[ident]], cosmetic_shop.tip(512, msg))
+            for ident in camp_humans
+        ])
+
     def leave(self,profile,forfeit=False):
         return self._call('leave',int(profile),bool(forfeit))
 
@@ -899,7 +1003,12 @@ class BattleService:
             return None
         self._advance_clock(match,time.monotonic())
         actor=match.arena.actors[match.objects[profile]]
-        if forfeit and match.state['room'].get('ranked') and not match.arena.pk['finished']:
+        other_teammates = [
+            ident for ident in match.states
+            if ident != profile and ident not in match.left
+            and match.arena.actors[match.objects[ident]].camp == actor.camp
+        ]
+        if forfeit and match.state['room'].get('ranked') and not other_teammates and not match.arena.pk['finished']:
             from bangbang.gameplay.modes.pvp.pk_rules import finish,settlement
             finish(match.arena,match.clock())
             match.arena.pk['winner']=3-actor.camp

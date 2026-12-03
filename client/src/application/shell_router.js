@@ -3,6 +3,7 @@ import {createSelectionTankInfo} from '../features/rooms/selection_info.js';
 import {createNativePanel} from '../features/lobby/native_panel.js';
 import {selectionTanks,SELECTION_CATEGORIES} from '../features/rooms/flow_layout.js';
 import {M86LoadingView,preloadLoadingRoster} from '../features/rooms/loading.js';
+import {matchRosterPortrait} from '../features/rooms/selection_preview.js';
 import {M8UIAssets} from '../resources/ui_asset_registry.js';
 import {element,actionButton,assetImage,field,selectInput,textInput,note,numberText,setText} from '../core/dom_helpers.js';
 import {selectedPrimaryTank} from '../core/meta_state.js';
@@ -167,7 +168,10 @@ export class M8UI {
     if(modal&&previousScreen==='pve'){
       this.pvePageController=this.controller;this.controller=null;
     }
-    this.controller?.dispose();this.controller=null;this.loadingView?.dispose();this.loadingView=null;this.selectionInfo?.dispose();this.selectionInfo=null;this.selectionExtras?.dispose();this.selectionExtras=null;this.selectionTileCleanups=[];this.createShade=null;this.createConfirm=null;this.findShade=null;
+    this.controller?.dispose();this.controller=null;this.loadingView?.dispose();this.loadingView=null;this.selectionInfo?.dispose();this.selectionInfo=null;this.selectionExtras?.dispose();this.selectionExtras=null;
+    for(const cleanup of this.selectionTileCleanups||[])cleanup();this.selectionTileCleanups=[];
+    for(const row of this.selectionRosterCards?.values()||[])row.portrait?.dispose?.();this.selectionRosterCards?.clear();
+    this.createShade=null;this.createConfirm=null;this.findShade=null;
     if(modal&&['lobby','hall','room','pve'].includes(previousScreen)){
       this.modalReturnFocus=document.activeElement;
       this.underlayStage=outsideStageSize(previousScreen);this.underlayScreen=previousScreen;
@@ -271,8 +275,13 @@ export class M8UI {
     if(this.underlayScreen==='lobby')this.updateLobby();
     if(this.underlayScreen==='room')this.updateRoom();
     if(this.screen==='login') {
-      this.loginButton.disabled=busyPhases.has(s.phase);this.loginUser.disabled=this.loginButton.disabled;
-      this.loginPassword.disabled=this.loginButton.disabled;return;
+      const busy=busyPhases.has(s.phase),needKey=!!s.requireAccessKey;
+      this.loginButton.disabled=busy;this.loginUser.disabled=busy;
+      this.loginPassword.disabled=busy;
+      if(this.loginKeyField){this.loginKeyField.hidden=!needKey;this.loginKey.required=needKey;this.loginKey.disabled=busy;}
+      if(this.loginBox){this.loginBox.style.top=`${needKey?78:110}px`;this.loginBox.style.height=`${needKey?420:340}px`;}
+      if(this.loginSubtitle)this.loginSubtitle.textContent=needKey?'Nhập tài khoản, mật khẩu và Access Key':'Đăng nhập để vào sảnh';
+      return;
     }
     if(this.screen==='lobby')this.updateLobby();
     if(this.screen==='hall')this.updateHall();
@@ -288,16 +297,25 @@ export class M8UI {
   }
   buildLogin() {
     this.content.append(this.art('lobby.background',0,0,{width:1000,height:600}),this.art('lobby.platform',0,0));
-    const box=place(element('form',null,'m8-login m8-panel'),320,110,360,340);
-    box.append(element('h1','BANG BANG'),element('p','Đăng nhập để vào sảnh','m8-subtitle'));
+    const needKey=!!this.state?.requireAccessKey;
+    const box=place(element('form',null,'m8-login m8-panel'),320,needKey?78:110,360,needKey?420:340);
+    this.loginBox=box;
+    this.loginSubtitle=element('p',needKey?'Nhập tài khoản, mật khẩu và Access Key':'Đăng nhập để vào sảnh','m8-subtitle');
+    box.append(element('h1','BANG BANG'),this.loginSubtitle);
     this.loginUser=textInput('',{placeholder:'Tài khoản',maxLength:32});this.loginUser.autocomplete='username';
     this.loginUser.required=true;this.loginUser.dataset.testid='m8-username';
     this.loginPassword=textInput('',{placeholder:'Mật khẩu',type:'password'});this.loginPassword.autocomplete='current-password';
     this.loginPassword.required=true;this.loginPassword.dataset.testid='m8-password';
+    this.loginKey=textInput('',{placeholder:'BB-XXXX-XXXX-XXXX',type:'password',maxLength:32});
+    this.loginKey.autocomplete='off';this.loginKey.spellcheck=false;this.loginKey.required=needKey;
+    this.loginKey.dataset.testid='m8-access-key';
+    this.loginKeyField=field('Mã truy cập (Access Key)',this.loginKey);
+    this.loginKeyField.hidden=!needKey;
     this.loginButton=actionButton('Vào game',null,{className:'primary',testId:'m8-login'});this.loginButton.type='submit';
-    box.append(field('Tài khoản',this.loginUser),field('Mật khẩu',this.loginPassword),this.loginButton);
-    box.onsubmit=event=>{event.preventDefault();const username=this.loginUser.value.trim(),password=this.loginPassword.value;
-      this.loginPassword.value='';this.run(()=>this.client.login(username,password));};this.content.append(box);
+    box.append(field('Tài khoản',this.loginUser),field('Mật khẩu',this.loginPassword),this.loginKeyField,this.loginButton);
+    box.onsubmit=event=>{event.preventDefault();const username=this.loginUser.value.trim(),password=this.loginPassword.value,
+      accessKey=this.loginKey.value.trim();
+      this.loginPassword.value='';this.run(()=>this.client.login(username,password,accessKey));};this.content.append(box);
   }
   buildLobby() {
     this.lobbyKey='';
@@ -493,7 +511,7 @@ export class M8UI {
       place(note('Lựa chọn chỉ dùng cho trận này.'),240,530,350,26));
     this.selectionInfo=createSelectionTankInfo({host:this.content,assets:this.assets});this.selectionTileCleanups=[];
     this.selectionExtras=createSelectionExtras({host:this.content,client:this.client,assets:this.assets,run:this.run});
-    this.selectionGridKey='';
+    this.selectionGridKey='';this.selectionRosterCards=new Map();
   }
   updateSelection() {
     const s=this.state,selection=s.play.selection;if(!selection)return;
@@ -504,6 +522,7 @@ export class M8UI {
     if(this.loadingPreloadKey!==loadingRosterKey){this.loadingPreloadKey=loadingRosterKey;preloadLoadingRoster(this.assets,s);}
     this.selectionExtras?.update(s);
     const locked=s.flow.lockedAccountIds.includes(s.accountId),disabled=!!s.play.busy||locked;
+    const selectedTank=s.meta.tanks.find(t=>t.tankId===selection.selectedTankId);
     const query=this.selectionSearch.value.toLocaleLowerCase('vi');
     const gridKey=JSON.stringify([s.meta.tanks,selection.selectedTankId,disabled,query,this.selectionCategory]);
     if(gridKey!==this.selectionGridKey) {
@@ -512,24 +531,45 @@ export class M8UI {
       this.selectionWindow.style.height=`${Math.ceil(this.selectionItems.length/5)*102}px`;
       if(this.selectionQuery!==query){this.selectionQuery=query;this.selectionGrid.scrollTop=0;}
       this.selectionTileKey='';this.renderSelectionTiles();
-      const selected=s.meta.tanks.find(t=>t.tankId===selection.selectedTankId);
-      this.selectionDetail.replaceChildren(element('div',`${this.assets.tankName(selection.selectedTankId)}\nLv.${selected?.level||1}${locked?' · Đã chốt':''}`));
+      this.selectionDetail.replaceChildren(element('div',`${this.assets.tankName(selection.selectedTankId)}\nLv.${selectedTank?.level||1}${locked?' · Đã chốt':''}`));
     }
-    const rosterKey=JSON.stringify([s.flow.roster,s.flow.lockedAccountIds]);
+    const rosterKey=JSON.stringify([s.flow.roster,s.flow.lockedAccountIds,selectedTank?.level,selectedTank?.haloId]);
     if(rosterKey!==this.lastKey) {
       this.lastKey=rosterKey;
+      const currentIds=new Set(s.flow.roster.map(c=>c.accountId));
+      for(const [id,row] of this.selectionRosterCards)if(!currentIds.has(id)){
+        row.portrait?.dispose?.();row.card.remove();this.selectionRosterCards.delete(id);
+      }
       const ownCamp=s.flow.roster.find(c=>c.accountId===s.accountId)?.camp||1;
       for(const [camp,host] of [[ownCamp,this.selectionLeft],[3-ownCamp,this.selectionRight]]) {
-        host.replaceChildren(...s.flow.roster.filter(c=>c.camp===camp).map(c=>{
-          const card=element('article',null,'m8-selection-player');
-          card.style.backgroundImage=`url("${this.assets.ui.assets[c.accountId===s.accountId?'selection.selfPlayer':camp===1?'selection.bluePlayer':'selection.redPlayer'].url}")`;
-          const head=this.assets.selectionHeadForTank(c,{animate:true});
-          if(head){head.classList.add('m81-selection-head');card.append(place(head,0,0));}
-          else {card.dataset.headFallback='native-swf-or-missing';card.append(place(this.assets.portraitForTank(c,{size:98}),40,0,98,98));}
-          card.append(place(element('strong',c.name),2,74,174,22));
-          if(s.flow.lockedAccountIds.includes(c.accountId)){const cover=this.art('selection.gridCover',0,0);card.append(cover,place(element('span','✓ Đã chốt','m81-selection-locked'),12,33,154,25));}
-          return card;
-        }));
+        const cards=s.flow.roster.filter(c=>c.camp===camp).map(c=>{
+          let row=this.selectionRosterCards.get(c.accountId);
+          if(!row){
+            const card=element('article',null,'m8-selection-player');
+            const name=place(element('strong'),2,74,174,22);
+            const cover=this.art('selection.gridCover',0,0);
+            const label=place(element('span','✓ Đã chốt','m81-selection-locked'),12,33,154,25);
+            card.append(name,cover,label);row={card,name,cover,label};
+            this.selectionRosterCards.set(c.accountId,row);
+          }
+          const isSelf=c.accountId===s.accountId;
+          const ownedTank=isSelf&&selectedTank?.tankId===c.tankId?selectedTank:null;
+          const tank={...c,level:ownedTank?.level??c.tankLevel,haloId:ownedTank?.haloId??c.haloId};
+          const portraitKey=JSON.stringify([tank.tankId,tank.externalId,tank.level,tank.haloId]);
+          if(row.portraitKey!==portraitKey){
+            row.portrait?.dispose?.();row.portrait?.remove();
+            const portrait=matchRosterPortrait(this.assets,tank,
+              {size:178,height:74,fitBox:{left:49,top:2,width:80,height:70}});
+            portrait.classList.add('m81-selection-head');place(portrait,0,0,178,74);
+            row.card.prepend(portrait);row.portrait=portrait;row.portraitKey=portraitKey;
+          }
+          row.card.dataset.camp=String(camp);
+          row.card.style.backgroundImage=`url("${this.assets.ui.assets[isSelf?'selection.selfPlayer':camp===1?'selection.bluePlayer':'selection.redPlayer'].url}")`;
+          setText(row.name,c.name);
+          row.cover.hidden=row.label.hidden=!s.flow.lockedAccountIds.includes(c.accountId);
+          return row.card;
+        });
+        cards.forEach((card,index)=>{if(host.children[index]!==card)host.insertBefore(card,host.children[index]||null);});
       }
     }
     for(const {button,category} of this.selectionCategories){button.firstChild.src=this.assets.ui.assets['selection.'+category.key+(category.id===this.selectionCategory?'Active':'')].url;button.setAttribute('aria-pressed',String(category.id===this.selectionCategory));}
@@ -553,8 +593,11 @@ export class M8UI {
       button.style.backgroundImage=`url("${this.assets.ui.assets[selected?'selection.tileSelected':'selection.tileUnselected'].url}")`;
       const level=Math.max(1,Math.min(11,Math.trunc(Number(tank.level)||1)));
       button.setAttribute('aria-label',`${this.assets.tankName(tank.tankId)} · Lv.${level}`);
-      button.append(this.assets.portraitForTank(tank,{size:96}));
-      // TileTankRenderer: TkLvSimImg, horizontalCenter=0, y=2, above AvatarView.
+      const portrait=this.assets.portraitForTank(tank,{size:96,animate:selected,clearEffect:!selected,selectionPose:true,
+        fitBox:{left:8,top:16,width:80,height:72}});
+      button.append(portrait);
+      this.selectionTileCleanups.push(()=>portrait.dispose());
+      // Keep the level label above the fitted artwork.
       const levelArt=this.assets.get(`chrome.tankLevel${level}`);
       if(levelArt)button.append(place(assetImage(levelArt,`Lv.${level}`,'m8135-selection-level'),(96-levelArt.width)/2,2,levelArt.width,levelArt.height));
       this.selectionTileCleanups.push(this.selectionInfo.bind(button,{...tank,externalId:this.assets.tankExternal(tank)}));return button;

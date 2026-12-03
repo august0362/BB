@@ -1,4 +1,5 @@
 import {m81333ValueSha} from './skin_pack_1.js';
+import {fetchCatalogWithSha256} from '../catalog_cache.ts';
 
 // Source artwork only. M40 makes these appearances explicit level-unlocked
 // choices through the existing equipment transaction; no inventory item or
@@ -45,11 +46,9 @@ const sha=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b
 export async function loadM81338LevelLooks(url='./m81338_level_looks_catalog.json',{refresh=false}={}){
   if(refresh)loads.delete(url);
   if(!loads.has(url))loads.set(url,(async()=>{
-    const response=await fetch(url,{cache:'no-store'});
-    if(!response.ok)fail('không tải được danh mục');
-    const bytes=await response.arrayBuffer(),sha256=await sha(bytes);
+    const {data:catalog,sha256,bytes}=await fetchCatalogWithSha256(url,{refresh,errorMessage:'Ngoại hình theo cấp M38: không tải được danh mục.'});
     if(sha256!==M81338_LEVEL_LOOKS_SHA256)fail('hash danh mục');
-    return {catalog:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha256,bytes:bytes.byteLength};
+    return {catalog,sha256,bytes};
   })().catch(error=>{loads.delete(url);throw error;}));
   return loads.get(url);
 }

@@ -67,12 +67,16 @@
   border-radius:3px; background:rgba(52,57,25,.7); font-weight:bold; }
 .m7-objective-text { position:absolute; left:8px; top:6px; width:140px; color:#ffcc00; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .m7-kda { position:absolute; left:154px; top:6px; width:68px; text-align:right; color:#00ff24; }
-.m7-system { position:absolute; right:0; top:0; width:120px; height:42px; }
+.m7-system { position:absolute; right:max(0px,1000px - 100vw); top:0; width:120px; height:42px; }
 .m7-system-bg { position:absolute; left:19px; top:0; }
 .m7-ping { position:absolute; left:19px; top:4px; width:55px; height:20px; color:#99ff00;
   text-align:center; font:bold 12px Arial,sans-serif; }
 .m7-system .m7-exit,.m7-system .m7-settings { position:absolute; top:4px; width:22px; height:22px; }
 .m7-exit { left:71px; }.m7-settings { left:93px; }
+.m7-system .m122-hud-surrender { position:absolute; right:5px; top:32px; padding:5px 12px; border-radius:4px;
+  background:#781818; border:1px solid #f08a82; color:#fff2f0; font:bold 12px Tahoma,Arial,sans-serif;
+  pointer-events:auto; cursor:pointer; }
+.m7-system .m122-hud-surrender:hover:not(:disabled) { background:#a52424; }
 .m7-settings-menu { position:absolute; right:4px; top:32px; padding:6px; background:rgba(16,20,21,.94);
   border:1px solid #9e9a7e; pointer-events:auto; }
 .m7-settings-menu button { padding:5px 10px; width:125px; text-align:left; }

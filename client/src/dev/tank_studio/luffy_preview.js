@@ -1,13 +1,22 @@
 import {resolveAssetUrl} from '../../core/runtime_paths.ts';
-import {GEAR_LABELS, LuffyEffects, luffyIcon, luffyParts, luffyStatus} from '../../rendering/luffy_visuals.js';
+import {GEAR_LABELS, LuffyEffects, luffyGroundRing, luffyIcon, luffyParts, luffyStatus} from '../../rendering/luffy_visuals.js';
 import {drawSequence2D} from './sprite_renderer.js';
 
 export function drawLuffyFrame2D(ctx, host, item, x, y, zoom) {
+  if (item.radiusX != null) {
+    if (item.alpha <= 0) return false;
+    const {image, width, height} = luffyGroundRing(item.radiusX, item.radiusY);
+    ctx.save();
+    ctx.globalAlpha = item.alpha;
+    ctx.drawImage(image, x - width * zoom / 2, y - height * zoom / 2, width * zoom, height * zoom);
+    ctx.restore();
+    return true;
+  }
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(item.angle);
   ctx.scale(item.scaleX * zoom, item.scaleY * zoom);
-  const result = drawSequence2D(ctx, host, item.sequence, item.frameIndex, 0, 0);
+  const result = drawSequence2D(ctx, host, item.sequence, item.frameIndex, 0, 0, 0, 1, item.alpha ?? 1);
   ctx.restore();
   return result.drawn;
 }
@@ -82,7 +91,7 @@ export class LuffyPreview {
       iconUrl: resolveAssetUrl(luffyIcon(kit, art, player, slot.slotKey, slot.skillId)?.url || slot.iconUrl)}));
     const buffs = player.buffs.map(buff => ({...buff,
       expiresAt: buff.permanent ? null : snapshot.timeMs + buff.remainingMs}));
-    this.arenaStatus.textContent = luffyStatus(kit, {...player, buffs}, snapshot.mapId,
+    this.arenaStatus.textContent = luffyStatus(kit, {...player, buffs},
       slots.find(slot => slot.slot === 10), slots.find(slot => slot.slot === 1), snapshot.timeMs);
     return {...snapshot, player: {...player, slots}};
   }

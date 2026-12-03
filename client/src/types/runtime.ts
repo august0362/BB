@@ -43,10 +43,11 @@ export interface ControlsSettings {
 
 export interface GameplaySettings {
   hudMode: HudDisplayMode;
+  autoFire: boolean;
 }
 
 export interface GameSettings {
-  version: 2;
+  version: 3;
   graphics: GraphicsSettings;
   audio: AudioSettings;
   controls: ControlsSettings;

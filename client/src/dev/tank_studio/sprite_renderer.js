@@ -4,8 +4,9 @@
  */
 import {
   NORMAL_TICK_MS,
-  resourceSequence,
   bulletExhibit,
+  exhibitLifecycle,
+  resourceSequence,
 } from '../../rendering/battle_effects.js';
 import { M8BattleAssets } from '../../resources/ui_asset_registry.js';
 import { nativeCannonFrame } from '../../rendering/battle_timeline.js';
@@ -56,6 +57,27 @@ export class StudioAssetHost {
     this.catalogPromise = null;
     this.extraImages = new Map();
     this.extraTasks = new Map();
+    this.requestedResources = new Set();
+    this.failedUrls = new Set();
+    this._persistentPinnedUrls = new Set();
+    this._partCache = new Map();
+    this._seqCache = new Map();
+    this.audioPools = new Map();
+  }
+
+  beginFrame() {
+    this.assets.beginFrame?.();
+  }
+
+  pinPersistentUrl(url) {
+    if (!url) return;
+    this._persistentPinnedUrls.add(url);
+    this.assets.pinnedUrls?.add(url);
+  }
+
+  clearTankCaches() {
+    this._partCache.clear();
+    this._seqCache.clear();
   }
 
   async ensureCatalog({ refresh = false } = {}) {
@@ -78,18 +100,31 @@ export class StudioAssetHost {
   getCachedImage(asset) {
     if (!asset?.url) return null;
     const url = resolveAssetUrl(asset.url);
-    return this.assets.images.get(url) || this.extraImages.get(url) || null;
+    if (this.assets.images.has(asset.url)) {
+      return this.assets.image(asset) || this.assets.images.get(asset.url);
+    }
+    if (this.assets.images.has(url)) {
+      const img = this.assets.images.get(url);
+      const meta = this.assets.imageMeta?.get(url);
+      if (meta) meta.lastFrame = this.assets.frameIndex;
+      return img;
+    }
+    return this.extraImages.get(resolvedKey(url)) || null;
   }
 
   requestImage(asset) {
     if (!asset?.url) return null;
     const url = resolveAssetUrl(asset.url);
+    if (this.failedUrls.has(url)) return null;
     const cached = this.getCachedImage(asset);
     if (cached) return cached;
 
-    if (asset.sha256 && /^[a-f0-9]{64}$/i.test(asset.sha256) && asset.url.startsWith('/')) {
+    if (asset.sha256 && /^[a-f0-9]{64}$/i.test(asset.sha256) && (url.startsWith('/') || asset.url.startsWith('./'))) {
       const normalized = { ...asset, url, exists: true };
-      this.assets.loadImage(normalized).catch(() => null);
+      this.assets.loadImage(normalized).catch(() => {
+        this.failedUrls.add(url);
+        return null;
+      });
       return null;
     }
 
@@ -98,17 +133,62 @@ export class StudioAssetHost {
       const img = new Image();
       img.decoding = 'async';
       img.onload = () => {
-        this.extraImages.set(url, img);
+        this.extraImages.set(resolvedKey(url), img);
         resolve(img);
       };
-      img.onerror = () => resolve(null);
+      img.onerror = () => {
+        this.failedUrls.add(url);
+        this.extraTasks.delete(url);
+        resolve(null);
+      };
       img.src = url;
     });
     this.extraTasks.set(url, task);
     return null;
   }
 
+  ensureResourceLoaded(resource) {
+    if (!resource) return;
+    const source = this.assets.source(resource);
+    if (!source) return;
+    const key = source.logical || source.url;
+    if (!key || this.requestedResources.has(key)) return;
+    this.requestedResources.add(key);
+    this.assets.loadResource(resource).catch(() => null);
+  }
+
+  playSound(resource, volume = 0.55) {
+    if (!resource || typeof Audio === 'undefined') return;
+    const source = this.assets.source(resource);
+    if (!source?.url || !/\.(mp3|ogg|wav)$/i.test(source.url)) return;
+    const url = resolveAssetUrl(source.url);
+    try {
+      let base = this.audioPools.get(url);
+      if (!base) {
+        base = new Audio(url);
+        base.preload = 'auto';
+        this.audioPools.set(url, base);
+      }
+      const inst = base.paused ? base : base.cloneNode();
+      inst.volume = Math.max(0, Math.min(1, volume));
+      inst.currentTime = 0;
+      const playPromise = inst.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => null);
+      }
+    } catch {
+      // Ignore autoplay / unsupported audio errors in headless environments.
+    }
+  }
+
   async preloadTankAppearance(externalId, detail) {
+    this.clearTankCaches();
+    if (this.assets.pinnedUrls) {
+      this.assets.pinnedUrls.clear();
+      for (const u of this._persistentPinnedUrls) {
+        this.assets.pinnedUrls.add(u);
+      }
+    }
     const cat = await this.ensureCatalog().catch(() => null);
     const app = cat?.appearances?.[String(externalId)];
     if (app) {
@@ -116,18 +196,51 @@ export class StudioAssetHost {
         if (!part) continue;
         this.assets.loadPart(part).catch(() => null);
       }
-    }
-    if (detail?.assets) {
+      const cannonExId = app.cannon?.raw?.iReuseA || 1;
+      const cannonEx = cat?.exhibits?.[String(cannonExId)];
+      if (cannonEx?.resources) {
+        this.ensureResourceLoaded(cannonEx.resources.szBulletImage);
+        this.ensureResourceLoaded(cannonEx.resources.szFireEffectSwf);
+        this.ensureResourceLoaded(cannonEx.resources.szExplodeFileName);
+      }
+    } else if (detail?.assets) {
+      // Custom M11 packages lack catalog appearances; preload only body & cannon sheets.
       for (const item of detail.assets) {
-        if (item.mediaKind === 'image' && (item.group === 'body_cannon' || item.group === 'portraits' || item.group === 'appearances')) {
+        if (item.mediaKind === 'image' && item.group === 'body_cannon') {
           this.requestImage(item);
         }
+      }
+    }
+    this.preloadTankSkillExhibits(cat, detail);
+  }
+
+  preloadTankSkillExhibits(cat, detail) {
+    if (!cat || !detail?.skills) return;
+    const activeSlots = new Set(['basic', 'e', 'space', 'r']);
+    for (const sk of detail.skills) {
+      const skKey = String(sk.slotKey || sk.slot || '').toLowerCase();
+      if (!activeSlots.has(skKey)) continue;
+      const srow = cat.skills?.[String(sk.skillId)];
+      if (!srow) continue;
+      for (const eid of [srow.iChargeEffectId, srow.iSkillEffectId, srow.iSkillEffectId2, srow.iBulletEffectId]) {
+        if (!eid) continue;
+        const ex = cat.exhibits?.[String(eid)];
+        if (!ex?.resources) continue;
+        if (ex.resources.szBulletImage) this.ensureResourceLoaded(ex.resources.szBulletImage);
+        if (ex.resources.szFireEffectSwf) this.ensureResourceLoaded(ex.resources.szFireEffectSwf);
+        if (ex.resources.szExplodeFileName) this.ensureResourceLoaded(ex.resources.szExplodeFileName);
       }
     }
   }
 }
 
-export function drawBackdrop(ctx, width, height, mode = 'grid') {
+function resolvedKey(url) {
+  return String(url || '');
+}
+
+const _backdropCache = { key: '', canvas: null };
+
+function paintBackdropRaw(ctx, width, height, mode) {
   ctx.clearRect(0, 0, width, height);
   if (mode === 'transparent') {
     const cell = 16;
@@ -139,10 +252,19 @@ export function drawBackdrop(ctx, width, height, mode = 'grid') {
     }
     return;
   }
-  ctx.fillStyle = mode === 'neutral' ? '#19222d' : '#0b1017';
+  ctx.fillStyle = mode === 'neutral' ? '#17202b' : '#090e14';
+  ctx.fillRect(0, 0, width, height);
+  const cx = width / 2;
+  const cy = height / 2;
+  const rad = Math.max(width, height) * 0.45;
+  const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+  glow.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
+  glow.addColorStop(0.6, 'rgba(56, 189, 248, 0.025)');
+  glow.addColorStop(1, 'rgba(9, 14, 20, 0)');
+  ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
   if (mode === 'grid') {
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
     ctx.lineWidth = 1;
     const step = 32;
     for (let x = 0; x <= width; x += step) {
@@ -157,18 +279,45 @@ export function drawBackdrop(ctx, width, height, mode = 'grid') {
       ctx.lineTo(width, y + 0.5);
       ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
     ctx.beginPath();
-    ctx.moveTo(width / 2, 0);
-    ctx.lineTo(width / 2, height);
-    ctx.moveTo(0, height / 2);
-    ctx.lineTo(width, height / 2);
+    ctx.moveTo(cx, 0);
+    ctx.lineTo(cx, height);
+    ctx.moveTo(0, cy);
+    ctx.lineTo(width, cy);
     ctx.stroke();
   }
 }
 
+export function drawBackdrop(ctx, width, height, mode = 'grid') {
+  if (typeof document === 'undefined') {
+    paintBackdropRaw(ctx, width, height, mode);
+    return;
+  }
+  const key = `${width}x${height}:${mode}`;
+  if (_backdropCache.key !== key || !_backdropCache.canvas) {
+    const off = _backdropCache.canvas || document.createElement('canvas');
+    off.width = width;
+    off.height = height;
+    const octx = off.getContext('2d');
+    if (octx) {
+      paintBackdropRaw(octx, width, height, mode);
+      _backdropCache.key = key;
+      _backdropCache.canvas = off;
+    } else {
+      paintBackdropRaw(ctx, width, height, mode);
+      return;
+    }
+  }
+  ctx.clearRect(0, 0, width, height);
+  ctx.drawImage(_backdropCache.canvas, 0, 0);
+}
+
 export function drawFrame2D(ctx, host, asset, frame, cx, cy, rotation = 0, zoom = 1, alpha = 1, placement = null, additive = false) {
   if (!asset || !frame || frame.empty) return false;
+  const drawW = frame.drawWidth ?? frame.w;
+  const drawH = frame.drawHeight ?? frame.h;
+  if (!(drawW > 0) || !(drawH > 0)) return false;
   const img = host.getCachedImage(asset);
   if (!img) {
     host.requestImage(asset);
@@ -179,14 +328,27 @@ export function drawFrame2D(ctx, host, asset, frame, cx, cy, rotation = 0, zoom 
   if (additive) ctx.globalCompositeOperation = 'lighter';
   ctx.translate(cx, cy);
   ctx.scale(zoom, zoom);
-  if (rotation) ctx.rotate(rotation);
-  if (placement?.preserveMatrix) {
-    const { a = 1, b = 0, c = 0, d = 1, x = 0, y = 0 } = placement;
-    ctx.transform(a, b, c, d, x, y);
+  if (placement) {
+    ctx.translate(placement.x || 0, placement.y || 0);
+    if (rotation) ctx.rotate(rotation);
+    if (placement.preserveMatrix) {
+      const { a = 1, b = 0, c = 0, d = 1 } = placement;
+      ctx.transform(a, b, c, d, 0, 0);
+    } else {
+      const sx = Math.hypot(placement.a ?? 1, placement.b ?? 0);
+      const det = (placement.a ?? 1) * (placement.d ?? 1) - (placement.b ?? 0) * (placement.c ?? 0);
+      const sy = Math.hypot(placement.c ?? 0, placement.d ?? 1) * (det < 0 ? -1 : 1);
+      ctx.scale(sx, sy);
+    }
+  } else if (rotation) {
+    ctx.rotate(rotation);
+  }
+  if ([0x42, 0x43].includes(frame.sourceFillType)) {
+    ctx.imageSmoothingEnabled = false;
   }
   const ox = frame.offsetX || 0;
   const oy = frame.offsetY || 0;
-  ctx.drawImage(img, frame.sx || 0, frame.sy || 0, frame.w, frame.h, ox, oy, frame.w, frame.h);
+  ctx.drawImage(img, frame.sx || 0, frame.sy || 0, frame.w, frame.h, ox, oy, drawW, drawH);
   ctx.restore();
   return true;
 }
@@ -388,11 +550,17 @@ export function drawTankPart(ctx, host, part, cx, cy, angleDeg, nowMs, {
 }
 
 /** Resolve appearance part descriptors from catalog or fallback custom/organized assets. */
-export function resolveAppearanceParts(catalog, detail, externalId) {
+export function resolveAppearanceParts(catalog, detail, externalId, host = null) {
   const extKey = String(externalId || detail?.appearances?.default || '');
+  const cacheKey = `${extKey}:${detail?.tank?.slug || ''}:${Boolean(catalog)}`;
+  if (host?._partCache?.has(cacheKey)) {
+    return host._partCache.get(cacheKey);
+  }
   const catApp = catalog?.appearances?.[extKey];
   if (catApp?.body || catApp?.cannon) {
-    return { body: catApp.body || null, cannon: catApp.cannon || null, source: 'catalog' };
+    const out = { body: catApp.body || null, cannon: catApp.cannon || null, source: 'catalog' };
+    host?._partCache?.set(cacheKey, out);
+    return out;
   }
   const assets = detail?.assets || [];
   let bodyAsset = null;
@@ -440,20 +608,97 @@ export function resolveAppearanceParts(catalog, detail, externalId) {
       frames,
     };
   };
-  return {
+  const out = {
     body: makePart(bodyAsset, 'body'),
     cannon: makePart(cannonAsset, 'cannon'),
     source: 'manifest',
   };
+  host?._partCache?.set(cacheKey, out);
+  return out;
+}
+
+function resolveCatalogSequence(host, catalog, resource, { kind = 'movie', exhibit = null, preload = true } = {}) {
+  if (!resource || !catalog) return null;
+  const store = host?.assets || {
+    source: (r) => (r?.logical && catalog?.assets?.[r.logical]) || r,
+    derived: (r) => r?.derived || (r?.logical && catalog?.assets?.[r.logical]?.derived) || null,
+    recordMissing: () => {},
+  };
+  if (preload) host?.ensureResourceLoaded?.(resource);
+  return resourceSequence(store, resource, { kind, exhibit });
+}
+
+export function resolveProjectileSequence(host, catalog, bulletTemplateId, casterExternalId) {
+  if (!catalog) return null;
+  const cacheKey = `proj:${bulletTemplateId}:${casterExternalId || ''}`;
+  if (host?._seqCache?.has(cacheKey)) return host._seqCache.get(cacheKey);
+  let exhibit = bulletExhibit(catalog, { templateId: bulletTemplateId, casterExternalId });
+  if (!exhibit?.resources?.szBulletImage) {
+    const skill = catalog.skills?.[String(bulletTemplateId)];
+    const exId = skill?.iBulletEffectId;
+    if (exId) exhibit = catalog.exhibits?.[String(exId)] || null;
+  }
+  const res = exhibit?.resources?.szBulletImage;
+  if (!res) {
+    host?._seqCache?.set(cacheKey, null);
+    return null;
+  }
+  const sequence = resolveCatalogSequence(host, catalog, res, { kind: 'bullet', exhibit });
+  const out = sequence ? { sequence, exhibit, lifecycle: exhibitLifecycle(exhibit) } : null;
+  host?._seqCache?.set(cacheKey, out);
+  return out;
+}
+
+export function resolveExhibitSequence(host, catalog, exhibitId, field = 'szFireEffectSwf', kind = 'movie') {
+  if (!catalog || !exhibitId) return null;
+  const cacheKey = `ex:${exhibitId}:${field}:${kind}`;
+  if (host?._seqCache?.has(cacheKey)) return host._seqCache.get(cacheKey);
+  const exhibit = catalog.exhibits?.[String(exhibitId)];
+  const res = exhibit?.resources?.[field];
+  if (!res) {
+    host?._seqCache?.set(cacheKey, null);
+    return null;
+  }
+  const sequence = resolveCatalogSequence(host, catalog, res, { kind, exhibit });
+  const out = sequence ? { sequence, exhibit, lifecycle: exhibitLifecycle(exhibit) } : null;
+  host?._seqCache?.set(cacheKey, out);
+  return out;
+}
+
+export function resolveBuffSequence(host, catalog, buffTemplateId) {
+  if (!catalog || !buffTemplateId) return null;
+  const cacheKey = `buff:${buffTemplateId}`;
+  if (host?._seqCache?.has(cacheKey)) return host._seqCache.get(cacheKey);
+  const row = catalog.buffs?.[String(buffTemplateId)];
+  const res = row?.resources?.szBuffSwf;
+  if (!res) {
+    host?._seqCache?.set(cacheKey, null);
+    return null;
+  }
+  const sequence = resolveCatalogSequence(host, catalog, res, { kind: 'movie' });
+  const out = sequence ? { sequence, row } : null;
+  host?._seqCache?.set(cacheKey, out);
+  return out;
+}
+
+function classifyEffectCategory(group, semanticKey, filename) {
+  const g = String(group || '').toLowerCase();
+  const s = String(semanticKey || '').toLowerCase();
+  const f = String(filename || '').toLowerCase();
+  if (g === 'buffs' || g === 'appearances' || s.includes('transform') || s.includes('buff')) return 'buffs';
+  if (f.includes('bullet') || s.includes('projectile') || g === 'projectiles') return 'projectiles';
+  return 'skills';
 }
 
 /** Build inspectable Animation & Effect entries automatically for any selected tank. */
-export function buildTankEffectItems(detail, catalog, externalId) {
+export function buildTankEffectItems(detail, catalog, externalId, host = null) {
   const items = [];
   const seenKeys = new Set();
+  const seenLogicals = new Set();
   const pushItem = (entry) => {
     if (!entry?.id || seenKeys.has(entry.id)) return;
     seenKeys.add(entry.id);
+    if (entry.asset?.logical) seenLogicals.add(entry.asset.logical);
     items.push(entry);
   };
 
@@ -463,6 +708,7 @@ export function buildTankEffectItems(detail, catalog, externalId) {
       id: `part:body:${externalId}`,
       label: `[Body] Tank Movement & Idle (${externalId})`,
       category: 'body',
+      filterGroup: 'body',
       kind: 'part',
       part: parts.body,
       supported: true,
@@ -474,6 +720,7 @@ export function buildTankEffectItems(detail, catalog, externalId) {
       id: `part:cannon:${externalId}`,
       label: `[Cannon] Fire & Idle Strip (${externalId})`,
       category: 'cannon',
+      filterGroup: 'body',
       kind: 'part',
       part: parts.cannon,
       supported: true,
@@ -487,6 +734,7 @@ export function buildTankEffectItems(detail, catalog, externalId) {
         id: `audio:${item.semanticKey}`,
         label: `[Audio] ${item.filename} (${item.semanticKey})`,
         category: 'audio',
+        filterGroup: 'audio',
         kind: 'audio',
         url: resolveAssetUrl(item.url),
         asset: item,
@@ -498,7 +746,6 @@ export function buildTankEffectItems(detail, catalog, externalId) {
     if (item.mediaKind !== 'image') continue;
     if (['body_cannon', 'portraits'].includes(item.group) && !item.semanticKey.includes('effect')) continue;
 
-    // Try catalog resourceSequence first for rich multi-frame / derived timeline fidelity.
     let seq = null;
     const catRes = item.logical && catalog?.assets?.[item.logical] ? catalog.assets[item.logical] : null;
     if (catRes) {
@@ -510,11 +757,7 @@ export function buildTankEffectItems(detail, catalog, externalId) {
         : item.filename.includes('explode') || item.filename.includes('impact')
           ? 'explode'
           : 'movie';
-      seq = resourceSequence(
-        { source: () => catRes, derived: () => catRes.derived, recordMissing: () => {} },
-        catRes,
-        { kind: seqKind, exhibit: exRow },
-      );
+      seq = resolveCatalogSequence(host, catalog, catRes, { kind: seqKind, exhibit: exRow, preload: false });
     }
 
     if (!seq) {
@@ -538,11 +781,15 @@ export function buildTankEffectItems(detail, catalog, externalId) {
       };
     }
 
+    const filterGroup = classifyEffectCategory(item.group, item.semanticKey, item.filename);
+    const titleName = item.displayName || item.filename;
     pushItem({
       id: `asset:${item.semanticKey}`,
-      label: `[${item.group}] ${item.filename} (${item.semanticKey})`,
+      label: `[${item.group}] ${titleName} (${item.filename})`,
       category: item.group,
+      filterGroup,
       kind: 'sequence',
+      autoCenter: filterGroup === 'buffs',
       sequence: seq,
       asset: item,
       supported: Boolean(seq && seq.frames?.length),
@@ -552,11 +799,51 @@ export function buildTankEffectItems(detail, catalog, externalId) {
     });
   }
 
+  // Also include converted catalog skill exhibits & buff effects linked from skills if not already in manifest items.
+  if (catalog && detail?.skills) {
+    for (const sk of detail.skills) {
+      const srow = catalog.skills?.[String(sk.skillId)];
+      if (!srow) continue;
+      const refs = [
+        [srow.iChargeEffectId, 'szFireEffectSwf', 'movie', 'skills', 'Charge'],
+        [srow.iSkillEffectId, 'szFireEffectSwf', 'movie', 'skills', 'Cast FX'],
+        [srow.iSkillEffectId, 'szExplodeFileName', 'explode', 'skills', 'Impact'],
+        [srow.iSkillEffectId2, 'szFireEffectSwf', 'movie', 'skills', 'Follow-up FX'],
+        [srow.iSkillEffectId2, 'szExplodeFileName', 'explode', 'skills', 'Follow-up Impact'],
+        [srow.iBulletEffectId, 'szBulletImage', 'bullet', 'projectiles', 'Projectile'],
+        [srow.iBulletEffectId, 'szExplodeFileName', 'explode', 'projectiles', 'Bullet Impact'],
+      ];
+      for (const [eid, field, seqKind, filterGroup, roleLabel] of refs) {
+        if (!eid) continue;
+        const ex = catalog.exhibits?.[String(eid)];
+        const res = ex?.resources?.[field];
+        if (!res?.logical || seenLogicals.has(res.logical)) continue;
+        const seq = resolveCatalogSequence(host, catalog, res, { kind: seqKind, exhibit: ex, preload: false });
+        if (!seq?.frames?.length) continue;
+        seenLogicals.add(res.logical);
+        pushItem({
+          id: `skill:${sk.skillId}:${eid}:${field}`,
+          label: `[${sk.slotKey?.toUpperCase() || 'SKILL'} · ${roleLabel}] ${sk.name} (Ex ${eid})`,
+          category: 'skills',
+          filterGroup,
+          kind: 'sequence',
+          autoCenter: false,
+          sequence: seq,
+          asset: { logical: res.logical },
+          skillId: sk.skillId,
+          supported: true,
+          note: `${seq.frames.length} frame(s) · ${Math.round(seq.frameMs || NORMAL_TICK_MS)} ms/frame · ${res.logical}`,
+        });
+      }
+    }
+  }
+
   for (const unres of detail?.unresolved || []) {
     pushItem({
       id: `unresolved:${unres.semanticKey || unres.logical || items.length}`,
       label: `[Missing] ${unres.semanticKey || unres.logical || 'Resource'}`,
       category: 'missing',
+      filterGroup: 'skills',
       kind: 'missing',
       supported: false,
       note: `Unresolved resource: ${unres.reason || 'missing upstream'}`,
@@ -582,29 +869,27 @@ export function renderEffectStage(ctx, host, w, h, item, frameIndex, {
   zoom = 1.5,
   showPivot = true,
   showBbox = false,
+  showTankUnder = false,
+  tankParts = null,
+  bodyAngle = 0,
+  cannonAngle = 0,
+  nowMs = 0,
 } = {}) {
   drawBackdrop(ctx, w, h, backdrop);
   const cx = w / 2;
   const cy = h / 2;
   let lastBox = null;
 
+  if (showTankUnder && item?.kind === 'sequence' && (tankParts?.body || tankParts?.cannon)) {
+    if (tankParts.body) drawTankPart(ctx, host, tankParts.body, cx, cy, bodyAngle, nowMs, { zoom, alpha: 0.92 });
+    if (tankParts.cannon) drawTankPart(ctx, host, tankParts.cannon, cx, cy, cannonAngle, nowMs, { zoom, alpha: 0.92 });
+  }
+
   if (item?.supported && item.kind === 'sequence' && item.sequence?.frames?.length) {
-    const seq = item.sequence;
-    const idx = ((frameIndex % seq.frames.length) + seq.frames.length) % seq.frames.length;
-    const frame = seq.frames[idx];
-    const additive = nativeSequenceAdditive(seq);
-    if (frame?.nativeLayers) {
-      for (const layer of frame.nativeLayers) {
-        if (layer.empty || layer.nativeAlpha === 0) continue;
-        const asset = layer.asset || (layer.assetIndex != null ? seq.assets?.[layer.assetIndex] : null) || seq.asset;
-        drawFrame2D(ctx, host, asset, layer, cx, cy, 0, zoom, layer.nativeAlpha ?? 1, null, additive);
-      }
-      lastBox = { w: 120, h: 120, ox: -60, oy: -60 };
-    } else if (frame) {
-      const asset = frame.asset || (frame.assetIndex != null ? seq.assets?.[frame.assetIndex] : null) || seq.asset;
-      drawFrame2D(ctx, host, asset, frame, cx, cy, 0, zoom, 1, null, additive);
-      lastBox = { w: frame.w, h: frame.h, ox: frame.offsetX || 0, oy: frame.offsetY || 0 };
-    }
+    const res = drawSequence2D(ctx, host, item.sequence, frameIndex, cx, cy, 0, zoom, 1, {
+      autoCenter: item.autoCenter !== false,
+    });
+    lastBox = res.box;
   } else if (item?.supported && item.kind === 'part') {
     const part = item.part;
     if (part.format === 'png-sheet' && part.frames?.length) {
@@ -665,16 +950,105 @@ export function drawCollisionCircle(ctx, cx, cy, radius = 36, zoom = 1) {
   ctx.restore();
 }
 
-export function resolveProjectileSequence(host, catalog, bulletTemplateId, casterExternalId) {
-  if (!catalog) return null;
-  const exhibit = bulletExhibit(catalog, { templateId: bulletTemplateId, casterExternalId });
-  if (exhibit?.bullet) {
-    return resourceSequence(host.assets, exhibit.bullet, { kind: 'bullet', exhibit });
+export function renderEffectThumbnail(canvas, host, item, { allowFetch = true } = {}) {
+  if (!canvas || !item) return false;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  const w = canvas.width || 56;
+  const h = canvas.height || 56;
+  const cx = w / 2;
+  const cy = h / 2;
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#0c131c';
+  ctx.fillRect(0, 0, w, h);
+  const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, Math.max(w, h) * 0.55);
+  glow.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
+  glow.addColorStop(1, 'rgba(12, 19, 28, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+
+  if (item.kind === 'audio') {
+    ctx.fillStyle = '#38bdf8';
+    const bars = [0.35, 0.72, 0.95, 0.55, 0.8, 0.4];
+    const bw = 4;
+    const gap = 3;
+    const startX = cx - (bars.length * bw + (bars.length - 1) * gap) / 2;
+    bars.forEach((ratio, idx) => {
+      const bh = Math.max(6, Math.round(h * 0.52 * ratio));
+      ctx.fillRect(startX + idx * (bw + gap), cy - bh / 2, bw, bh);
+    });
+    return true;
   }
-  const skill = catalog.skills?.[String(bulletTemplateId)];
-  const skillEx = skill?.iBulletEffectId ? catalog.exhibits?.[String(skill.iBulletEffectId)] : null;
-  if (skillEx?.bullet) {
-    return resourceSequence(host.assets, skillEx.bullet, { kind: 'bullet', exhibit: skillEx });
+
+  if (!item.supported) {
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, cy - 10);
+    ctx.lineTo(cx + 10, cy + 10);
+    ctx.moveTo(cx + 10, cy - 10);
+    ctx.lineTo(cx - 10, cy + 10);
+    ctx.stroke();
+    return false;
   }
-  return null;
+
+  if (item.kind === 'sequence' && item.sequence?.frames?.length) {
+    const seq = item.sequence;
+    const frames = seq.frames;
+    let pickIdx = Math.floor(frames.length / 2);
+    if (frames[pickIdx]?.empty) {
+      const nonEmptyIdx = frames.findIndex((f) => f && !f.empty);
+      if (nonEmptyIdx >= 0) pickIdx = nonEmptyIdx;
+    }
+    const f = frames[pickIdx] || {};
+    if (!allowFetch) {
+      if (f.nativeLayers) {
+        const allReady = f.nativeLayers.every((layer) => {
+          if (layer.empty || layer.nativeAlpha === 0) return true;
+          const a = layer.asset || (layer.assetIndex != null ? seq.assets?.[layer.assetIndex] : null) || seq.asset;
+          return !a || Boolean(host.getCachedImage(a));
+        });
+        if (!allReady) return false;
+      } else {
+        const a = f.asset || (f.assetIndex != null ? seq.assets?.[f.assetIndex] : null) || seq.asset;
+        if (a && !host.getCachedImage(a)) return false;
+      }
+    }
+    const fw = f.drawWidth ?? f.w ?? seq.derived?.originalStageRect?.[2] - seq.derived?.originalStageRect?.[0] ?? 96;
+    const fh = f.drawHeight ?? f.h ?? seq.derived?.originalStageRect?.[3] - seq.derived?.originalStageRect?.[1] ?? 96;
+    const maxDim = Math.max(48, fw || 0, fh || 0);
+    const thumbZoom = Math.max(0.18, Math.min(1.1, (Math.min(w, h) * 0.78) / maxDim));
+    const res = drawSequence2D(ctx, host, seq, pickIdx, cx, cy, 0, thumbZoom, 1, {
+      autoCenter: item.autoCenter !== false,
+      prefetchAhead: 0,
+    });
+    return Boolean(res?.drawn);
+  }
+
+  if (item.kind === 'part' && item.part) {
+    const part = item.part;
+    let fw = 96;
+    let fh = 96;
+    let partAsset = null;
+    if (part.format === 'png-sheet' && part.frames?.length) {
+      const f = part.frames[0];
+      fw = f?.w || 96;
+      fh = f?.h || 96;
+      partAsset = part.atlasFrames ? f?.asset || part.derived?.assets?.[f?.assetIndex] : part.source;
+    } else if (part.derived) {
+      const layers = part.derived.layers?.length ? part.derived.layers : [part.derived];
+      const f = layers[0]?.frames?.[0];
+      fw = f?.drawWidth ?? f?.w ?? 96;
+      fh = f?.drawHeight ?? f?.h ?? 96;
+      partAsset = f?.asset || (f?.assetIndex != null ? layers[0]?.assets?.[f.assetIndex] || part.derived.assets?.[f.assetIndex] : null) || layers[0]?.asset || part.derived.asset;
+    }
+    if (!allowFetch && partAsset && !host.getCachedImage(partAsset)) return false;
+    const maxDim = Math.max(48, fw || 0, fh || 0);
+    const thumbZoom = Math.max(0.22, Math.min(1.0, (Math.min(w, h) * 0.78) / maxDim));
+    const res = drawTankPart(ctx, host, part, cx, cy, 0, 0, { zoom: thumbZoom, alpha: 1 });
+    return Boolean(res?.drawn);
+  }
+
+  return false;
 }

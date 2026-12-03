@@ -464,8 +464,9 @@ def resume_packets(arena, viewer=None):
         if donor == 10000046 and channel and channel['end'] > now:
             from bangbang.gameplay.tanks.luffy_data import GEARS, SPACE
             gear = channel.get('gear', 0)
-            start, dest = actor._attack_line(channel['start'], channel['dest'], gear, GEARS[gear].channel_range)
-            packets.append(scene(skills=(actor._skill_event(SPACE, start, dest, ready=1),)))
+            start, dest = actor._gatling_axis(channel, now)
+            muzzle, endpoint = actor._attack_line(start, dest, gear, GEARS[gear].channel_range)
+            packets.append(scene(skills=(actor._skill_event(SPACE, muzzle, endpoint, ready=1),)))
         if actor.info['tank_id']==10000106 and channel:
             packets.append(scene(skills=(actor._skill_event(381301,actor.position_at(now),channel['pos'],ready=1),)))
         if channel and actor.info['tank_id']==10000067 and actor.id==player.id and channel['aim_pending']:

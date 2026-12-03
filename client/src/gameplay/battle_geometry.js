@@ -89,7 +89,9 @@ export function createBattleGeometry(map, catalog) {
   const turfAt = (x, y) => { const value = gridValueAt(x, y); return value <= -3 ? value : 0; };
   const losRange = Number(map.raw?.nVisualrange) > 0 ? Number(map.raw.nVisualrange) : 10000;
   const bounds = map.bounds ?? [36, 36, map.width - 36, map.height - 36];
-  const exterior = Number(map.mapId) === 7 ? [[0, 0, map.width, 216], [0, 0, 216, 504]] : [];
+  const exterior = Number(map.mapId) === 7
+    ? [[0, 0, map.width, 216], [0, 0, 216, 504]]
+    : Number(map.mapId) === 18 ? [[1979, 1067, 1981, 1141]] : [];
   const terrainContact = terrainContactIndex(map, cells);
 
   function withinBounds(point) {

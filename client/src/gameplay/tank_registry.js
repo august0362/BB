@@ -65,7 +65,7 @@ export function selectionMode(skill, actualId = skill?.nId) {
   const id = Number(actualId), type = Number(skill?.iSType ?? 0);
   const luffy = id === 320901 || id >= 320931 && id <= 320937 ? 1
     : id === 320902 || id === 320903 ? 0 : null;
-  const expectedType = luffy ?? (skill?.songokuV2 && (id === 316301 || id === 316401)
+  const expectedType = luffy ?? (skill?.songokuV2 && (id === 316301 || id === 316401 || id === 316402)
     ? (id === 316301 ? 1 : 0)
     : selectionTypes.has(id) ? selectionTypes.get(id) : customSelectionTypes.get(id));
   if (!skill || Number(skill.nId) !== id || expectedType == null || expectedType !== type) return null;

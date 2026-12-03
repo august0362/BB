@@ -41,8 +41,13 @@ def health(url, instance):
     except (OSError, ValueError):
         return False
 
-def open_pages(url, game_only=False):
-    routes = ('/html5/',) if game_only else ('/html5/', '/admin/buff/')
+def open_pages(url, game_only=False, admin_only=False):
+    if admin_only:
+        routes = ('/admin/buff/',)
+    elif game_only:
+        routes = ('/html5/',)
+    else:
+        routes = ('/html5/', '/admin/buff/')
     for route in routes:
         try:
             webbrowser.open(url + route, new=2)
@@ -87,17 +92,21 @@ def _is_bangbang_pid(pid: int) -> bool:
     return bool(first_line and 'python.exe' in first_line[0].lower())
 
 
-def _find_launcher_pids(exclude_pid: int) -> list[int]:
-    if os.name != 'nt':
-        return []
-    root_escaped = str(ROOT).replace("'", "''")
-    ps_cmd = (
+def _launcher_ps_filter(exclude_pid: int) -> str:
+    root_prefix = (str(ROOT.resolve()).rstrip('\\/') + os.sep).replace("'", "''")
+    return (
         "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" "
         "| Where-Object { $_.CommandLine -like '*portable_launcher.py*' "
-        f"-and $_.CommandLine -like '*{root_escaped}*' -and $_.CommandLine -notlike '*--stop*' "
+        f"-and $_.CommandLine -like '*{root_prefix}*' -and $_.CommandLine -notlike '*--stop*' "
         f"-and $_.ProcessId -ne {exclude_pid} }} "
         "| Select-Object -ExpandProperty ProcessId"
     )
+
+
+def _find_launcher_pids(exclude_pid: int) -> list[int]:
+    if os.name != 'nt':
+        return []
+    ps_cmd = _launcher_ps_filter(exclude_pid)
     proc = subprocess.run(
         ['powershell', '-NoProfile', '-Command', ps_cmd],
         capture_output=True, text=True, timeout=10,
@@ -208,12 +217,21 @@ def main():
     parser = argparse.ArgumentParser(description='BangBang portable')
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--game-only', action='store_true')
+    parser.add_argument('--admin-only', action='store_true',
+                        help='Chỉ mở trang Web Admin (/admin/buff/) khi sẵn sàng')
+    parser.add_argument('--require-access-key', action='store_true',
+                        help='Bật cổng Access Key 1:1 cho chế độ online')
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--stop', action='store_true', help='Dừng server BangBang đang chạy')
-    parser.add_argument('--auto-login-user', default='html5_m5_xayda',
+    parser.add_argument('--all', action='store_true', help='Dùng cùng --stop để dừng cả Web Admin Control')
+    parser.add_argument('--auto-login-user', default=None,
                         help='Tài khoản tự động vào sảnh khi chạy local')
     parser.add_argument('--require-login', action='store_true',
                         help='Hiển thị màn hình đăng nhập thay vì tự động vào sảnh')
+    parser.add_argument('--port', type=int, default=0,
+                        help='Cổng HTTP ưu tiên (mặc định theo server_profile.json)')
+    parser.add_argument('--native-port', type=int, default=0,
+                        help='Cổng game TCP ưu tiên (mặc định theo server_profile.json)')
     # Development checks use a copied DB and separate state/key; never reset saves.
     parser.add_argument('--database', type=Path, default=ROOT / 'data/bangbang.sqlite3')
     parser.add_argument('--state-dir', type=Path, default=ROOT / 'runtime/state')
@@ -221,7 +239,12 @@ def main():
     args = parser.parse_args()
     os.chdir(ROOT)
     if args.stop:
-        return stop_running_server(args.state_dir)
+        rc = stop_running_server(args.state_dir)
+        if args.all:
+            from bangbang.network.admin_control_server import stop_running_admin
+            rc_admin = stop_running_admin(args.state_dir)
+            return rc or rc_admin
+        return rc
     if os.name != 'nt' or sys.maxsize < 2**32:
         raise RuntimeError('Gói portable này dành cho Windows 64-bit.')
     if sys.version_info[:3] != (3, 13, 15):
@@ -237,7 +260,20 @@ def main():
         check_database_readonly(database)
         print(json.dumps({'python': platform.python_version(), 'database': 'ok', 'combat': status()}, ensure_ascii=False))
         return 0
+    if args.admin_only and not args.game_only:
+        from bangbang.network import admin_control_server
+        admin_argv = [
+            '--database', str(database),
+            '--state-dir', str(args.state_dir.resolve()),
+            '--admin-key', str(args.admin_key.resolve()),
+        ]
+        if args.no_browser:
+            admin_argv.append('--no-browser')
+        return admin_control_server.main(admin_argv)
     args.state_dir = args.state_dir.resolve()
+    from bangbang.services.game_server_controller import cookie_prefix, load_server_profile
+    profile = load_server_profile(ROOT)
+    os.environ.setdefault('BB_COOKIE_PREFIX', cookie_prefix(ROOT))
     ready_file = args.state_dir / 'ready.json'
     with project_lock(args.state_dir) as acquired:
         if not acquired:
@@ -248,20 +284,26 @@ def main():
             if health(existing['url'], existing['instance']):
                 print('Server đã chạy:', existing['url'])
                 if not args.no_browser:
-                    open_pages(existing['url'], game_only=args.game_only)
+                    open_pages(existing['url'], game_only=args.game_only, admin_only=args.admin_only)
                 return 0
             raise RuntimeError('Bản game này đang chạy hoặc đang khởi động. Xem cửa sổ server đã mở.')
-        http_port, native_port = available_port(19083), available_port(49119)
+        base_http = int(args.port) if args.port > 0 else int(profile.get('http_port') or 19083)
+        base_native = int(args.native_port) if args.native_port > 0 else int(profile.get('native_port') or 49119)
+        http_port, native_port = available_port(base_http), available_port(base_native)
         instance = uuid.uuid4().hex
         os.environ['BB_LAUNCH_ID'] = instance
         base = f'http://127.0.0.1:{http_port}'
         ready = threading.Event(); stopping = threading.Event()
-        print('BANG BANG — M45 portable + xác nhận EXP dư', flush=True)
+        use_key = bool(args.require_access_key or profile.get('require_access_key'))
+        use_login = bool(args.require_login or profile.get('require_login'))
+        mode_label = 'ONLINE (Access Key 1:1)' if use_key else 'OFFLINE (Local / Dev)'
+        print(f"{profile.get('name', 'BANG BANG')} — {mode_label}", flush=True)
         print('Đang khởi động. Giữ cửa sổ này trong khi chơi.', flush=True)
         print('Game:', base + '/html5/', flush=True)
-        print('Web buff:', base + '/admin/buff/', flush=True)
-        print('Khóa mở web buff:', args.admin_key.resolve(), flush=True)
-        print('Ghi log mặc định TẮT. Có thể bật/tắt trong web buff.', flush=True)
+        if not args.game_only:
+            print('Web buff:', base + '/admin/buff/', flush=True)
+            print('Khóa mở web buff:', args.admin_key.resolve(), flush=True)
+        print('Ghi log mặc định TẮT. Có thể bật/tắt trong trang quản trị.', flush=True)
         print('Thoát game về sảnh rồi nhấn Ctrl+C tại đây để dừng.', flush=True)
         def when_ready():
             for _ in range(180):
@@ -273,7 +315,7 @@ def main():
                 ready.set()
                 print('SẴN SÀNG — đóng cửa sổ này sẽ dừng server.', flush=True)
                 if not args.no_browser:
-                    open_pages(base, game_only=args.game_only)
+                    open_pages(base, game_only=args.game_only, admin_only=args.admin_only)
                 return
             print('Chưa sẵn sàng sau 90 giây. Xem lỗi ở cửa sổ này; chưa tự mở trình duyệt.', flush=True)
         worker = threading.Thread(target=when_ready, daemon=True)
@@ -282,8 +324,10 @@ def main():
         argv = [str(ROOT / 'server/app.py'), '--bind', '127.0.0.1', '--port', str(http_port),
                 '--html5-local', '--native-port', str(native_port), '--enable-admin-buff',
                 '--admin-key-file', str(args.admin_key.resolve()), '--log-level', 'WARNING']
-        auto_user = (args.auto_login_user or '').strip()
-        if not args.require_login and auto_user:
+        if use_key:
+            argv.append('--require-access-key')
+        auto_user = (args.auto_login_user if args.auto_login_user is not None else str(profile.get('auto_login_user') or 'html5_m5_xayda')).strip()
+        if not use_key and not use_login and auto_user:
             argv.extend(['--auto-login-user', auto_user])
             print(f'Tự động vào sảnh với tài khoản: {auto_user} (dùng --require-login để bật lại đăng nhập).', flush=True)
         sys.argv = argv

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {spawnSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
+import {BattleEffects} from '../client/src/rendering/battle_effects.js';
 import {LuffyEffects, luffyGear, luffyHaki, luffyIcon, luffyProjectile, luffyRText, luffyStatus} from '../client/src/rendering/luffy_visuals.js';
 
 const ready = existsSync(new URL('../assets/tanks/luffy/rework_manifest.json', import.meta.url));
@@ -26,8 +27,16 @@ test('HUD resolves Gear and Haki independently and puts Rubber Body under R', ()
   assert.equal(luffyHaki(kit, current, 5999).gear, 2);
   assert.equal(luffyHaki(kit, current, 6000), null);
   assert.match(luffyRText(kit, kit.haki, 3).description, /Xuyên giáp vật lý \+30%.*\n.*\n\nNội tại — Thân Cao Su/);
-  assert.match(luffyStatus(kit, current, 7, {skillId: kit.evolution, nextChargeRemainingMs: 10000},
+  assert.match(luffyStatus(kit, current, {skillId: kit.evolution, nextChargeRemainingMs: 10000},
     {skillId: kit.punch, nextChargeRemainingMs: 1100}, 6000), /Gear 4.*Gear tối đa.*Haki hồi 10.0s.*E2 còn 1.1s/);
+});
+
+test('R shows match time during Haki and prompts to evolve on the server slot switch', () => {
+  const self = actor(0);
+  assert.match(luffyStatus(kit, self, {skillId: kit.haki}, null, 1000), /Gear 2 · 30 giây trong trận/);
+  assert.match(luffyStatus(kit, self, {skillId: kit.evolution}, null, 30000), /R nâng Gear 2/);
+  assert.match(luffyRText(kit, kit.evolution, 0).description, /30 giây trong trận/);
+  assert.match(luffyRText(kit, kit.haki, 0).description, /kể cả khi ở xa địch/);
 });
 
 test('approved slot bindings and all projectile variants are resolved per form', {skip: !ready}, () => {
@@ -59,47 +68,130 @@ test('punch reaches the authoritative endpoint while its rear stays on the muzzl
   ex.draw(kit, art, 1600, () => assert.fail('a completed effect remained active'));
 });
 
-test('Gatling uses timestamp-based 24 FPS, wraps the Gear 3 phase and ends on server stop', {skip: !ready}, () => {
-  const ex = new LuffyEffects(), start = {x: 10, y: 10}, end = {x: 350, y: 10};
-  ex.receive(kit, art, 2, kit.space, 2000, start, end, {gear: 2, hakiGear: 2, channelRemaining: 350});
-  const at = new Map();
-  // The cast was already a second old at reconnect. Sampling at different
-  // render cadences must yield the same frame for the same time.
-  for (const fps of [30, 60]) for (let tick = 0; tick <= Math.round(fps / 5); tick++) {
-    const time = 2000 + tick * 1000 / fps;
-    ex.draw(kit, art, time, item => {
-      if (at.has(time)) assert.equal(at.get(time), item.frameIndex);
-      at.set(time, item.frameIndex);
-      assert.equal(item.sequence, art.forms[2].haki_space_gatling);
-    });
-  }
-  assert.equal(at.get(2000), 15);
-  ex.stop(2, kit.space);
-  ex.draw(kit, art, 2220, () => assert.fail('interrupted channel rendered'));
+test('Gatling uses frame-rate-independent staggered punches and stops on release', {skip: !ready}, () => {
+  const fx = new LuffyEffects();
+  const start = {x: 228, y: 100}, end = {x: 200 + kit.stages[3].channelRange, y: 100};
+  fx.receive(kit, art, 7, kit.space, 1000, start, end, {gear: 3, hakiGear: 3});
+  const sample = time => {
+    const items = [];
+    fx.draw(kit, art, time, item => items.push(item));
+    return items;
+  };
+  assert.equal(sample(1000).length, 1, 'starts with one punch');
+  const later = sample(1250);
+  assert.ok(later.length >= 2);
+  assert.ok(new Set(later.map(item => item.angle)).size > 1);
+  assert.ok(new Set(later.map(item => item.frameIndex)).size > 1);
+  assert.ok(later.every(item => item.sequence === art.forms[3].haki_e2_punch));
+  assert.deepEqual(sample(1250), later, 'sampling twice does not change the random trajectories');
+  fx.stop(7, kit.space);
+  assert.deepEqual(sample(1260), []);
 });
 
-test('Gear 4 Gatling reaches the sides of the cone from one muzzle and ends quickly', {skip: !ready}, () => {
+test('Gatling uses the authored stretch and recoil frames and lasts twice as long', {skip: !ready}, () => {
   const gear = kit.stages[3];
-  assert.equal(gear.channelMs, 450);
-  assert.equal(gear.channelAngle, 96);
-  const effects = new LuffyEffects();
-  const start = {x: 200 + kit.muzzle[3], y: 100}, end = {x: 200 + gear.channelRange, y: 100};
-  effects.receive(kit, art, 7, kit.space, 1000, start, end, {gear: 3, hakiGear: 3});
-  const drawn = [];
-  effects.draw(kit, art, 1125, item => drawn.push(item));
-  assert.equal(drawn.length, 3);
-  const endpoints = drawn.map(item => {
-    assert.equal(item.sequence, art.forms[3].haki_space_gatling);
-    assert.equal(item.frameIndex, 4);
-    const [, front, , rear] = item.sequence.extent;
-    const x = offset => item.x + Math.sin(item.angle) * -offset * item.scaleY;
-    const y = offset => item.y + Math.cos(item.angle) * offset * item.scaleY;
-    assert.ok(Math.abs(x(rear) - start.x) < 0.001);
-    assert.ok(Math.abs(y(rear) - start.y) < 0.001);
-    const dx = x(front) - 200, dy = y(front) - 100;
-    assert.ok(Math.abs(Math.hypot(dx, dy) - gear.channelRange) < .001);
-    return Math.atan2(dy, dx) * 180 / Math.PI;
-  });
-  for (const [index, angle] of [-32, 0, 32].entries()) assert.ok(Math.abs(endpoints[index] - angle) < .001);
-  effects.draw(kit, art, 1450, () => assert.fail('Gatling survived the channel'));
+  assert.equal(gear.channelMs, 2000);
+  assert.equal(gear.channelHits, 20);
+  const fx = new LuffyEffects();
+  const start = {x: 228, y: 100}, end = {x: 200 + gear.channelRange, y: 100};
+  fx.receive(kit, art, 7, kit.space, 1000, start, end, {gear: 3, hakiGear: null});
+  const sample = time => {
+    const items = [];
+    fx.draw(kit, art, time, item => items.push(item));
+    return items;
+  };
+  assert.equal(sample(1000)[0].frameIndex, 0);
+  const first = sample(1080)[0];
+  assert.ok(first.frameIndex > 0);
+  assert.equal(first.sequence, art.forms[3].e2_punch);
+  const [, , , rear] = first.sequence.extent;
+  assert.ok(Math.abs(first.x - Math.sin(first.angle) * rear * first.scaleY - start.x) < .001);
+  assert.ok(Math.abs(first.y + Math.cos(first.angle) * rear * first.scaleY - start.y) < .001);
+  assert.ok(sample(2999).length > 0);
+  assert.deepEqual(sample(3000), []);
+});
+
+test('Gatling aim moves new punches without redirecting punches in flight', {skip: !ready}, () => {
+  const fx = new LuffyEffects();
+  fx.receive(kit, art, 7, kit.space, 1000, {x:228,y:100}, {x:200+kit.stages[3].channelRange,y:100},
+    {gear:3,hakiGear:null});
+  const sample = time => {
+    const items = [];
+    fx.draw(kit, art, time, item => items.push(item));
+    return items;
+  };
+  const first = sample(1080)[0];
+  fx.aimGatling(7, kit.space, 1050, {x:200,y:158}, {x:200,y:340});
+  assert.deepEqual(sample(1080)[0], first);
+  const later = sample(1350);
+  assert.ok(later.length >= 2);
+  assert.ok(later.every(item => Math.abs(item.x - Math.sin(item.angle) * item.sequence.extent[3] * item.scaleY - 200) < .01));
+});
+
+test('Gatling follows one or several contact paths with flexible punches near each target', {skip: !ready}, () => {
+  const fx = new LuffyEffects();
+  fx.receive(kit, art, 7, kit.space, 1000, {x: 228, y: 100}, {x: 740, y: 100}, {gear: 3, hakiGear: null});
+  const sampleTips = time => {
+    const tips = [];
+    fx.draw(kit, art, time, ({x, y, angle, sequence, scaleY}) => {
+      const front = sequence.extent[1] * scaleY;
+      tips.push({x: x - Math.sin(angle) * front, y: y + Math.cos(angle) * front});
+    });
+    return tips;
+  };
+  fx.aimGatling(7, kit.space, 1100, {x: 226, y: 90}, {x: 340, y: 52}, 8);
+  const single = sampleTips(1610);
+  assert.ok(single.length >= 2);
+  assert.ok(single.every(tip => Math.hypot(tip.x - 340, tip.y - 52) < 37));
+  assert.ok(new Set(single.map(tip => tip.y)).size > 1);
+
+  fx.aimGatling(7, kit.space, 1650, {x: 226, y: 90}, {x: 340, y: 52}, 8);
+  fx.aimGatling(7, kit.space, 1650, {x: 227, y: 112}, {x: 405, y: 165}, 9);
+  const paired = sampleTips(2200);
+  assert.ok(paired.some(tip => tip.y < 85));
+  assert.ok(paired.some(tip => tip.y > 133));
+  assert.ok(paired.every(tip => tip.y < 85 || tip.y > 133));
+});
+
+test('Gear 4 Haki draws a ground-projected ring around the moving caster', {skip: !ready}, () => {
+  const fx = new LuffyEffects();
+  const origin = {x:200,y:100};
+  const forms = [...art.forms];
+  forms[3] = {...forms[3], haki_activation: undefined};
+  const withoutHakiAtlas = {...art, forms};
+  assert.equal(fx.receive(kit, withoutHakiAtlas, 7, kit.haki, 1000, origin, origin, {gear:3,hakiGear:3}), true);
+  const sample = (age, layer = 'below-actors') => {
+    const items = [];
+    fx.draw(kit, withoutHakiAtlas, 1000 + age, item => items.push(item), () => actor(3, 3), layer,
+      () => ({x: origin.x + age / 10, y: origin.y - age / 5}));
+    return items;
+  };
+  const early = sample(62), mid = sample(250), end = sample(490);
+  assert.equal(early.length, 1);
+  assert.ok(early[0].alpha > 0 && early[0].radiusX < kit.shockwaveRadius);
+  assert.deepEqual([mid[0].x, mid[0].y, mid[0].radiusX], [origin.x + 25, origin.y - 50, kit.shockwaveRadius]);
+  assert.ok(mid[0].radiusY > mid[0].radiusX / 2 && mid[0].radiusY < mid[0].radiusX * .75);
+  assert.ok(end[0].alpha < .1);
+  assert.deepEqual(sample(490, 'above-actors'), []);
+  assert.deepEqual(sample(600), []);
+});
+
+test('battle audio plays E2 and Gatling punch sounds only on a reported contact', {skip: !ready}, () => {
+  const played = [];
+  const sound = {logical: kit.punchSound};
+  const effects = new BattleEffects({catalog: {luffyCombat: kit, luffyV2: art,
+    skills: {}, exhibits: {}, assets: {[kit.punchSound]: sound}}}, (...args) => played.push(args));
+  const state = {actors: {7: actor(3)}, objects: {}};
+  const start = {x:100,y:100}, end = {x:300,y:100}, targetPosition = {x:180,y:100};
+  const emit = (skillId, targetId) => effects.consume([{kind:'skill', receivedAt:1000,
+    casterTankId:kit.tankId, packet:{casterId:7, skillId, targetId}, casterPosition:start,
+    startPosition:start, endPosition:end, targetPosition}], state, null);
+
+  emit(kit.punch, 0);
+  emit(kit.gatlingHit, 0);
+  assert.deepEqual(played, []);
+  emit(kit.punch, 8);
+  emit(kit.gatlingHit, 8);
+  assert.deepEqual(played.map(([audio, position, options]) => [audio, position, options.clipSeconds]),
+    [[sound, targetPosition, undefined], [sound, targetPosition, .14]]);
 });

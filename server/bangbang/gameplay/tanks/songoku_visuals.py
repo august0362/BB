@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from bangbang.gameplay.tanks.custom_assets import read_png_dimensions
-from bangbang.gameplay.tanks.songoku_data import MUZZLE_DISTANCE
+from bangbang.gameplay.tanks.songoku_data import FORMS as COMBAT_FORMS, MUZZLE_DISTANCE, SSJ4_IMPACT_VISUAL_SCALE
 
 PACKAGE_MANIFEST = "rework_asset_manifest.json"
 PACKAGE_MANIFEST_SHA256 = "4b7b8a7aef4a9ae65bb8c993626c86973e97d5de8679de0343c8bec9e909da4a"
@@ -69,6 +69,11 @@ def build_songoku_visuals(tank_dir: Path) -> dict | None:
             "derived": {"autoCenterOffset": derived["autoCenterOffset"]},
         }
 
+    stages = [
+        {**visual, "beamWidth": form[2], "beamRange": form[3], "basicProjectileVisualScale": form[5]}
+        for visual, form in zip(review["stageVisualParameters"], COMBAT_FORMS, strict=True)
+    ]
+    stages[-1]["impactVisualScale"] = SSJ4_IMPACT_VISUAL_SCALE
     return {
         "appearances": {
             external: {
@@ -80,6 +85,6 @@ def build_songoku_visuals(tank_dir: Path) -> dict | None:
         "auras": [sequence(aura["metadata"]) for aura in review["auraReplacementCandidates"]],
         "beam": {phase: sequence(path) for phase, path in review["newSpace"]["sequences"].items()},
         "icons": [{slot: image(path) for slot, path in review["stageIcons"][form].items()} for form in FORMS],
-        "stages": review["stageVisualParameters"],
+        "stages": stages,
         "muzzles": MUZZLE_DISTANCE,
     }

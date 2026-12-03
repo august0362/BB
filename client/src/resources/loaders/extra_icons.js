@@ -1,3 +1,5 @@
+import {fetchCatalogWithSha256} from '../catalog_cache.ts';
+
 // Visual-only repairs found by the complete native Skill/Item icon audit.
 // This module cannot add an item, grant a skin, change readiness or combat data.
 const loads=new Map();
@@ -6,14 +8,9 @@ const hex=value=>/^[a-f0-9]{64}$/.test(value||'');
 export async function loadM81328Icons(url='./m81328_icons_catalog.json',{refresh=false}={}){
   if(refresh)loads.delete(url);
   if(!loads.has(url))loads.set(url,(async()=>{
-    const response=await fetch(url,{cache:'no-store'});
-    if(!response.ok)throw new Error('Không tải được danh mục icon gốc bổ sung.');
-    const bytes=await response.arrayBuffer();
-    const sha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))]
-      .map(value=>value.toString(16).padStart(2,'0')).join('');
-    const catalog=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    const {data:catalog,sha256,bytes}=await fetchCatalogWithSha256(url,{refresh,errorMessage:'Không tải được danh mục icon gốc bổ sung.'});
     validateM81328Icons(catalog,catalog.source?.m6CatalogSha256);
-    return {catalog,sha256,bytes:bytes.byteLength};
+    return {catalog,sha256,bytes};
   })().catch(error=>{loads.delete(url);throw error;}));
   return loads.get(url);
 }

@@ -9,9 +9,11 @@ explicit ``--enable-tank-studio`` CLI flag is active.
 from __future__ import annotations
 
 from copy import deepcopy
+from functools import lru_cache
 import importlib
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -22,7 +24,7 @@ import time
 from typing import Any, Mapping
 import uuid
 
-from bangbang.application.paths import ASSETS_DIR, DATA_DIR, HTML5_ASSETS_DIR
+from bangbang.application.paths import ASSETS_DIR, DATA_DIR, HTML5_ASSETS_DIR, LOCALE_CATALOG_PATH
 from bangbang.engine.battle_runtime import BattleArena, tank_action_classes
 from bangbang.engine.combat_math import D, cooldown_ms
 from bangbang.engine.geometry import BattleMap
@@ -31,7 +33,7 @@ from bangbang.engine.ruleset import normalize_actor_info
 from bangbang.gameplay.tanks.custom_assets import read_png_dimensions, sha256_file
 from bangbang.gameplay.tanks.registry import CUSTOM_REGISTRY_FILE, CUSTOM_TANKS_DIR, REGISTRY
 from bangbang.gameplay.tanks.semantic_assets import resolve_organized_asset_path
-from bangbang.gameplay.tanks.songoku_data import BASIC, BEAM, EVOLUTION, PASSIVE, SKILL_TEXT, TANK_ID, TELEPORT, studio_skill_row
+from bangbang.gameplay.tanks.songoku_data import BASIC, BEAM, BURST, EVOLUTION, PASSIVE, SKILL_TEXT, TANK_ID, TELEPORT, studio_skill_row
 from bangbang.gameplay.tanks import luffy_data
 from bangbang.persistence import template_repo
 
@@ -60,6 +62,191 @@ _SKILL_TARGET_LABELS: dict[int, str] = {
     13: "Summon Command",
     14: "Fixed Point / Recast",
 }
+
+
+_COLOR_TAG_RE = re.compile(r"#COLOR_[0-9A-Za-z]+¬?_")
+_END_TAG_RE = re.compile(r"_END#")
+_ENTER_TAG_RE = re.compile(r"#ENTER#")
+_EN_ER_RE = re.compile(r"#EN_([^#]+)_ER#")
+
+
+@lru_cache(maxsize=1)
+def _locale_catalog() -> dict[str, Any]:
+    try:
+        data = json.loads(LOCALE_CATALOG_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("schemaVersion") == 1 and data.get("locale") == "vi-VN":
+            return data
+    except Exception:
+        pass
+    return {}
+
+
+def _clean_bb_markup(text: Any) -> str:
+    raw = str(text or "")
+    if not raw:
+        return ""
+    cleaned = _COLOR_TAG_RE.sub("", raw)
+    cleaned = _END_TAG_RE.sub("", cleaned)
+    cleaned = _ENTER_TAG_RE.sub(" ", cleaned)
+    cleaned = _EN_ER_RE.sub(r"\1", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _translate_exact(text: Any) -> str:
+    raw = str(text or "")
+    if not raw:
+        return ""
+    trans = _locale_catalog().get("translations") or {}
+    val = trans.get(raw)
+    return val if isinstance(val, str) and val else raw
+
+
+def _localize_skill(skill_id: int, srow: Mapping[str, Any] | None) -> tuple[str, str]:
+    if skill_id in SKILL_TEXT:
+        return SKILL_TEXT[skill_id]
+    row = srow or {}
+    loc = _locale_catalog()
+    scoped_row = ((loc.get("scoped") or {}).get("battle") or {}).get("skills", {}).get(str(skill_id))
+    raw_name = str(row.get("szName") or "")
+    vi_name = ""
+    if isinstance(scoped_row, Mapping):
+        entry = scoped_row.get("szName")
+        if isinstance(entry, Mapping) and entry.get("source") == raw_name and isinstance(entry.get("text"), str):
+            vi_name = entry["text"]
+    if not vi_name and raw_name:
+        vi_name = _translate_exact(raw_name)
+    if not vi_name:
+        vi_name = f"Kỹ năng {skill_id}" if skill_id > 0 else "Kỹ năng"
+
+    vi_desc = ""
+    for col in ("szDesc2", "szDesc"):
+        raw_desc = str(row.get(col) or "")
+        if not raw_desc:
+            continue
+        candidate = ""
+        if isinstance(scoped_row, Mapping):
+            entry = scoped_row.get(col)
+            if isinstance(entry, Mapping) and entry.get("source") == raw_desc and isinstance(entry.get("text"), str):
+                candidate = entry["text"]
+        if not candidate:
+            candidate = _translate_exact(raw_desc)
+        vi_desc = _clean_bb_markup(candidate)
+        if vi_desc:
+            break
+    return vi_name, vi_desc
+
+
+def _localize_buff(buff_id: int, brow: Mapping[str, Any] | None) -> tuple[str, str]:
+    row = brow or {}
+    loc = _locale_catalog()
+    scoped_row = ((loc.get("scoped") or {}).get("battle") or {}).get("buffs", {}).get(str(buff_id))
+
+    raw_name = str(row.get("szBuffName") or "")
+    vi_name = ""
+    if isinstance(scoped_row, Mapping):
+        entry = scoped_row.get("szBuffName")
+        if isinstance(entry, Mapping) and entry.get("source") == raw_name and isinstance(entry.get("text"), str):
+            vi_name = entry["text"]
+    if not vi_name and raw_name:
+        vi_name = _translate_exact(raw_name)
+    vi_name = _clean_bb_markup(vi_name) or (f"Buff {buff_id}" if buff_id > 0 else "Buff")
+
+    raw_desc = str(row.get("szBuffDesc") or "")
+    vi_desc = ""
+    if raw_desc:
+        if isinstance(scoped_row, Mapping):
+            entry = scoped_row.get("szBuffDesc")
+            if isinstance(entry, Mapping) and entry.get("source") == raw_desc and isinstance(entry.get("text"), str):
+                vi_desc = entry["text"]
+        if not vi_desc:
+            vi_desc = _translate_exact(raw_desc)
+        vi_desc = _clean_bb_markup(vi_desc)
+    return vi_name, vi_desc
+
+
+def _resolve_legacy_portrait_url(slug: str, base_assets: Path, manifest: Mapping[str, Any] | None = None) -> str | None:
+    for rel_cand in (
+        f"tanks/{slug}/portraits/default.png",
+        f"tanks/{slug}/portraits/selection_head.png",
+    ):
+        if (base_assets / rel_cand).is_file():
+            return "/organized-assets/" + rel_cand
+
+    man = manifest if isinstance(manifest, Mapping) else _load_json(base_assets / "tanks" / slug / "manifest.json")
+    raw_assets = man.get("assets") if isinstance(man, Mapping) else None
+    if isinstance(raw_assets, Mapping):
+        candidates: list[tuple[int, int, str]] = []
+        for skey, entry in raw_assets.items():
+            if not isinstance(entry, Mapping):
+                continue
+            is_portrait = skey.endswith(".portrait")
+            is_sel_head = skey.endswith(".selection_head")
+            if not (is_portrait or is_sel_head):
+                continue
+            repo_path = str(entry.get("repoPath") or "").replace("\\", "/").lstrip("/")
+            if not repo_path.startswith("assets/"):
+                continue
+            fname = Path(repo_path).name.lower()
+            if "part_" in fname or not fname.endswith((".png", ".jpg", ".jpeg", ".webp")):
+                continue
+            rel = repo_path[len("assets/"):]
+            disk_path = (base_assets / rel).resolve()
+            if not disk_path.is_relative_to(base_assets) or not disk_path.is_file():
+                continue
+            w = _safe_int(entry.get("width"))
+            h = _safe_int(entry.get("height"))
+            if (w <= 0 or h <= 0) and disk_path.suffix.lower() == ".png":
+                try:
+                    w, h = read_png_dimensions(disk_path)
+                except Exception:
+                    w, h = 0, 0
+            if w > 512 or h > 512:
+                continue
+            kind_rank = 0 if is_portrait else 1
+            square_rank = 0 if (w > 0 and w == h) else 1
+            candidates.append((kind_rank, square_rank, rel))
+        if candidates:
+            candidates.sort()
+            return "/organized-assets/" + candidates[0][2]
+
+    minimap_rel = f"tanks/{slug}/portraits/minimap.png"
+    if (base_assets / minimap_rel).is_file():
+        return "/organized-assets/" + minimap_rel
+    return None
+
+
+def _skill_icons_from_manifest(
+    organized_manifest: Mapping[str, Any] | None,
+    slug: str,
+    origin: str,
+    slot_candidates: list[tuple[str, int | None, int]],
+) -> dict[int, str]:
+    icon_urls_by_skill: dict[int, str] = {}
+    if organized_manifest and isinstance(organized_manifest.get("assets"), Mapping):
+        for skey, a_entry in organized_manifest["assets"].items():
+            if not isinstance(a_entry, Mapping):
+                continue
+            rt = str(a_entry.get("runtimeTarget") or "")
+            if skey.endswith(".icon") and (rt.startswith("skill_icon:") or rt.startswith("ui_skill:")):
+                repo_path = str(a_entry.get("repoPath") or "")
+                if "offline_empty_skill" in repo_path:
+                    continue
+                sid = _safe_int(rt.split(":")[1])
+                u = _organized_url_for_entry(a_entry)
+                if sid > 0 and u and "offline_empty_skill" not in u:
+                    icon_urls_by_skill[sid] = u
+    elif origin == "original":
+        slot_asset_map = {
+            0: "skill_basic.png",
+            1: "skill_e.png",
+            2: "skill_space.png",
+            10: "skill_r.png",
+            None: "skill_passive.png",
+        }
+        for _sname, snum, sid in slot_candidates:
+            if sid > 0 and snum in slot_asset_map:
+                icon_urls_by_skill[sid] = f"/api/dev/tank-studio/custom-asset/{slug}/{slot_asset_map[snum]}"
+    return icon_urls_by_skill
 
 
 def set_cli_enabled(enabled: bool = True) -> None:
@@ -245,13 +432,7 @@ def list_tanks(*, assets_root: Path | None = None) -> dict[str, Any]:
 
         portrait_url = None
         if defn.origin == "legacy" and defn.slug:
-            for rel_cand in (
-                f"tanks/{defn.slug}/portraits/default.png",
-                f"tanks/{defn.slug}/portraits/selection_head.png",
-            ):
-                if (base_assets / rel_cand).is_file():
-                    portrait_url = "/organized-assets/" + rel_cand
-                    break
+            portrait_url = _resolve_legacy_portrait_url(defn.slug, base_assets)
         elif defn.package_dir is not None:
             portrait_url = f"/api/dev/tank-studio/custom-asset/{defn.slug}/portrait.png"
 
@@ -420,24 +601,11 @@ def _inspect_skills_and_stats(tank_id: int, slug: str, *, origin: str, custom_ma
                 slot_candidates.append((slot_name, slot_num, sid))
                 seen_skill_ids.add(sid)
 
-    icon_urls_by_skill: dict[int, str] = {}
-    if organized_manifest and isinstance(organized_manifest.get("assets"), Mapping):
-        for skey, a_entry in organized_manifest["assets"].items():
-            if not isinstance(a_entry, Mapping):
-                continue
-            if skey.endswith(".icon") and str(a_entry.get("runtimeTarget") or "").startswith("ui_skill:"):
-                sid = _safe_int(str(a_entry["runtimeTarget"]).split(":")[1])
-                u = _organized_url_for_entry(a_entry)
-                if sid > 0 and u:
-                    icon_urls_by_skill[sid] = u
-    elif origin == "original":
-        slot_asset_map = {0: "skill_basic.png", 1: "skill_e.png", 2: "skill_space.png", 10: "skill_r.png", None: "skill_passive.png"}
-        for sname, snum, sid in slot_candidates:
-            if sid > 0 and snum in slot_asset_map:
-                icon_urls_by_skill[sid] = f"/api/dev/tank-studio/custom-asset/{slug}/{slot_asset_map[snum]}"
+    icon_urls_by_skill = _skill_icons_from_manifest(organized_manifest, slug, origin, slot_candidates)
 
     if tank_id == TANK_ID and BEAM in icon_urls_by_skill:
         icon_urls_by_skill[EVOLUTION] = icon_urls_by_skill[BEAM]
+        icon_urls_by_skill[BURST] = icon_urls_by_skill[BEAM]
 
     skills_out: list[dict[str, Any]] = []
     for slot_label, slot_num, sid in slot_candidates:
@@ -448,13 +616,14 @@ def _inspect_skills_and_stats(tank_id: int, slug: str, *, origin: str, custom_ma
         ab = abilities_map.get(slot_num) if slot_num is not None else None
         cpool = getattr(ab, "charge_pool", None) if ab is not None else None
         stype = _safe_int(srow.get("iSType"), 0)
+        sk_name, sk_desc = _localize_skill(sid, srow)
         skills_out.append(
             {
                 "skillId": sid,
                 "slot": slot_label,
-                "slotIndex": slot_num,
-                "name": str(srow.get("szName") or f"Skill {sid}"),
-                "description": str(srow.get("szDesc2") or ""),
+                "slotKey": slot_label,
+                "name": sk_name,
+                "description": sk_desc,
                 "iconUrl": icon_urls_by_skill.get(sid),
                 "cooldownMs": _safe_int(getattr(ab, "cooldown_ms", None) or srow.get("iCoolTime")),
                 "castPrepMs": _safe_int(srow.get("iSingTime") or (getattr(ab, "params", {}) or {}).get("windup_ms")),
@@ -548,8 +717,17 @@ def get_tank_detail(identifier: str, *, assets_root: Path | None = None) -> dict
                 if rt.startswith("appearance:") or rt.startswith("ui_portrait:") or rt.startswith("ui_selection_head:"):
                     assoc_app = _parse_runtime_id(rt)
                 assoc_skill = ""
-                if rt.startswith("skill:") or rt.startswith("ui_skill:"):
+                if rt.startswith("skill:") or rt.startswith("ui_skill:") or rt.startswith("skill_icon:"):
                     assoc_skill = _parse_runtime_id(rt)
+                display_name = ""
+                if rt.startswith("buff:"):
+                    bid = _safe_int(_parse_runtime_id(rt))
+                    brow = _table_row_safe("BuffTemplate_table.xml", nBuffId=bid) if bid > 0 else None
+                    display_name, _ = _localize_buff(bid, brow)
+                elif assoc_skill:
+                    sid = _safe_int(assoc_skill)
+                    srow = _table_row_safe("SkillTemplate_table.xml", nId=sid) if sid > 0 else None
+                    display_name, _ = _localize_skill(sid, srow)
 
                 assets_list.append(
                     {
@@ -557,6 +735,7 @@ def get_tank_detail(identifier: str, *, assets_root: Path | None = None) -> dict
                         "group": _asset_group_for_entry(skey, category, filename),
                         "category": category,
                         "filename": filename,
+                        "displayName": display_name,
                         "relativePath": repo_path,
                         "url": url,
                         "mediaKind": _media_kind(repo_path or filename),
@@ -769,7 +948,10 @@ class _PracticeSession:
         self.requested_external_id = external_id
         self.last_access = time.monotonic()
         self.events: list[dict[str, Any]] = []
+        self._event_seq = 0
         self.projectiles: dict[int, dict[str, Any]] = {}
+        self._scene_item_cache: dict[int, dict[str, Any]] = {}
+        self._last_facing_deg: dict[int, float] = {}
         self._next_dummy_oid = 10
 
         defn = REGISTRY.get(self.tank_id)
@@ -794,7 +976,7 @@ class _PracticeSession:
                 "object_id": 2,
                 "acct_id": 900_002,
                 "char_uuid": "studio-dummy-enemy-2",
-                "name": "Enemy Dummy",
+                "name": "Mục tiêu địch",
                 "tank_id": 10000003,
                 "tank_level": 5,
                 "tank_ext": panda_ext,
@@ -812,7 +994,7 @@ class _PracticeSession:
                     "object_id": 3,
                     "acct_id": 900_003,
                     "char_uuid": "studio-dummy-ally-3",
-                    "name": "Ally Dummy",
+                    "name": "Mục tiêu đồng minh",
                     "tank_id": 10000031,
                     "tank_level": 5,
                     "tank_ext": 193,
@@ -827,7 +1009,7 @@ class _PracticeSession:
 
         state: dict[str, Any] = {
             "char_id": 900_001,
-            "name": f"Studio_{defn.name if defn else self.tank_id}",
+            "name": str(defn.name if defn else self.tank_id),
             "tank_id": self.tank_id,
             "tank_level": 5,
             "tank_strength": 0,
@@ -869,6 +1051,42 @@ class _PracticeSession:
         # Ensure spawned player is at walkable Map 7 spawn(1,0) and unlock intro gate immediately.
         if self.arena.pk and self.arena.pk.get("intro_until", 0) > self.clock.now:
             self.clock.set(int(self.arena.pk["intro_until"]) + 20)
+
+        self._map_bounds = {
+            "width": int(self.arena.geometry.width),
+            "height": int(self.arena.geometry.height),
+            "obstacles": [list(w) for w in self.arena.geometry.walls],
+        }
+        origin = defn.origin if defn else "legacy"
+        self._base_row: dict[str, Any] = {}
+        self._custom_skills: dict[int, Mapping[str, Any]] = {}
+        org_manifest = None
+        if origin == "legacy":
+            self._base_row = _table_row_safe("TankBaseTemplate_table.xml", nTankId=self.tank_id) or {}
+            org_manifest = _load_json(ASSETS_DIR / "tanks" / self.slug / "manifest.json")
+        else:
+            _, c_man, _ = _custom_manifest_pair(self.slug)
+            if c_man and isinstance(c_man.get("templates"), Mapping):
+                tpls = c_man["templates"]
+                base_list = tpls.get("TankBaseTemplate_table.xml") or []
+                if base_list:
+                    self._base_row = dict(base_list[0])
+                for srow in tpls.get("SkillTemplate_table.xml") or []:
+                    if "nId" in srow:
+                        self._custom_skills[_safe_int(srow["nId"])] = srow
+        slot_cands: list[tuple[str, int | None, int]] = []
+        if self._base_row:
+            slot_cands = [
+                ("basic", 0, _safe_int(self._base_row.get("nBullet"))),
+                ("e", 1, _safe_int(self._base_row.get("nSkill1"))),
+                ("space", 2, _safe_int(self._base_row.get("nSkill2"))),
+                ("r", 10, _safe_int(self._base_row.get("nSkill3"))),
+            ]
+        self._skill_icon_map = _skill_icons_from_manifest(org_manifest, self.slug, origin, slot_cands)
+        if self.tank_id == TANK_ID and BEAM in self._skill_icon_map:
+            self._skill_icon_map.setdefault(EVOLUTION, self._skill_icon_map[BEAM])
+            self._skill_icon_map.setdefault(BURST, self._skill_icon_map[BEAM])
+
         init_packets = self.arena.tick(self.clock.now)
         if not spawn_enemy:
             # Keep arena.bot valid only if caller asked for 0 enemies? Leave enemyAlive=False cleanly if desired,
@@ -877,24 +1095,72 @@ class _PracticeSession:
         self._record_packets(init_packets, {})
 
     def _push_event(self, kind: str, detail: dict[str, Any]) -> None:
-        self.events.append({"timeMs": self.clock.now, "kind": kind, **detail})
-        if len(self.events) > 40:
-            self.events = self.events[-40:]
+        self._event_seq += 1
+        self.events.append({"seq": self._event_seq, "timeMs": self.clock.now, "kind": kind, **detail})
+        if len(self.events) > 60:
+            self.events = self.events[-60:]
+
+    def _actor_external(self, actor_id: int) -> int:
+        actor = self.arena.actors.get(int(actor_id))
+        if actor is None:
+            return self.base_external_id
+        base = self.base_external_id if actor is self.arena.player else int(actor.info.get("tank_ext") or 0)
+        if base <= 0:
+            return 0
+        return _actor_transform_external(self.arena, actor, base, self.clock.now)
+
+    def _sync_scene_items_cache(self) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        live_ids: set[int] = set()
+        raw_objs = getattr(self.arena, "objects", None) or {}
+        pkt_len = struct.calcsize("<IIhhiBiIiH")
+        for ident, hex_body in sorted(raw_objs.items()):
+            try:
+                raw = bytes.fromhex(str(hex_body))
+            except ValueError:
+                continue
+            if len(raw) < pkt_len:
+                continue
+            oid, tpl, x, y, hp, camp, _unk0, owner_id, _unk1, _unk2 = struct.unpack_from("<IIhhiBiIiH", raw)
+            entry = {
+                "objectId": int(oid),
+                "templateId": int(tpl),
+                "x": int(x),
+                "y": int(y),
+                "hp": int(hp),
+                "camp": int(camp),
+                "ownerId": int(owner_id),
+            }
+            live_ids.add(int(oid))
+            self._scene_item_cache[int(oid)] = entry
+            items.append(entry)
+        return items
 
     def _record_packets(self, packets: list[tuple[int, bytes]], prev_hps: Mapping[int, float]) -> None:
         now = self.clock.now
         for actor in self.arena.actors.values():
+            ax, ay = actor.position_at(now)
             if actor.id in prev_hps:
                 delta = float(actor.hp) - prev_hps[actor.id]
                 if delta <= -0.5:
                     self._push_event(
                         "damage",
-                        {"targetId": actor.id, "targetName": str(actor.info.get("name") or actor.id), "amount": round(-delta, 1)},
+                        {
+                            "targetId": actor.id,
+                            "targetName": str(actor.info.get("name") or actor.id),
+                            "amount": round(-delta, 1),
+                            "pos": [round(ax), round(ay)],
+                        },
                     )
                 elif delta >= 0.5:
                     self._push_event(
                         "heal",
-                        {"targetId": actor.id, "targetName": str(actor.info.get("name") or actor.id), "amount": round(delta, 1)},
+                        {
+                            "targetId": actor.id,
+                            "targetName": str(actor.info.get("name") or actor.id),
+                            "amount": round(delta, 1),
+                            "pos": [round(ax), round(ay)],
+                        },
                     )
 
         for mid, body in packets:
@@ -903,9 +1169,11 @@ class _PracticeSession:
                 for ident, owner, sx, sy, dx, dy, speed, template in vec["fires"]:
                     dist = ((dx - sx) ** 2 + (dy - sy) ** 2) ** 0.5
                     dur = max(1, round(dist * 1000 / max(1, speed)))
+                    caster_ext = self._actor_external(owner)
                     self.projectiles[ident] = {
                         "id": ident,
                         "ownerId": owner,
+                        "casterExternalId": caster_ext,
                         "templateId": template,
                         "start": [sx, sy],
                         "end": [dx, dy],
@@ -913,21 +1181,76 @@ class _PracticeSession:
                         "beginMs": now,
                         "finishMs": now + dur,
                     }
-                    self._push_event("fire", {"ownerId": owner, "templateId": template, "dest": [dx, dy]})
+                    self._push_event(
+                        "fire",
+                        {
+                            "id": ident,
+                            "ownerId": owner,
+                            "casterExternalId": caster_ext,
+                            "templateId": template,
+                            "start": [sx, sy],
+                            "dest": [dx, dy],
+                        },
+                    )
                 for owner, target, skill_id, sx, sy, dx, dy, ready, _ in vec["skills"]:
                     actor = self.arena.actors.get(owner)
-                    form = {"songokuStage": actor.info.get("songoku_stage", 0)} if skill_id == BEAM and actor else {}
+                    form = {"songokuStage": actor.info.get("songoku_stage", 0)} if skill_id in (BEAM, BURST, EVOLUTION) and actor else {}
                     if actor and actor.info['tank_id'] == luffy_data.TANK_ID:
                         form = {"luffyGear": actor.gear, "luffyHaki": actor.haki_gear if actor.haki_active(now) else None}
-                    self._push_event("skill", {"ownerId": owner, "targetId": target, "skillId": skill_id, "ready": bool(ready), "start": [sx, sy], "dest": [dx, dy], **form})
+                    self._push_event(
+                        "skill",
+                        {
+                            "ownerId": owner,
+                            "targetId": target,
+                            "skillId": skill_id,
+                            **form,
+                            "ready": bool(ready),
+                            "start": [sx, sy],
+                            "dest": [dx, dy],
+                        },
+                    )
                 for bid in vec["blown"]:
                     if bid in self.projectiles:
                         p = self.projectiles.pop(bid)
-                        self._push_event("impact", {"id": bid, "templateId": p["templateId"], "pos": [round(p["end"][0]), round(p["end"][1])]})
+                        self._push_event(
+                            "impact",
+                            {
+                                "id": bid,
+                                "ownerId": p["ownerId"],
+                                "casterExternalId": p["casterExternalId"],
+                                "templateId": p["templateId"],
+                                "start": p["start"],
+                                "pos": [round(p["end"][0]), round(p["end"][1])],
+                            },
+                        )
                 for eid in vec["expired"]:
-                    self.projectiles.pop(eid, None)
+                    if eid in self.projectiles:
+                        self.projectiles.pop(eid, None)
+                    elif eid in self._scene_item_cache:
+                        item = self._scene_item_cache.pop(eid)
+                        self._push_event(
+                            "object_removed",
+                            {
+                                "objectId": eid,
+                                "templateId": item["templateId"],
+                                "pos": [item["x"], item["y"]],
+                                "reason": "expired",
+                            },
+                        )
                 for rid in vec["removed"]:
-                    self.projectiles.pop(rid, None)
+                    if rid in self.projectiles:
+                        self.projectiles.pop(rid, None)
+                    elif rid in self._scene_item_cache:
+                        item = self._scene_item_cache.pop(rid)
+                        self._push_event(
+                            "object_removed",
+                            {
+                                "objectId": rid,
+                                "templateId": item["templateId"],
+                                "pos": [item["x"], item["y"]],
+                                "reason": "removed",
+                            },
+                        )
             elif mid == 1562 and len(body) >= 12:
                 bid, sx, sy, dx, dy = struct.unpack_from("<Ihhhh", body)
                 if bid in self.projectiles:
@@ -939,7 +1262,22 @@ class _PracticeSession:
                     p["finishMs"] = now + max(1, round(dist * 1000 / max(1, p["speed"])))
             elif mid == 1558 and len(body) >= 21:
                 target_id, tpl, ident, stacks, owner_id, dur = struct.unpack_from("<IIIBII", body)
-                self._push_event("buff_add", {"targetId": target_id, "ownerId": owner_id, "templateId": tpl, "stacks": stacks, "durationMs": dur})
+                t_actor = self.arena.actors.get(target_id)
+                t_pos = None
+                if t_actor is not None:
+                    tx, ty = t_actor.position_at(now)
+                    t_pos = [round(tx), round(ty)]
+                self._push_event(
+                    "buff_add",
+                    {
+                        "targetId": target_id,
+                        "ownerId": owner_id,
+                        "templateId": tpl,
+                        "stacks": stacks,
+                        "durationMs": dur,
+                        "pos": t_pos,
+                    },
+                )
             elif mid == 1559 and len(body) >= 8:
                 actor_id, ident = struct.unpack_from("<II", body)
                 self._push_event("buff_remove", {"targetId": actor_id, "instanceId": ident})
@@ -947,6 +1285,7 @@ class _PracticeSession:
                 actor_id, skill_id = struct.unpack_from("<II", body)
                 self._push_event("cast_interrupted", {"actorId": actor_id, "skillId": skill_id})
 
+        self._sync_scene_items_cache()
         for bid in [k for k, p in self.projectiles.items() if p["finishMs"] < now - 40]:
             self.projectiles.pop(bid, None)
 
@@ -966,7 +1305,14 @@ class _PracticeSession:
             sid, _, count, end_ms, next_charge = struct.unpack_from('<IBbQQ', payload)
             blocked_slot = blocked_slot or count == 0
             next_charge_in = max(0, next_charge - now)
-        srow = _table_row_safe("SkillTemplate_table.xml", nId=sid) or {}
+        elif player.info['tank_id'] == TANK_ID and slot == 10:
+            _, payload = player._cooldown(slot, now=now)
+            sid, _, count, end_ms, _ = struct.unpack_from('<IBbQQ', payload)
+        if sid <= 0:
+            col = {0: "nBullet", 1: "nSkill1", 2: "nSkill2", 10: "nSkill3"}.get(slot)
+            if col:
+                sid = _safe_int(self._base_row.get(col), 0)
+        srow = self._custom_skills.get(sid) or _table_row_safe("SkillTemplate_table.xml", nId=sid) or {}
         srow = studio_skill_row(sid, srow, player.info.get("songoku_stage", 0))
         if is_luffy:
             srow = luffy_data.studio_skill_row(sid, srow, player.gear)
@@ -983,11 +1329,14 @@ class _PracticeSession:
             next_at = int(st.get("next_charge_at", 0))
             next_charge_in = max(0, next_at - now) if next_at > now else 0
         slot_name = {0: "basic", 1: "e", 2: "space", 10: "r"}.get(slot, str(slot))
+        sk_name, sk_desc = _localize_skill(sid, srow)
         return {
             "slot": slot,
             "slotKey": slot_name,
             "skillId": sid,
-            "name": str(srow.get("szName") or f"Skill {sid}"),
+            "name": sk_name,
+            "description": sk_desc,
+            "iconUrl": self._skill_icon_map.get(sid),
             "readyInMs": ready_in,
             "cooldownMs": _safe_int(srow.get("iCoolTime") or (getattr(ab, "cooldown_ms", 0) if ab else 0)),
             "charges": charges,
@@ -1010,17 +1359,31 @@ class _PracticeSession:
 
         def actor_buffs(actor: Any) -> list[dict[str, Any]]:
             out = []
+            sources = getattr(actor, "buff_sources", {}) or {}
+            started = getattr(actor, "buff_started", {}) or {}
             for (owner_id, tpl), (ident, end_ms) in sorted(self.arena.active_buffs.items()):
                 if owner_id != actor.id or end_ms <= now:
                     continue
                 brow = _table_row_safe("BuffTemplate_table.xml", nBuffId=tpl) or {}
+                b_name, b_desc = _localize_buff(tpl, brow)
+                rem_ms = int(end_ms - now)
+                is_perm = bool(rem_ms >= 86_400_000 or _safe_int(brow.get("iPersistTime"), 0) < 0)
+                hud_vis = bool(
+                    _safe_int(brow.get("isShow"), 0) == 1
+                    or (bool(brow.get("szBuffIcon")) and bool(b_name or b_desc))
+                )
                 out.append(
                     {
                         "templateId": int(tpl),
                         "instanceId": int(ident),
-                        "remainingMs": int(end_ms - now),
+                        "casterId": int(sources.get(tpl, owner_id)),
+                        "startedAt": int(started.get(tpl, now)),
+                        "remainingMs": rem_ms,
+                        "permanent": is_perm,
+                        "hudVisible": hud_vis,
                         "stacks": int(self.arena.actor_buff_stacks(actor, tpl) if hasattr(self.arena, "actor_buff_stacks") else actor.buff_stacks.get(tpl, 1)),
-                        "desc": str(brow.get("szBuffDesc") or f"Buff {tpl}"),
+                        "name": b_name,
+                        "desc": b_desc or b_name,
                     }
                 )
             return out
@@ -1038,6 +1401,14 @@ class _PracticeSession:
             ext = player_active_ext if actor is player else int(actor.info.get("tank_ext") or 0)
             if actor is not player and ext > 0:
                 ext = _actor_transform_external(self.arena, actor, ext, now)
+            motion = getattr(actor, "motion", None)
+            moving = bool(motion is not None and len(motion) >= 4 and motion[3] > now)
+            if motion is not None and len(motion) >= 2:
+                mdx = float(motion[1][0]) - float(motion[0][0])
+                mdy = float(motion[1][1]) - float(motion[0][1])
+                if abs(mdx) > 1e-3 or abs(mdy) > 1e-3:
+                    self._last_facing_deg[int(aid)] = round(math.degrees(math.atan2(mdx, -mdy)) % 360.0, 1)
+            facing_deg = self._last_facing_deg.get(int(aid), 0.0 if actor is player else 180.0)
             actors_out.append(
                 {
                     "objectId": int(aid),
@@ -1050,6 +1421,8 @@ class _PracticeSession:
                     "name": str(actor.info.get("name") or f"Actor {aid}"),
                     "x": round(ax, 1),
                     "y": round(ay, 1),
+                    "moving": moving,
+                    "facingDeg": facing_deg,
                     "hp": round(float(actor.hp), 1),
                     "maxHp": round(float(actor.max_hp), 1),
                     "shield": actor_shield(actor),
@@ -1073,17 +1446,14 @@ class _PracticeSession:
                 }
             )
 
+        scene_items_out = self._sync_scene_items_cache()
         ready_state = getattr(player, "ready", None)
         slots_order = sorted(player.cooldowns.keys(), key=lambda s: (0 if s == 0 else 1 if s == 1 else 2 if s == 2 else 3, s))
         return {
             "sessionId": self.session_id,
             "timeMs": int(now),
             "mapId": 7,
-            "mapBounds": {
-                "width": int(self.arena.geometry.width),
-                "height": int(self.arena.geometry.height),
-                "obstacles": [list(w) for w in self.arena.geometry.walls],
-            },
+            "mapBounds": self._map_bounds,
             "player": {
                 "objectId": int(player.id),
                 "tankId": self.tank_id,
@@ -1113,6 +1483,7 @@ class _PracticeSession:
             },
             "actors": actors_out,
             "projectiles": proj_out,
+            "sceneItems": scene_items_out,
             "events": list(self.events[-20:]),
         }
 
@@ -1189,6 +1560,13 @@ class TankStudioPracticeManager:
             prev_hps = sess.snapshot_hps()
             packets: list[tuple[int, bytes]] = []
 
+            aim = body.get("gatlingAim")
+            if (action in ("step", "move") and player.info['tank_id'] == luffy_data.TANK_ID
+                    and player.channel and isinstance(aim, Mapping)):
+                aim_x, aim_y = aim.get("x"), aim.get("y")
+                if all(type(value) is int and 0 <= value <= 32767 for value in (aim_x, aim_y)):
+                    packets.extend(player.handle(514, struct.pack('<Ihh', arena.scene_id, aim_x, aim_y)))
+
             if action == "move":
                 direction = max(0, min(8, _safe_int(body.get("direction"), 8)))
                 px, py = player.position_at(now)
@@ -1212,10 +1590,12 @@ class TankStudioPracticeManager:
                         px, py = player.position_at(now)
                         nearest = min(enemies, key=lambda a: (a.position_at(now)[0] - aim_x) ** 2 + (a.position_at(now)[1] - aim_y) ** 2)
                         nx, ny = nearest.position_at(now)
-                        if ((nx - aim_x) ** 2 + (ny - aim_y) ** 2) <= 96 ** 2 or slot == 1:
+                        if ((nx - aim_x) ** 2 + (ny - aim_y) ** 2) <= 96 ** 2 or (slot == 1 and int(player.info.get("tank_id") or 0) != 10000042):
                             target_id = int(nearest.id)
                 payload = struct.pack("<IIBhh", arena.scene_id, target_id, slot, aim_x, aim_y)
                 packets.extend(player.handle(503, payload))
+            elif action == "release_cast" and player.info['tank_id'] == luffy_data.TANK_ID:
+                packets.extend(player.handle(514, struct.pack('<Ihh', arena.scene_id, -1, -1)))
             elif action == "spawn_target":
                 camp = 1 if str(body.get("camp") or "enemy").lower() in ("1", "ally", "allies") else 2
                 dummies = [a for a in arena.actors.values() if a is not player and not a.info.get("npc_template")]
@@ -1233,7 +1613,7 @@ class TankStudioPracticeManager:
                     info = normalize_actor_info(
                         {
                             "acct_id": 900_000 + oid,
-                            "name": f"{'Ally' if camp == 1 else 'Enemy'} Dummy #{oid}",
+                            "name": f"Mục tiêu {'đồng minh' if camp == 1 else 'địch'} #{oid}",
                             "tank_id": dummy_tid,
                             "tank_level": 5,
                             "tank_ext": dummy_ext,

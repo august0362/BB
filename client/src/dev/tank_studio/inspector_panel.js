@@ -1,6 +1,6 @@
 /**
- * Right-panel Inspector renderer for Tank Studio (Overview & Skills, Assets, Diagnostics).
- * Uses safe DOM creation without innerHTML interpolation of untrusted strings.
+ * Right-panel Inspector drawer for Tank Studio (Stats, Assets, Diagnostics).
+ * Uses safe DOM creation without innerHTML interpolation.
  */
 
 const GROUP_LABELS = [
@@ -8,10 +8,10 @@ const GROUP_LABELS = [
   ['portraits', 'Portraits'],
   ['appearances', 'Appearances'],
   ['basic_attack', 'Basic Attack'],
-  ['passive', 'Passive Abilities'],
-  ['skills', 'Skill Slots'],
+  ['passive', 'Passive'],
+  ['skills', 'Skills'],
   ['projectiles', 'Projectiles'],
-  ['buffs_effects', 'Buffs & Effects'],
+  ['buffs_effects', 'Buffs & VFX'],
   ['audio', 'Audio'],
   ['other', 'Other'],
 ];
@@ -41,24 +41,27 @@ async function copyText(text, btn) {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
     }
-    btn.textContent = 'Copied!';
+    btn.textContent = 'Copied';
   } catch {
-    btn.textContent = 'Copy Failed';
+    btn.textContent = 'Err';
   }
   window.setTimeout(() => {
     btn.textContent = prev;
-  }, 1200);
+  }, 1000);
 }
 
-export function renderInspector(container, detail, activeTab, { onPreviewAsset = () => {} } = {}) {
+export function renderInspector(container, detail, activeTab, {
+  onPreviewAsset = () => {},
+  onTriggerSkill = () => {},
+} = {}) {
   container.replaceChildren();
   if (!detail) {
-    container.appendChild(el('p', { className: 'empty-hint', textContent: 'Select a tank from the left panel.' }));
+    container.appendChild(el('p', { className: 'empty-hint', textContent: 'Select a tank.' }));
     return;
   }
 
   if (activeTab === 'overview') {
-    renderOverviewTab(container, detail);
+    renderOverviewTab(container, detail, onTriggerSkill);
   } else if (activeTab === 'assets') {
     renderAssetsTab(container, detail, onPreviewAsset);
   } else {
@@ -66,85 +69,81 @@ export function renderInspector(container, detail, activeTab, { onPreviewAsset =
   }
 }
 
-function renderOverviewTab(container, detail) {
+function statBarRow(label, numVal, maxRef, unit = '') {
+  const n = Number(numVal) || 0;
+  const pct = Math.max(0, Math.min(100, Math.round((n / Math.max(1, maxRef)) * 100)));
+  return el('div', { className: 'vstat-row' }, [
+    el('span', { className: 'vstat-label', textContent: label }),
+    el('div', { className: 'vstat-bar' }, [
+      el('div', { className: 'vstat-fill', style: `width:${pct}%` }),
+    ]),
+    el('span', { className: 'vstat-val', textContent: `${n}${unit}` }),
+  ]);
+}
+
+function renderOverviewTab(container, detail, onTriggerSkill) {
   const t = detail.tank;
   const s = detail.baseStats || {};
 
-  const infoSec = el('section', { className: 'insp-section' }, [
-    el('h3', { textContent: 'Tank Metadata' }),
-    el('div', { className: 'stat-grid' }, [
-      statRow('Tank ID', t.tankId),
-      statRow('Slug', t.slug),
-      statRow('Origin', t.origin),
-      statRow('Status', t.status),
-      statRow('Role', t.role),
-      statRow('School', t.school),
-      statRow('Action Class', t.actionClass || '—'),
-      statRow('Default Ext', t.defaultExternalId),
-      statRow('Borrowable E', t.borrowableE ? 'Yes' : 'No'),
-      statRow('Practice Ready', t.practiceSupported ? 'Yes' : 'Disabled'),
-    ]),
+  const chips = el('div', { className: 'chip-row' }, [
+    el('span', { className: 'meta-pill', textContent: `ID ${t.tankId}` }),
+    el('span', { className: 'meta-pill', textContent: t.role }),
+    el('span', { className: 'meta-pill', textContent: t.school }),
+    el('span', { className: 'meta-pill', textContent: `Ext ${t.defaultExternalId}` }),
+    t.hasMpBar || s.hasMpBar
+      ? el('span', { className: 'meta-pill', textContent: `MP ${s.maxMp || 0}` })
+      : null,
+    t.retired
+      ? el('span', { className: 'meta-pill', textContent: 'Retired' })
+      : null,
   ]);
-  if (t.retired) {
-    infoSec.appendChild(
-      el('p', {
-        className: 'fx-note',
-        textContent: 'Retired legacy tank: available for developer inspection & practice only (preserved for PvE compatibility).',
-      }),
-    );
-  } else if (t.practiceNote) {
-    infoSec.appendChild(el('p', { className: 'fx-note', textContent: t.practiceNote }));
-  }
-  container.appendChild(infoSec);
+  container.appendChild(el('section', { className: 'insp-section' }, [chips]));
 
-  const statsSec = el('section', { className: 'insp-section' }, [
-    el('h3', { textContent: `Authoritative Stats (Lv.${s.levelRef || 5})` }),
-    el('div', { className: 'stat-grid' }, [
-      statRow('HP', s.hp),
-      statRow('Move Speed', s.speed),
-      statRow('Attack (Phys)', s.attack),
-      statRow('Energy Attack', s.energyAttack),
-      statRow('Armor (Phys)', s.armor),
-      statRow('Energy Armor', s.energyArmor),
-      statRow('Fire Interval', `${s.fireIntervalMs || 0} ms`),
-      statRow('Fire Range', `${s.fireRange || 0} px`),
-      statRow('Collision Radius', `${s.collisionRadius || 36} px`),
-      statRow('MP Bar', s.hasMpBar ? `${s.maxMp} (+${s.mpRecover}/s)` : 'No'),
-    ]),
-  ]);
-  container.appendChild(statsSec);
-
-  const skillsSec = el('section', { className: 'insp-section' }, [
-    el('h3', { textContent: `Skills (${detail.skills?.length || 0})` }),
-  ]);
-  for (const sk of detail.skills || []) {
-    const card = el('div', { className: 'skill-card' });
-    const head = el('div', { className: 'skill-card-head' });
-    if (sk.iconUrl) {
-      head.appendChild(el('img', { src: sk.iconUrl, alt: sk.name }));
-    }
-    head.appendChild(
-      el('div', {}, [
-        el('div', { className: 'asset-filename', textContent: `[${sk.slot.toUpperCase()}] ${sk.name}` }),
-        el('div', { className: 'asset-sub', textContent: `ID: ${sk.skillId} · ${sk.targetTypeLabel}` }),
+  container.appendChild(
+    el('section', { className: 'insp-section' }, [
+      el('h3', { textContent: `Base Stats · Lv.${s.levelRef || 5}` }),
+      el('div', { className: 'vstat-list' }, [
+        statBarRow('HP', s.hp, 2200),
+        statBarRow('Attack', s.attack, 250),
+        statBarRow('Energy', s.energyAttack, 250),
+        statBarRow('Armor', s.armor, 120),
+        statBarRow('E-Armor', s.energyArmor, 120),
+        statBarRow('Speed', s.speed, 260),
+        statBarRow('Range', s.fireRange, 900, 'px'),
+        statBarRow('Reload', s.fireIntervalMs, 2000, 'ms'),
       ]),
+    ]),
+  );
+
+  const skillList = el('div', { className: 'insp-skill-list' });
+  for (const sk of detail.skills || []) {
+    const btn = el(
+      'button',
+      {
+        type: 'button',
+        className: 'insp-skill-btn',
+        title: sk.description || `${sk.name} (click to preview VFX)`,
+        onClick: () => onTriggerSkill(sk),
+      },
+      [
+        sk.iconUrl ? el('img', { src: sk.iconUrl, alt: sk.name }) : null,
+        el('div', { className: 'insp-skill-meta' }, [
+          el('div', { className: 'insp-skill-title', textContent: `[${sk.slot.toUpperCase()}] ${sk.name}` }),
+          el('div', {
+            className: 'insp-skill-sub',
+            textContent: `CD ${sk.cooldownMs}ms · R ${sk.range || 0}`,
+          }),
+        ]),
+      ],
     );
-    card.appendChild(head);
-    const metaParts = [
-      `CD: ${sk.cooldownMs}ms`,
-      `Range: ${sk.range || 0}`,
-      sk.selectRange ? `AoE: ${sk.selectRange}` : null,
-      sk.castPrepMs ? `Windup: ${sk.castPrepMs}ms` : null,
-      sk.maxCharges ? `Charges: ${sk.maxCharges} (${sk.rechargeMs}ms)` : null,
-      sk.cost ? `Cost: ${sk.cost}` : null,
-    ].filter(Boolean);
-    card.appendChild(el('div', { className: 'asset-sub', textContent: metaParts.join(' · ') }));
-    if (sk.description) {
-      card.appendChild(el('div', { className: 'fx-note', textContent: sk.description }));
-    }
-    skillsSec.appendChild(card);
+    skillList.appendChild(btn);
   }
-  container.appendChild(skillsSec);
+  container.appendChild(
+    el('section', { className: 'insp-section' }, [
+      el('h3', { textContent: `Skills (${detail.skills?.length || 0})` }),
+      skillList,
+    ]),
+  );
 }
 
 function renderAssetsTab(container, detail, onPreviewAsset) {
@@ -160,107 +159,126 @@ function renderAssetsTab(container, detail, onPreviewAsset) {
     const list = grouped.get(key) || [];
     if (!list.length) continue;
     container.appendChild(el('div', { className: 'asset-group-title', textContent: `${label} (${list.length})` }));
+    const grid = el('div', { className: 'asset-grid' });
     for (const item of list) {
-      const card = el('div', { className: 'asset-card' });
-      const top = el('div', { className: 'asset-card-top' });
-      if (item.mediaKind === 'image' && item.url) {
-        top.appendChild(el('img', { className: 'asset-preview-thumb', src: item.url, alt: item.filename, loading: 'lazy' }));
-      }
       const dims = item.width && item.height ? `${item.width}x${item.height}` : 'audio/data';
-      const framesText = item.frameCount ? ` · ${item.frameCount}f` : '';
-      const infoBits = [
-        `key: ${item.semanticKey}`,
-        item.runtimeId ? `id: ${item.runtimeId}` : null,
-        item.associatedSkill ? `skill: ${item.associatedSkill}` : null,
-        item.associatedAppearance ? `ext: ${item.associatedAppearance}` : null,
-        `${dims}${framesText}`,
-        item.shared ? 'shared' : item.provenance,
-      ].filter(Boolean);
-      top.appendChild(
-        el('div', { className: 'asset-title-col' }, [
-          el('div', { className: 'asset-filename', textContent: item.filename }),
-          el('div', { className: 'asset-sub', textContent: infoBits.join(' · ') }),
-        ]),
+      const tile = el('div', {
+        className: 'asset-tile',
+        title: `${item.semanticKey}\n${item.relativePath}\n${dims}`,
+      });
+
+      tile.appendChild(
+        el('span', {
+          className: `val-dot ${item.validationStatus === 'ok' ? 'ok' : 'error'}`,
+          title: item.validationStatus,
+        }),
       );
-      top.appendChild(el('span', { className: `val-dot ${item.validationStatus === 'ok' ? 'ok' : 'error'}`, title: item.validationStatus }));
-      card.appendChild(top);
+
+      if (item.mediaKind === 'image' && item.url) {
+        tile.appendChild(
+          el('img', {
+            className: 'asset-preview-thumb',
+            src: item.url,
+            alt: item.filename,
+            loading: 'lazy',
+            onClick: () => onPreviewAsset(item),
+          }),
+        );
+      } else {
+        tile.appendChild(
+          el('div', {
+            className: 'asset-audio-badge',
+            textContent: '🔊',
+            onClick: () => onPreviewAsset(item),
+          }),
+        );
+      }
+
+      tile.appendChild(el('div', { className: 'asset-filename', textContent: item.filename }));
 
       const copyBtn = el('button', {
         type: 'button',
         className: 'btn-mini',
-        textContent: 'Copy Path',
+        textContent: 'Copy',
         onClick: () => copyText(item.relativePath, copyBtn),
       });
-      card.appendChild(
-        el('div', { className: 'asset-path-row' }, [
-          el('code', { textContent: item.relativePath, title: item.relativePath }),
+      tile.appendChild(
+        el('div', { className: 'asset-tile-actions' }, [
+          el('button', {
+            type: 'button',
+            className: 'btn-mini',
+            textContent: item.mediaKind === 'audio' ? 'Play' : 'View',
+            onClick: () => onPreviewAsset(item),
+          }),
           copyBtn,
         ]),
       );
 
-      const actions = el('div', { className: 'asset-actions' });
-      actions.appendChild(
-        el('button', {
-          type: 'button',
-          className: 'btn-mini',
-          textContent: item.mediaKind === 'audio' ? 'Play Audio' : 'Preview',
-          onClick: () => onPreviewAsset(item),
-        }),
-      );
-      if (item.sha256) {
-        actions.appendChild(el('span', { className: 'asset-sub', textContent: `sha256: ${item.sha256.slice(0, 12)}…` }));
+      if (item.animationMeta || item.relativePath) {
+        const metaPayload = {
+          path: item.relativePath,
+          sha256: item.sha256 ? item.sha256.slice(0, 16) : undefined,
+          ...(item.animationMeta || {}),
+        };
+        tile.appendChild(
+          el('details', { className: 'meta-details' }, [
+            el('summary', { textContent: 'Info' }),
+            el('pre', { textContent: JSON.stringify(metaPayload, null, 2) }),
+          ]),
+        );
       }
-      card.appendChild(actions);
 
-      if (item.animationMeta) {
-        const pre = el('pre', { textContent: JSON.stringify(item.animationMeta, null, 2) });
-        const det = el('details', { className: 'meta-details' }, [
-          el('summary', { textContent: 'Animation Metadata (.meta.json)' }),
-          pre,
-        ]);
-        card.appendChild(det);
-      }
-      container.appendChild(card);
+      grid.appendChild(tile);
     }
+    container.appendChild(grid);
   }
 }
 
 function renderDiagnosticsTab(container, detail) {
   const diag = detail.diagnostics || {};
+  const errCount = diag.errorAssets ?? 0;
+  const missCount = diag.unresolvedCount ?? 0;
+
   container.appendChild(
     el('section', { className: 'insp-section' }, [
-      el('h3', { textContent: 'Asset Validation Diagnostics' }),
-      el('div', { className: 'stat-grid' }, [
-        statRow('Total Organized Assets', diag.totalAssets ?? 0),
-        statRow('Verified Valid', diag.validAssets ?? 0),
-        statRow('Validation Errors', diag.errorAssets ?? 0),
-        statRow('Unresolved Upstream', diag.unresolvedCount ?? 0),
-        statRow('Retired (Inspection Only)', diag.retiredInspectionOnly ? 'Yes' : 'No'),
+      el('h3', { textContent: 'Asset Health' }),
+      el('div', { className: 'kpi-grid' }, [
+        el('div', { className: 'kpi-box' }, [
+          el('div', { className: 'kpi-num', textContent: String(diag.totalAssets ?? 0) }),
+          el('div', { className: 'kpi-lbl', textContent: 'Assets' }),
+        ]),
+        el('div', { className: 'kpi-box ok' }, [
+          el('div', { className: 'kpi-num', textContent: String(diag.validAssets ?? 0) }),
+          el('div', { className: 'kpi-lbl', textContent: 'Valid' }),
+        ]),
+        el('div', { className: `kpi-box ${errCount > 0 ? 'error' : 'ok'}` }, [
+          el('div', { className: 'kpi-num', textContent: String(errCount) }),
+          el('div', { className: 'kpi-lbl', textContent: 'Errors' }),
+        ]),
+        el('div', { className: `kpi-box ${missCount > 0 ? 'warn' : 'ok'}` }, [
+          el('div', { className: 'kpi-num', textContent: String(missCount) }),
+          el('div', { className: 'kpi-lbl', textContent: 'Missing' }),
+        ]),
       ]),
     ]),
   );
 
   const unresSec = el('section', { className: 'insp-section' }, [
-    el('h3', { textContent: `Unresolved / Missing Resources (${detail.unresolved?.length || 0})` }),
+    el('h3', { textContent: `Unresolved (${detail.unresolved?.length || 0})` }),
   ]);
   if (!detail.unresolved?.length) {
-    unresSec.appendChild(el('p', { className: 'fx-note', textContent: 'All authoritative references resolved cleanly.' }));
+    unresSec.appendChild(el('p', { className: 'fx-note', textContent: 'All references resolved cleanly.' }));
   } else {
     for (const row of detail.unresolved) {
       unresSec.appendChild(
-        el('div', { className: 'asset-card' }, [
-          el('div', { className: 'asset-filename', textContent: row.semanticKey || row.logical || 'Unresolved' }),
-          el('div', { className: 'asset-sub', textContent: `Target: ${row.runtimeTarget || '—'} · Reason: ${row.reason || 'missing'}` }),
+        el('div', { className: 'insp-skill-btn' }, [
+          el('div', { className: 'insp-skill-meta' }, [
+            el('div', { className: 'insp-skill-title', textContent: row.semanticKey || row.logical || 'Unresolved' }),
+            el('div', { className: 'insp-skill-sub', textContent: `${row.runtimeTarget || '—'} · ${row.reason || 'missing'}` }),
+          ]),
         ]),
       );
     }
   }
   container.appendChild(unresSec);
-}
-
-function statRow(label, value) {
-  return el('div', { className: 'stat-row' }, [
-    el('span', { className: 'muted-count', textContent: String(label) }),
-    el('strong', { textContent: String(value ?? '—') }),
-  ]);
 }

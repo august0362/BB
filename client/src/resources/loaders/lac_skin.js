@@ -1,4 +1,5 @@
 import {m81333ValueSha} from './skin_pack_1.js';
+import {fetchCatalogWithSha256} from '../catalog_cache.ts';
 
 // Exact source-complete cosmetic pack. Native Lạc Long Quân keeps its387 kit;
 // the server's owner-scoped presentation aliases are the only609 wire source.
@@ -30,11 +31,9 @@ function bindLacCannon(part){
 export async function loadM81333LacSkin(url='./m81333_lac_skin_catalog.json',{refresh=false}={}){
   if(refresh)loads.delete(url);
   if(!loads.has(url))loads.set(url,(async()=>{
-    const response=await fetch(url,{cache:'no-store'});
-    if(!response.ok)fail('không tải được danh mục');
-    const bytes=await response.arrayBuffer(),sha256=await digest(bytes);
+    const {data:catalog,sha256,bytes}=await fetchCatalogWithSha256(url,{refresh,errorMessage:'Skin Hàm Chúc Long: không tải được danh mục.'});
     if(sha256!==M81333_LAC_SHA256)fail('hash danh mục');
-    return {catalog:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha256,bytes:bytes.byteLength};
+    return {catalog,sha256,bytes};
   })().catch(error=>{loads.delete(url);throw error;}));
   return loads.get(url);
 }

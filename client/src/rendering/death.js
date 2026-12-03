@@ -1,3 +1,5 @@
+import {fetchCatalogJson} from '../resources/catalog_cache.ts';
+
 /** Native Sinh Tử map resources and round presentation; no client combat rules. */
 export const DEATH_MAPS=Object.freeze([
   {mapId:30,mode:'death_mine',name:'Mỏ Khoáng Sụp Đổ',group:'Sinh Tử'},
@@ -5,10 +7,8 @@ export const DEATH_MAPS=Object.freeze([
 ]);
 export const isDeathMap=id=>DEATH_MAPS.some(row=>row.mapId===Number(id));
 
-export async function loadDeathCatalog(url='./m811_death_catalog.json') {
-  const response=await fetch(url,{cache:'no-store'});
-  if(!response.ok)throw new Error('Không tải được tài nguyên Sinh Tử.');
-  return response.json();
+export async function loadDeathCatalog(url='./m811_death_catalog.json',{refresh=false}={}) {
+  return fetchCatalogJson(url,{refresh,errorMessage:'Không tải được tài nguyên Sinh Tử.'});
 }
 
 export function mergeDeathCatalog(catalog,extra,baseSha256) {

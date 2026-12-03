@@ -1,3 +1,5 @@
+import {fetchCatalogWithSha256} from '../resources/catalog_cache.ts';
+
 /** The existing native PK modes, not a client-side game-rule implementation. */
 export const PK_MAPS = Object.freeze([
   {mapId:19,mode:'pk_robo',name:'Robo – Star Wars'},
@@ -34,13 +36,10 @@ export function portalFrame(sequence, elapsedMs) {
   return stop ? Math.min(count - 1, stop - 1, tick) : tick % count;
 }
 
-export async function loadPKCatalog(url = './m89_pk_catalog.json') {
-  const response = await fetch(url, {cache:'no-store'});
-  if (!response.ok) throw new Error('Không tải được tài nguyên bản đồ PK.');
-  const bytes = await response.arrayBuffer();
-  const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))]
-    .map(value => value.toString(16).padStart(2,'0')).join('');
-  return {catalog:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha256,bytes:bytes.byteLength};
+export async function loadPKCatalog(url = './m89_pk_catalog.json', {refresh = false} = {}) {
+  const {data: catalog, sha256, bytes} = await fetchCatalogWithSha256(
+    url, {refresh, errorMessage: 'Không tải được tài nguyên bản đồ PK.'});
+  return {catalog, sha256, bytes};
 }
 
 export function mergePKCatalog(catalog, extra, baseSha256) {

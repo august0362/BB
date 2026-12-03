@@ -45,6 +45,8 @@ def initialize():
                    'username TEXT UNIQUE NOT NULL REFERENCES users(username))')
         from bangbang.services import military_rank
         military_rank.initialize_ranking(db)
+        if db.execute("SELECT 1 FROM settings WHERE name='character_seed_v1'").fetchone():
+            return
         if db.execute('SELECT 1 FROM characters WHERE profile_id=?', (storage.PROFILE_ID,)).fetchone():
             return
         if not db.execute('SELECT 1 FROM users WHERE username=?', ('danchoi36',)).fetchone():
@@ -64,8 +66,9 @@ def for_username(username, db=None):
     if db is None:
         with account_lifecycle.account_lock(username), storage.connection(write=True) as opened:
             return for_username(username, opened)
-    if account_lifecycle.blocked(db, username):
-        raise ValueError('Tài khoản đã bị xóa. Liên hệ quản trị local.')
+    reason = account_lifecycle.block_reason(db, username)
+    if reason:
+        raise ValueError(reason)
     row = db.execute('SELECT profile_id FROM characters WHERE username=?', (username,)).fetchone()
     if row:
         return int(row[0])
@@ -76,51 +79,60 @@ def for_username(username, db=None):
         raise RuntimeError('Character migration has not been installed')
     seed = json.loads(row[0])
     ident = account_lifecycle.next_profile_id(db)
-    state = deepcopy(seed['state'])
-    state.update(char_id=ident, char_uuid=f'multiplayer-char-{ident}', name=username,
-                 room=None, battle=None, avatar=starter_appearance.ASH, decorate_id=0,
-                 crystal_build={}, military_build={}, military_star=0, guild_build={},
-                 booster_build={}, booster_attack=0)
-    records = []
-    for original in seed['tanks']:
-        if is_retired_tank(original['tank_id']):
-            continue
-        tank = deepcopy(original)
-        tank.update(uuid=f'char-{ident}-tank-{tank["tank_id"]}', crystal_scheme_id=0,
-                    com_skill_id=0, war_count=0, week_war_count=0, battle_gains=0)
-        records.append(tank)
-    selected = resolve_active_tank_record(state, records)
-    if selected is None:
-        raise RuntimeError('Character seed contains no active tanks')
-    state['selected_tank_uuid'] = selected['uuid']
-    state['tank_id'] = int(selected['tank_id'])
-    state['tank_level'] = int(selected.get('level', 1))
-    state['tank_strength'] = int(selected.get('stth_level', 0))
-    state['tank_ext'] = int(selected.get('external_id', 0))
-    state['halo_id'] = int(selected.get('halo_id', 0))
-    state['skin_frame_type'] = int(selected.get('skin_frame_type', 0))
+    from bangbang.services import starter_profile
+    active_profile = starter_profile.load_active_profile(db)
+    if active_profile is not None:
+        is_admin = (username == str((active_profile.get('admin_account') or {}).get('username') or 'admin'))
+        state, records, skins, currency = starter_profile.build_fresh_character_data(
+            db, ident, username, active_profile, seed, is_admin=is_admin
+        )
+    else:
+        state = deepcopy(seed['state'])
+        state.update(char_id=ident, char_uuid=f'multiplayer-char-{ident}', name=username,
+                     room=None, battle=None, avatar=starter_appearance.ASH, decorate_id=0,
+                     crystal_build={}, military_build={}, military_star=0, guild_build={},
+                     booster_build={}, booster_attack=0)
+        records = []
+        for original in seed['tanks']:
+            if is_retired_tank(original['tank_id']):
+                continue
+            tank = deepcopy(original)
+            tank.update(uuid=f'char-{ident}-tank-{tank["tank_id"]}', crystal_scheme_id=0,
+                        com_skill_id=0, war_count=0, week_war_count=0, battle_gains=0)
+            records.append(tank)
+        selected = resolve_active_tank_record(state, records)
+        if selected is None:
+            raise RuntimeError('Character seed contains no active tanks')
+        state['selected_tank_uuid'] = selected['uuid']
+        state['tank_id'] = int(selected['tank_id'])
+        state['tank_level'] = int(selected.get('level', 1))
+        state['tank_strength'] = int(selected.get('stth_level', 0))
+        state['tank_ext'] = int(selected.get('external_id', 0))
+        state['halo_id'] = int(selected.get('halo_id', 0))
+        state['skin_frame_type'] = int(selected.get('skin_frame_type', 0))
+        item_table = db.execute(
+            'SELECT sql_table FROM template_sources WHERE filename=?',
+            ('ItemTemplate_table.xml',),
+        ).fetchone()
+        item_rows = (
+            [dict(row) for row in db.execute('SELECT * FROM ' + storage.quote(item_table[0]))]
+            if item_table is not None
+            else ()
+        )
+        retired_skins = retired_skin_item_ids(item_rows)
+        skins = [deepcopy(item) for item in seed['skins'] if int(item.get('template_id') or 0) not in retired_skins]
+        for item in skins:
+            item['uuid'] = 'skin-' + uuid.uuid4().hex
+        currency = seed['currency']
     db.execute('INSERT INTO worlds(profile_id,state) VALUES (?,?)', (ident, _json(state)))
     db.execute('INSERT INTO characters VALUES (?,?)', (ident, username))
     db.executemany('INSERT INTO garage VALUES (?,?,?,?,?)',
                    ((ident, i, t['uuid'], t['tank_id'], _json(t)) for i, t in enumerate(records)))
     from bangbang.services import military_rank
     military_rank.record_stars(db, ident, military_rank.count_stars(records))
-    item_table = db.execute(
-        'SELECT sql_table FROM template_sources WHERE filename=?',
-        ('ItemTemplate_table.xml',),
-    ).fetchone()
-    item_rows = (
-        [dict(row) for row in db.execute('SELECT * FROM ' + storage.quote(item_table[0]))]
-        if item_table is not None
-        else ()
-    )
-    retired_skins = retired_skin_item_ids(item_rows)
-    skins = [deepcopy(item) for item in seed['skins'] if int(item.get('template_id') or 0) not in retired_skins]
-    for item in skins:
-        item['uuid'] = 'skin-' + uuid.uuid4().hex
     settings = {'inventory': {'6': skins, '10': [], '2': [], '3': [],
                              '4': [starter_appearance.new_item(ident)], '7': []},
-                'cosmetic_shop_profile': dict(avatar=starter_appearance.ASH, decorate=0, currency=seed['currency']),
+                'cosmetic_shop_profile': dict(avatar=starter_appearance.ASH, decorate=0, currency=currency),
                 starter_appearance.marker_key(ident): starter_appearance.receipt(ident, equipped=True, added=True),
                 'crystal_profile': {'boards': {str(i): {'name': '', 'items': [0]*30} for i in (1, 2)},
                                     'rolls': [0, 0]}}
@@ -207,6 +219,11 @@ def profile_is_online(ident):
     with _guard:
         lock = _locks.get(ident)
         return bool(lock and lock.locked())
+
+
+def online_profile_ids():
+    with _guard:
+        return [int(ident) for ident, lock in _locks.items() if lock.locked()]
 
 
 def validate_enter(payload, state):

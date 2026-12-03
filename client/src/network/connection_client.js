@@ -127,8 +127,13 @@ export class NativeChannel {
 export async function webRequest(path, payload = {}) {
   const response = await fetch(resolveAppRoute(path), {method: 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
-  if (!response.ok) throw new Error(`HTTP ${response.status}: không gửi được yêu cầu.`);
-  return response.json();
+  let data = null;
+  try { data = await response.json(); } catch { /* Non-JSON error body. */ }
+  if (!response.ok) {
+    if (data && typeof data.message === 'string' && data.message) return data;
+    throw new Error(`HTTP ${response.status}: không gửi được yêu cầu.`);
+  }
+  return data;
 }
 
 /** Authenticated lobby transport shared by M2 and the M3 room client. */
@@ -138,6 +143,7 @@ export class LobbyConnection {
     this.generation = 0;
     this.channels = [];
     this.reconnectAttempt = 0;
+    this.requireAccessKey = false;
     this.state = this.emptyState();
   }
 
@@ -145,7 +151,8 @@ export class LobbyConnection {
     return {phase: 'idle', message: 'Đăng nhập để kết nối sảnh.', username: '', accountId: null,
       charUuid: '', character: null, tanks: [], containers: {}, packets: [], packetCount: 0,
       bytesReceived: 0, stages: {web: false, auth: false, gate: false, lobby: false, chat: false},
-      latencyMs: null, reconnectAttempt: 0};
+      latencyMs: null, reconnectAttempt: 0, requireAccessKey: this.requireAccessKey,
+      maintenance: false, maintenanceMessage: ''};
   }
 
   update(values = {}) { Object.assign(this.state, values); this.onChange(this.snapshot()); }
@@ -158,7 +165,9 @@ export class LobbyConnection {
         charUuid: s.character.charUuid, name: s.character.name, level: s.character.level,
         sex: s.character.sex} : null, tanks: s.tanks, containers: s.containers,
       packets: s.packets.slice(-80), packetCount: s.packetCount, bytesReceived: s.bytesReceived,
-      stages: {...s.stages}, latencyMs: s.latencyMs, reconnectAttempt: s.reconnectAttempt};
+      stages: {...s.stages}, latencyMs: s.latencyMs, reconnectAttempt: s.reconnectAttempt,
+      requireAccessKey: this.requireAccessKey,
+      maintenance: !!s.maintenance, maintenanceMessage: s.maintenanceMessage || ''};
   }
 
   phase(name, message) { this.update({phase: name, message}); }
@@ -183,19 +192,27 @@ export class LobbyConnection {
     this.update();
   }
 
-  async login(username, password) {
+  async login(username, password, accessKey = '') {
     const generation = ++this.generation;
     await this.closeChannels();
     if (generation !== this.generation) return false;
     this.state = this.emptyState();
     this.phase('web', 'Đang xác thực tài khoản…');
     let result;
-    try { result = await webRequest('/api/login', {username, password}); }
+    const payload = {username, password};
+    if (accessKey) payload.accessKey = accessKey;
+    try { result = await webRequest('/api/login', payload); }
     catch (error) {
       if (generation === this.generation) this.phase('error', error.message);
       return false;
     }
     if (generation !== this.generation) return false;
+    if (typeof result.requireAccessKey === 'boolean') {
+      this.requireAccessKey = result.requireAccessKey;
+      this.state.requireAccessKey = result.requireAccessKey;
+    }
+    this.state.maintenance = !!result.maintenance;
+    this.state.maintenanceMessage = result.maintenanceMessage || (result.maintenance ? result.message : '') || '';
     if (!result.success) { this.phase('error', result.message || 'Đăng nhập thất bại.'); return false; }
     // /api/session mints a separate native token. Using the /api/login token in
     // C51 would shorten the row containing the browser cookie to five minutes.
@@ -208,8 +225,18 @@ export class LobbyConnection {
     try {
       const session = await webRequest('/api/session');
       if (generation !== this.generation) return false;
+      if (typeof session.requireAccessKey === 'boolean') {
+        this.requireAccessKey = session.requireAccessKey;
+        this.state.requireAccessKey = session.requireAccessKey;
+      }
+      this.state.maintenance = !!session.maintenance;
+      this.state.maintenanceMessage = session.maintenanceMessage || '';
       if (session.success) return this.connect(session);
-      this.phase('idle', 'Đăng nhập để kết nối sảnh.');
+      this.phase('idle', session.maintenance
+        ? (session.maintenanceMessage || 'Server đang bảo trì tạm thời. Vui lòng quay lại sau.')
+        : this.requireAccessKey
+          ? 'Nhập tài khoản, mật khẩu và mã truy cập để vào sảnh.'
+          : 'Đăng nhập để kết nối sảnh.');
     } catch (error) { if (generation === this.generation) this.phase('error', error.message); }
     return false;
   }

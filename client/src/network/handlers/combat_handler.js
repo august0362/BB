@@ -3,6 +3,7 @@ import {createCombatState, applyCombatPacket, beginPredictedStep,
   visualPosition} from '../../gameplay/combat_state.js';
 import {encodeMoveForward, encodeUseSkill, encodeExitBattleEnd,
   encodeAutoBullet, encodeCacheSkillDestPos} from '../codecs/combat_encoders.js';
+import {encodeMapPing} from '../codecs/scene_codecs.js';
 
 /** M4 extends the verified room lifecycle; combat state is a separate view. */
 export class M4Connection extends M3Connection {
@@ -127,6 +128,12 @@ export class M4Connection extends M3Connection {
     // The server accepts/rejects cost, target, range, collision and cooldown.
     this.gate.send(encodeUseSkill(this.combat.sceneId, targetId, slot, Math.trunc(x), Math.trunc(y)));
     this.inputStats.sentSkill += 1;
+    return true;
+  }
+
+  sendMapPing(kind, x, y) {
+    if (!this.sceneAssets?.catalog?.mapPings || !this.canControl()) return false;
+    this.gate.send(encodeMapPing(this.combat.sceneId, kind, x, y));
     return true;
   }
 

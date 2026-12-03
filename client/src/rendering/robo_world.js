@@ -3,6 +3,7 @@ import {aiNpcTemplate, actorLifeBarVisible} from './tank_appearance.js';
 import {createRoboFloat, sampleRoboFloat} from './robo_floats.js';
 import {resourceSequence} from './battle_effects.js';
 import {vietnameseNpcName} from '../resources/loaders/locale.js';
+import {minimapBounds} from '../gameplay/tactical_ping.js';
 
 const UI = 'zh_CN/gui_summer/controls/gameplay/';
 const clamp = (number, min, max) => Math.max(min, Math.min(max, number));
@@ -228,7 +229,7 @@ export class RoboWorld {
     const view = this.view, surface = view.surface, self = state.actors[String(state.selfObjectId)];
     const map = this.catalog?.maps?.[String(state.mapId)], background = this.image(map?.minimap);
     if (!background || !self) return;
-    const left = 0, top = view.height - 211, size = 200;
+    const {left, top, size} = minimapBounds(view.width, view.height, true);
     const screenImage = (image, x, y, width = image.width, height = image.height) =>
       surface.draw(image, {sw: image.width, sh: image.height, x: x + width / 2,
         y: y + height / 2, width, height});

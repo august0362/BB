@@ -16,16 +16,17 @@ from bangbang.services import inventory_service as inventory
 from bangbang.gameplay.modifiers import skin_catalog_overrides
 from bangbang.persistence import storage, template_repo
 from bangbang.services import cosmetic_shop_service as cosmetic_shop
+from bangbang.services import reward_icons
 from bangbang.services.display_locale import item_name as display_item_name
 from bangbang.persistence.storage_import import GARAGE_FIELDS, garage_payload, tank_instance_payload
 
 MAX_INT = 0x7fffffff
 MAX_ROWS = 16
-CURRENCIES = {'cash': (0, 'Xu'), 'golden': (1, 'Bạc'), 'gift': (2, 'Xu khóa')}
-CATEGORIES = [('currency', 'Tiền'), ('tank', 'Tank vĩnh viễn'),
-              ('crystal', 'Tinh thể'), ('material', 'Nguyên liệu / thẻ'),
-              ('helper', 'Trợ thủ'), ('avatar', 'Thời trang'),
-              ('background', 'Trang trí'), ('halo', 'Vòng sáng'), ('skin', 'Skin')]
+CURRENCIES = {'cash': (0, 'Xu vàng'), 'golden': (1, 'Bạc'), 'gift': (2, 'Xu khóa')}
+CATEGORIES = [('currency', 'Tiền tệ'), ('material', 'Nguyên liệu / thẻ'),
+              ('tank', 'Tank vĩnh viễn'), ('skin', 'Skin'),
+              ('crystal', 'Tinh thể'), ('helper', 'Trợ thủ'),
+              ('avatar', 'Thời trang'), ('background', 'Trang trí'), ('halo', 'Vòng sáng')]
 CAPACITIES = {3: 135, 4: 100, 5: 135, 6: 512, 7: 80, 9: 80, 10: 100}
 # Recovered NotifyTankList.as: PLAYER_LOGIN_TANK=1, then
 # TANK_CONTAINER_TYPE.as: TANK_CONT_OWN=0. A newly authored full snapshot
@@ -101,21 +102,26 @@ def catalog(db):
     result = {}
     for ident, (_, name) in CURRENCIES.items():
         key = 'currency:' + ident
-        result[key] = dict(key=key, kind='currency', id=ident, category='currency',
-                           name=name, max_quantity=2_000_000_000, unique=False)
+        entry = dict(key=key, kind='currency', id=ident, category='currency',
+                     name=name, max_quantity=2_000_000_000, unique=False)
+        entry['icon_url'] = reward_icons.resolve_icon(entry)
+        result[key] = entry
     for ident, name in AI_TANKS.items():
         if ident in storage.DEFERRED_TANKS or (ident, 1) not in levels:
             continue
         key = 'tank:' + str(ident)
-        result[key] = dict(key=key, kind='tank', id=ident, category='tank', name=name,
-                           max_quantity=1, unique=True, level=1,
-                           note='Tank vĩnh viễn LV1; không tự trang bị hoặc nâng cấp.')
+        entry = dict(key=key, kind='tank', id=ident, category='tank', name=name,
+                     max_quantity=1, unique=True, level=1,
+                     note='Tank vĩnh viễn LV1; không tự trang bị hoặc nâng cấp.')
+        entry['icon_url'] = reward_icons.resolve_icon(entry)
+        result[key] = entry
     for ident, row in items.items():
         kind, cont = _number(row.get('nType')), _number(row.get('nContType'))
         maximum = _number(row.get('iStackMax'))
         if _number(row.get('nAutoUse')) or not 1 <= maximum <= MAX_INT:
             continue
         category, unique, level = None, False, 0
+        skin_tank, skin_ext = None, None
         if kind == 56 and cont == 10 and ident % 10000 >= 100 and 1 <= _number(row.get('iReuseD')) <= 5:
             category = 'crystal'
         elif cont in (2, 3) and (ident in material_ids or
@@ -136,13 +142,21 @@ def catalog(db):
                     and skin_support.get(str(tank), {}).get(str(external)) == 'ready'
                     and skin_catalog_overrides.item_matches(ident, tank, external)):
                 category, unique = 'skin', True
+                skin_tank, skin_ext = tank, external
         if not category:
             continue
         key = 'item:' + str(ident)
-        result[key] = dict(key=key, kind='item', id=ident, category=category,
-                           name=_name(display_item_name(ident, row.get('szName')), 'Vật phẩm ' + str(ident)),
-                           max_quantity=1 if unique else 135 if category == 'helper' else 1_000_000,
-                           unique=unique, level=level, container=cont, stack_max=maximum)
+        entry = dict(key=key, kind='item', id=ident, category=category,
+                     name=_name(display_item_name(ident, row.get('szName')), 'Vật phẩm ' + str(ident)),
+                     max_quantity=1 if unique else 135 if category == 'helper' else 1_000_000,
+                     unique=unique, level=level, container=cont, stack_max=maximum)
+        entry['icon_url'] = reward_icons.resolve_icon(
+            entry,
+            sz_icon_path=row.get('szIconPath'),
+            skin_tank_id=skin_tank,
+            skin_external_id=skin_ext,
+        )
+        result[key] = entry
     return result
 
 

@@ -465,8 +465,7 @@ def enhance_shot(actor,flight,now):
         return actor.remove_buff(buff_id, now)
     if (not flight['basic'] or flight['proc'] or flight.get('proc_extra') or flight.get('no_proc')
             or flight['reflected'] or flight['target'] is not None or flight['hits']):return []
-    base=table_row('TankBaseTemplate_table.xml',nTankId=actor.info['tank_id'])
-    if flight['template']!=int(base['nBullet']):return []
+    if not actor.is_multi_shot_basic(flight['template']):return []
     if flight['template']==386100:return [] # Tsubasa's native bouncing attack.
     # Native replacement, scatter and burst attacks keep their own rules.
     from bangbang.gameplay.modifiers.guild_combat import ALL_MULTI_SHOT_BUFFS

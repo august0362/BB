@@ -1,4 +1,4 @@
-"""Luffy's four Gear profiles, rubber attacks and contextual Haki."""
+"""Luffy's four Gear profiles, rubber attacks and Haki."""
 import math
 import struct
 
@@ -8,10 +8,12 @@ from bangbang.engine.combat_math import D
 from bangbang.network.combat_codecs import props,scene,stop_move
 from bangbang.gameplay.tanks._melee_common import aimed,enemies,in_cone,in_strip,prepare_displacement,accept_water_reclip
 
-from bangbang.gameplay.modifiers import battle_levels
+from bangbang.gameplay.tanks.abilities.resources import ResourcePool
 from bangbang.gameplay.tanks.luffy_data import (
-    BASE_MUZZLES, BASIC, BASIC_TEMPLATES, CHANNEL_MARKER, COMBAT_MS, COMBAT_RANGE, DASH, EVOLUTION, FORM_MARKERS,
-    GEARS, HAKI, HAKI_BASICS, HAKI_COOLDOWN, HAKI_MARKERS, HAKI_MS, HAKI_STUN,
+    BASE_MUZZLES, BASIC, BASIC_SPLASH_POWER, BASIC_SPLASH_RADIUS, BASIC_TEMPLATES, CHANNEL_MARKER,
+    COMBAT_MS, COMBAT_RANGE, DASH, EVOLUTION, FORM_MARKERS,
+    GATLING_ENERGY, GATLING_HIT, GATLING_LIFESTEAL, GATLING_MAX_PENETRATION, GATLING_PENETRATION_PER_HIT,
+    GATLING_REGEN, GEARS, HAKI, HAKI_BASICS, HAKI_COOLDOWN, HAKI_MARKERS, HAKI_MS, HAKI_STUN,
     MUZZLE, PUNCH, RECAST_MS, RUSH_COOLDOWN, SHOCKWAVE_MS, SHOCKWAVE_RADIUS,
     SPACE, SPACE_COOLDOWN,
 )
@@ -19,10 +21,16 @@ from bangbang.gameplay.tanks.luffy_data import (
 
 class LuffyActions(TankActions):
     SLOT_SKILLS = {0: BASIC, 1: DASH, 2: SPACE, 10: EVOLUTION}
+    MULTI_SHOT_BASIC_TEMPLATES = BASIC_TEMPLATES + HAKI_BASICS
     PERSISTENT_PRESENTATION_BUFFS = frozenset(FORM_MARKERS[1:])
+    HAS_MP_BAR = True
+    MAX_MP = GATLING_ENERGY
+    ENERGY = ResourcePool(GATLING_ENERGY, regen_per_sec=GATLING_REGEN)
 
     def __init__(self, *args):
         super().__init__(*args)
+        self.stats['iMp'] = str(self.MAX_MP)
+        self.ENERGY.init_actor(self)
         self.info['luffy_gear'] = 0
         self.match_started_at = self.clock()
         self.channel = None
@@ -56,6 +64,7 @@ class LuffyActions(TankActions):
                      or other.info.get('map_turret') or other.info.get('base')))
 
     def in_r_combat(self, now):
+        """Tell the bot when to spend Haki."""
         if now < self.recent_hostile_until:
             return True
         from bangbang.ai.legacy_policy import team_visible
@@ -69,8 +78,6 @@ class LuffyActions(TankActions):
         if self.gear + 1 == len(GEARS):
             return False
         following = GEARS[self.gear + 1]
-        if self.arena.ruleset.allow_battle_levels and battle_levels.enabled(self):
-            return self.info.get('battle_level', 1) >= following.level
         pk = self.arena.pk or {}
         if self.arena.geometry.id in (30, 40) and 'match_started_at' in pk:
             begin = pk['match_started_at'] + 3000
@@ -79,9 +86,9 @@ class LuffyActions(TankActions):
         return now - begin >= following.seconds * 1000
 
     def r_action(self, now):
-        if self.in_r_combat(now):
-            return HAKI, -1, self.cooldowns[10]
-        return EVOLUTION, -1 if self.gear_eligible(now) else 0, 0
+        if self.gear_eligible(now):
+            return EVOLUTION, -1, 0
+        return HAKI, -1, self.cooldowns[10]
 
     def _cooldown(self, slot, changed=False, *, now=None, r_wire=None):
         now = self.clock() if now is None else now
@@ -105,6 +112,7 @@ class LuffyActions(TankActions):
         return self._buff(marker, now, duration=-1) if marker and (refresh or not self.has_buff(marker, now)) else []
 
     def on_spawn(self, now):
+        self.ENERGY.init_actor(self, now)
         self.r_wire = None
         self.next_context_at = 0
         return self._buff(320102, now) + self.evolution_presentation(now, refresh=True)
@@ -144,10 +152,14 @@ class LuffyActions(TankActions):
         return []
 
     def _speed(self, now):
-        return 0 if self.channel or getattr(self, 'punch', None) else round(super()._speed(now) * self.profile.movement)
+        if getattr(self, 'punch', None):
+            return 0
+        multiplier = self.profile.channel_movement if self.channel else self.profile.movement
+        return round(super()._speed(now) * multiplier)
 
     def blocked(self, action, now):
-        return bool(self.channel or getattr(self, 'punch', None)) or super().blocked(action, now)
+        channel_locked = self.channel and (action != 'move' or not self.profile.channel_movement)
+        return bool(channel_locked or getattr(self, 'punch', None)) or super().blocked(action, now)
 
     def _end_rush(self, now):
         self.rush = None
@@ -158,6 +170,7 @@ class LuffyActions(TankActions):
         packets = self._end_rush(now) if not self.alive and getattr(self, 'rush', None) else []
         if self.channel:
             self.channel = None
+            self.next_tick_at = now + 1000
             packets.extend(self.remove_buff(CHANNEL_MARKER, now))
             packets.append((1583, struct.pack('<II', self.id, SPACE)))
         if getattr(self, 'punch', None):
@@ -175,9 +188,28 @@ class LuffyActions(TankActions):
             if wire != self.r_wire:
                 self.r_wire = wire
                 packets.append(self._cooldown(10, now=now, r_wire=wire))
+        if not self.channel:
+            packets.extend(self.ENERGY.tick(self, now))
         return packets + super().update(now)
 
-    def _push(self,target,dest,now,pairs,distance=240):
+    def handle(self, message, payload):
+        if message != 514 or len(payload) != 8:
+            return super().handle(message, payload)
+        scene_id, x, y = struct.unpack('<Ihh', payload)
+        dest = x, y
+        release = dest == (-1, -1)
+        if scene_id != self.scene_id or not (release or self._inside(dest)):
+            return []
+        now = self.clock()
+        packets = self.arena.tick(now)
+        if self.channel and self.alive and self.arena.input_open(now, self):
+            if release:
+                packets.extend(self.interrupt(now))
+            else:
+                self.channel['aim'] = dest
+        return packets
+
+    def _push(self,target,dest,now,pairs,distance=240,stun_ms=0):
         if not target.alive or target.cc_immune(now):
             return []
         current=target.position_at(now)
@@ -198,7 +230,7 @@ class LuffyActions(TankActions):
         target.forced_until=now+duration
         cast=dict(target=target.id,target_generation=target.generation,generation=self.generation,
                   start=start,end=now+duration,previous=now,motion=target.motion,pairs=pairs,
-                  wall=wall is not None or math.dist(finish,requested)>.1)
+                  stun_ms=stun_ms, wall=wall is not None or math.dist(finish,requested)>.1)
         self._queue(now+min(20,duration),'luffy_push',cast)
         return packets+self._buff(320311,now,target.id,duration=duration)+self._buff(320321,now,target.id,duration=duration)+[scene(moves=(self._move_event(finish,480,1,target.id),))]
 
@@ -223,18 +255,54 @@ class LuffyActions(TankActions):
             cast, index = data
             if self.channel is not cast or not self.alive:
                 return []
-            if self.skill_sealed(2, now):
+            if self.skill_sealed(2, now) or super().blocked('attack', now):
                 return self.interrupt(now)
             profile = GEARS[cast.get('gear', 0)]
-            packets = []
+            legacy = 'begin' not in cast
+            previous_hold = not legacy and 'hits' not in cast
+            hits = 5 if legacy else cast.get('hits', profile.channel_hits // 2)
+            interval = profile.channel_ms // profile.channel_hits
+            if not legacy:
+                interval = (cast['end'] - cast['begin']) // hits
+            if legacy:
+                reach, angle, power = profile.channel_range, profile.channel_angle, D('.91')
+                packets = []
+            else:
+                reach = profile.channel_start_range + (profile.channel_range - profile.channel_start_range) * index / hits
+                angle = profile.channel_start_angle + (profile.channel_angle - profile.channel_start_angle) * index / hits
+                power = cast.get('hit_power', profile.channel_power * 2)
+                cost = (self.MAX_MP * index // hits) - (self.MAX_MP * (index - 1) // hits)
+                packets = self.ENERGY.modify(self, -cost)
+            start, dest = self._gatling_axis(cast, now)
+            cast['direction'] = (dest[0] - start[0], dest[1] - start[1])
+            impact_packets = []
+            strikes = []
+            previous_streaks = cast.get('streaks', {})
+            streaks = cast['streaks'] = {}
             for target in enemies(self, area=True):
-                if in_cone(target.position_at(now), cast['start'], cast['dest'], profile.channel_range, profile.channel_angle):
-                    packets.extend(self.damage(cast['power'] * D('.91'), now, target=target)[0])
+                position = target.position_at(now)
+                if in_cone(position, start, dest, reach, angle):
+                    muzzle = self._attack_muzzle(start, position, cast.get('gear', 0))
+                    strikes.append(self._skill_event(GATLING_HIT, muzzle, position, target.id))
+                    target_key = target.id, target.generation
+                    penetration = previous_streaks.get(target_key, D(0))
+                    damage_packets, hit = self.damage(cast['power'] * power, now, target=target,
+                                                      lifesteal=GATLING_LIFESTEAL, penetration_bonus=penetration)
+                    impact_packets.extend(damage_packets)
+                    if hit:
+                        streaks[target_key] = min(GATLING_MAX_PENETRATION, penetration + GATLING_PENETRATION_PER_HIT)
                     if self.arena.pk and self.arena.pk['finished']:
                         break
-                    if index < 5:
-                        packets.extend(self._buff(320211, now, target.id, duration=profile.channel_ms // 5))
-            if index == 5:
+                    # Space lasts longer, with recovery gaps between roots so the
+                    # same energy bar does not hold a target for twice as long.
+                    if index < hits and (legacy or previous_hold or index % 2):
+                        impact_packets.extend(self._buff(320211, now, target.id, duration=interval))
+            if not strikes:
+                origin, endpoint = self._attack_line(start, dest, cast.get('gear', 0), reach)
+                strikes.append(self._skill_event(GATLING_HIT, origin, endpoint))
+            packets.append(scene(skills=strikes))
+            packets.extend(impact_packets)
+            if index == hits or not self.mp:
                 packets.extend(self.interrupt(now))
             return packets
         if kind=='luffy_push':
@@ -278,31 +346,45 @@ class LuffyActions(TankActions):
                     for victim in victims:
                         packets.extend(self._buff(320411,now,victim.id))
                         packets.extend(self.damage(amount,now,target=victim)[0])
+                elif cast.get('stun_ms'):
+                    packets.extend(self._buff(320411, now, target.id, duration=cast['stun_ms']))
                 return packets
             cast['previous']=now
             self._queue(min(now+20,cast['end']),kind,cast)
             return []
         return super()._event(now,kind,data)
 
-    def _attack_line(self, start, dest, gear, reach):
+    def _gatling_axis(self, cast, now):
+        start = self.position_at(now)
+        dest = cast.get('aim', cast['dest'])
+        if start == dest:
+            dx, dy = cast.get('direction', (cast['dest'][0] - cast['start'][0], cast['dest'][1] - cast['start'][1]))
+            dest = start[0] + dx, start[1] + dy
+        return start, dest
+
+    def _attack_muzzle(self, start, dest, gear):
         distance = MUZZLE[gear] if gear else BASE_MUZZLES.get(self.info.get('tank_ext'), MUZZLE[0])
-        muzzle = aimed(start, dest, distance, fixed=True)
-        endpoint = aimed(start, dest, reach, fixed=True)
-        return muzzle, endpoint
+        return aimed(start, dest, distance, fixed=True)
+
+    def _attack_line(self, start, dest, gear, reach):
+        return self._attack_muzzle(start, dest, gear), aimed(start, dest, reach, fixed=True)
 
     def _elastic_punch(self, start, dest, now, gear, *, borrowed=False):
         profile = GEARS[gear]
         origin, endpoint = (start, dest) if borrowed else self._attack_line(start, dest, gear, profile.punch_range)
-        packets = [scene(skills=(self._skill_event(PUNCH, origin, endpoint),))]
+        packets = []
+        contact = 0
         power = self.combat_stat('iAttack', now)
         pairs = set()
         for target in enemies(self, area=True):
             if in_strip(target.position_at(now), start, dest, profile.punch_range, profile.punch_width):
-                packets.extend(self.damage(power * profile.punch_power, now, target=target)[0])
+                contact = contact or target.id
+                packets.extend(self.damage(power * (D('1.24') if borrowed else profile.punch_power), now, target=target)[0])
                 if self.arena.pk and self.arena.pk['finished']:
                     break
-                packets.extend(self._push(target, (dest[0] - start[0], dest[1] - start[1]), now, pairs, profile.push))
-        return packets
+                packets.extend(self._push(target, (dest[0] - start[0], dest[1] - start[1]), now, pairs,
+                                          profile.push, 0 if borrowed else profile.punch_stun_ms))
+        return [scene(skills=(self._skill_event(PUNCH, origin, endpoint, contact),))] + packets
 
     def _cast_r(self, start, now):
         skill, count, end = self.r_action(now)
@@ -371,24 +453,26 @@ class LuffyActions(TankActions):
         if slot == 0:
             haki = self.haki_active(now)
             template = HAKI_BASICS[self.gear] if haki else BASIC_TEMPLATES[self.gear]
+            blast_radius = BASIC_SPLASH_RADIUS[self.gear]
             self.cooldowns[0] = now + self.skill_cooldown(self.fire_interval(now), 0)
             return [self._cooldown(0, now=now)] + self.shoot(
                 template, start, dest, now, power * profile.basic_power, school='physical', basic=True,
                 speed_multiplier=profile.basic_speed, projectile_radius=profile.basic_radius + (7 if haki else 0),
+                splash=(blast_radius, BASIC_SPLASH_POWER) if blast_radius else None,
             )
+        if self.mp < self.MAX_MP // profile.channel_hits:
+            return []
         self.cooldowns[2] = now + self.skill_cooldown(SPACE_COOLDOWN, 2)
         body, handoff = prepare_displacement(self, now, interrupt=False, cancel_motion=True)
         dest = (body[0] + dest[0] - start[0], body[1] + dest[1] - start[1])
         start = body
         duration = profile.channel_ms
         self.channel = dict(start=start, dest=dest, power=power, gear=self.gear,
-                            generation=self.generation, end=now + duration)
+                            generation=self.generation, begin=now, end=now + duration,
+                            hits=profile.channel_hits, hit_power=profile.channel_power)
         muzzle, endpoint = self._attack_line(start, dest, self.gear, profile.channel_range)
         packets = [self._cooldown(2, now=now)] + self._buff(CHANNEL_MARKER, now, duration=duration)
         packets.append(scene(skills=(self._skill_event(SPACE, muzzle, endpoint, ready=1),)))
-        for target in enemies(self, area=True):
-            if in_cone(target.position_at(now), start, dest, profile.channel_range, profile.channel_angle):
-                packets.extend(self._buff(320211, now, target.id, duration=duration))
-        for index in range(1, 6):
-            self._queue(now + index * duration // 5, 'luffy_punch', self.channel, index)
+        for index in range(1, profile.channel_hits + 1):
+            self._queue(now + index * duration // profile.channel_hits, 'luffy_punch', self.channel, index)
         return packets + self.sync_speed(now) + handoff

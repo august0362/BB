@@ -413,6 +413,7 @@ def _settle(db, state, arena, now, *, player=None):
                          kills=stats[1], deaths=stats[0], assists=stats[3]))
     summary = dict(match_uuid=battle['match_uuid'], season_id=season, ranked=ranked,
                    expired_season=expired, map_id=arena.geometry.id, outcome=outcome,
+                   winner_camp=int(winner or 0),
                    started_at=battle['match_started_at'], ended_at=int(now),
                    duration=pk.get('elapsed', 0), old_rating=before, new_rating=after,
                    delta=after - before, forfeit=bool(battle.get('forfeit')),
@@ -423,6 +424,8 @@ def _settle(db, state, arena, now, *, player=None):
     db.execute('DELETE FROM match_history WHERE profile_id=? AND match_uuid NOT IN '
                '(SELECT match_uuid FROM match_history WHERE profile_id=? ORDER BY ended_ms DESC,match_uuid DESC LIMIT ?)',
                (ident, ident, HISTORY_LIMIT))
+    from bangbang.services import server_telemetry
+    server_telemetry.record_match_result(db, summary, profile_id=ident)
     battle.update(completed_recorded=True, rank_result=rank_result, result_summary=summary)
     context = brief(db, ident, now)
     state.update(context)

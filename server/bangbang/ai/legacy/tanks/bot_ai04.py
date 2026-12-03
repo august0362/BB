@@ -4,7 +4,7 @@ import math
 from bangbang.ai.legacy.tanks.bot_ai01 import aim_in_range,ratio
 from bangbang.engine.collision import point_at
 from bangbang.gameplay.tanks._melee_common import aimed
-from bangbang.gameplay.tanks.luffy_data import TANK_ID as LUFFY
+from bangbang.gameplay.tanks.luffy_data import EVOLUTION as LUFFY_EVOLUTION, TANK_ID as LUFFY
 
 TANKS=frozenset((10000034,10000036,10000046,10000066,10000103))
 LAST_STAND={10000034:(2,10),10000036:(2,10),10000046:(1,2),
@@ -55,8 +55,10 @@ def mobility(actor,brain,target,seen,dest,retreat,now,length,*,fixed=False,blink
 def support_choices(actor,allies,seen,now):
     tank=actor.info['tank_id'];pos=actor.position_at(now)
     if tank == LUFFY:
-        _, count, end = actor.r_action(now)
-        return [(10, pos, actor.id)] if count and end <= now else []
+        skill, count, end = actor.r_action(now)
+        if count and end <= now and (skill == LUFFY_EVOLUTION or actor.in_r_combat(now)):
+            return [(10, pos, actor.id)]
+        return []
     if tank==10000034 and not actor.has_buff(308601,now):
         if ratio(actor)<.45 or ratio(actor)<.8 and near(pos,seen,300):return [(2,pos,actor.id)]
     if tank==10000066:

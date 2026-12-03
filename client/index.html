@@ -44,12 +44,14 @@
       <section class="connection panel" aria-labelledby="connection-title">
         <div class="section-heading"><div><p class="eyebrow">PHIÊN KẾT NỐI</p><h2 id="connection-title">Vào sảnh Bang Bang</h2></div><span id="status-badge" class="badge">Chưa kết nối</span></div>
         <p id="status-message" role="status" aria-live="polite">Đăng nhập để kết nối sảnh.</p>
+        <p id="maintenance-banner" class="error-message" role="alert" hidden></p>
         <ol class="stages" aria-label="Các bước kết nối">
           <li data-stage="web"><span>1</span>Phiên web</li><li data-stage="auth"><span>2</span>Đăng nhập</li><li data-stage="gate"><span>3</span>Nhân vật</li><li data-stage="lobby"><span>4</span>Dữ liệu sảnh</li>
         </ol>
         <form id="login-form" autocomplete="off">
           <label>Tài khoản<input id="username" name="username" type="text" minlength="3" maxlength="32" autocomplete="username" required placeholder="Nhập tài khoản test"></label>
           <label>Mật khẩu<input id="password" name="password" type="password" minlength="6" autocomplete="current-password" required placeholder="Mật khẩu tài khoản"></label>
+          <label id="access-key-field" hidden>Mã truy cập<input id="access-key" name="accessKey" type="password" maxlength="32" autocomplete="off" spellcheck="false" placeholder="BB-XXXX-XXXX-XXXX"></label>
           <button id="login" type="submit" class="primary">Đăng nhập & vào sảnh</button>
         </form>
         <div class="actions"><button id="reconnect" type="button" disabled>Kết nối lại</button><button id="disconnect" type="button" disabled>Ngắt kết nối</button><button id="logout" type="button" disabled>Đăng xuất</button></div>
@@ -95,12 +97,25 @@
             <div id="battle-panel" hidden>
               <div class="battle-toolbar">
                 <div class="battle-score"><span id="score-blue">—</span><span>:</span><span id="score-red">—</span><time id="battle-clock">—:—</time></div>
-                <div class="battle-options"><button id="battle-sound" type="button" aria-pressed="false">Bật âm thanh</button><button id="battle-fullscreen" type="button">Toàn màn hình</button><label>Góc nhìn <select id="battle-zoom"><option value="0.75">Rộng</option><option value="1" selected>Gốc</option><option value="1.25">Gần</option></select></label></div>
+                <div class="battle-options"><button id="battle-sound" type="button" aria-pressed="false">Bật âm thanh</button><button id="battle-fullscreen" type="button">Toàn màn hình</button><button id="battle-surrender" type="button" hidden>Đầu hàng</button><label>Góc nhìn <select id="battle-zoom"><option value="0.75">Rộng</option><option value="1" selected>Gốc</option><option value="1.25">Gần</option></select></label></div>
               </div>
               <div id="battle-stage" class="battle-stage">
                 <canvas id="battle-canvas" tabindex="0" aria-label="Trận Bang Bang. WASD hoặc phím mũi tên để đi, chuột để ngắm và bắn, E, R, Space để dùng kỹ năng."></canvas>
                 <canvas id="battle-overlay" aria-hidden="true"></canvas>
                 <div id="robo-hud-host" hidden></div>
+                <div id="battle-map-pings" class="battle-map-pings" hidden>
+                  <div class="map-ping-world" aria-hidden="true"></div>
+                  <div class="map-ping-mini">
+                    <div class="map-ping-markers" aria-hidden="true"></div>
+                    <button class="minimap-pan" type="button" title="Bấm hoặc kéo để di chuyển góc nhìn" aria-label="Di chuyển góc nhìn trên bản đồ nhỏ"></button>
+                    <button class="map-ping-target" type="button" aria-label="Chọn điểm trên bản đồ nhỏ. Nhấn Enter để ping vị trí của bạn." hidden><span>Chọn điểm trên bản đồ</span></button>
+                    <div class="map-ping-controls">
+                      <button class="minimap-follow" type="button" hidden>Về xe</button>
+                      <button class="map-ping-toggle" type="button" aria-expanded="false" aria-controls="map-ping-choices">Ping</button>
+                      <div id="map-ping-choices" class="map-ping-choices" aria-label="Ping chiến thuật" role="group" hidden></div>
+                    </div>
+                  </div>
+                </div>
                 <section id="robo-settings" class="robo-settings" aria-label="Cài đặt trận đấu" hidden>
                   <h3>Cài đặt trận đấu</h3>
                   <button id="robo-sound" type="button">Bật âm thanh</button>
@@ -108,8 +123,17 @@
                   <label>Đồ họa <select id="robo-renderer"><option value="auto">Tự động · ưu tiên GPU</option><option value="canvas">Tương thích</option></select></label>
                   <button id="robo-renderer-apply" type="button">Áp dụng & kết nối lại</button>
                   <button id="robo-settings-close" type="button">Tiếp tục</button>
+                  <button id="robo-surrender" type="button" hidden>Đầu hàng</button>
                   <button id="robo-exit" type="button">Rời trận & về sảnh</button>
                 </section>
+                <div id="battle-surrender-modal" class="robo-settings battle-surrender-modal" role="dialog" aria-modal="true" aria-labelledby="surrender-modal-title" hidden>
+                  <h3 id="surrender-modal-title">Xác nhận đầu hàng</h3>
+                  <p id="battle-surrender-desc" class="subtle">Bạn muốn đầu hàng trận đấu này? Với trận nhiều người, đồng đội cần bỏ phiếu đạt đa số để kết thúc trận.</p>
+                  <div class="actions">
+                    <button id="battle-surrender-cancel" data-testid="m122-surrender-cancel" type="button">Hủy</button>
+                    <button id="battle-surrender-confirm" data-testid="m122-surrender-confirm" class="primary" type="button">Xác nhận đầu hàng</button>
+                  </div>
+                </div>
                 <div id="battle-loading" class="battle-center" role="status">Đang tải bản đồ và tank…</div>
                 <div id="battle-paused" class="battle-center" hidden>Đã tạm ngừng điều khiển. Bấm vào bản đồ để tiếp tục.</div>
                 <div id="battle-result" class="battle-result" hidden>

@@ -61,8 +61,8 @@ def _buff_row(template):
         if fallback is not None:
             return fallback
         raise
-from bangbang.network.combat_codecs import move_event, skill_event, scene, stop_move
-from bangbang.engine.viewers import human, private, other_viewers
+from bangbang.network.combat_codecs import map_ping_notice, move_event, read_map_ping, skill_event, scene, stop_move
+from bangbang.engine.viewers import friendly, human, private, other_viewers
 from bangbang.gameplay.tanks.registry import REGISTRY
 from bangbang.persistence.roster_policy import RETIRED_TANKS
 
@@ -125,6 +125,7 @@ class BattleArena:
         self._actor_buff_revs = {}
         self.objects = {}  # Live ObjInfo payloads for reconnect snapshots.
         self.pk = None
+        self._last_map_pings = {}
         self.bot_brains = {}
         camp = state['room'].get('camp', 1)
         spawns = {1: (444,612), 2: (780,804)}
@@ -419,17 +420,21 @@ class BattleArena:
     def free_position(self,pos,now,extra=(),occupied=()):
         """Nearest legal wall edge for a blink endpoint or a newly erected block."""
         pos = self.geometry.clamp_tank_position(pos)
-        rects = self.water_rects(now)+tuple(extra)
+        water = self.water_rects(now)
+        rects = water+tuple(extra)
         candidates = {pos}
         for l,t,r,b in rects:
             candidates.update(((round(l-36),pos[1]),(round(r+36),pos[1]),
                                (pos[0],round(t-36)),(pos[0],round(b+36))))
         legal = [p for p in candidates if self.geometry.clamp_tank_position(p)==p
                  and self.geometry.in_playable_region(p)
+                 and self.geometry.can_walk_to(p)
                  and rect_contact(p,p,rects,36-.001) is None
                  and self.geometry.wall_contact(p,p,36-.001) is None
                  and all(math.dist(p,q)>=72 for q in occupied)]
-        return min(legal,key=lambda p:(math.dist(pos,p),p)) if legal else None
+        if legal:
+            return min(legal,key=lambda p:(math.dist(pos,p),p))
+        return self.geometry.nearest_walkable_position(pos,water=water,extra=extra,occupied=occupied)
 
     def _water_blocked_flight(self,flight,due):
         if flight.get('kind')!='bullet':
@@ -545,6 +550,22 @@ class BattleArena:
             packets.extend(finish(self,deadline))
         return packets+sync_hint(self,now)
 
+    def tactical_ping(self, actor, payload):
+        if (not human(actor) or actor.camp not in (1, 2) or not actor.info.get('in_room', True)
+                or (self.pk and self.pk['finished'])):
+            return []
+        try:
+            scene_id, kind, x, y = read_map_ping(payload)
+        except ValueError:
+            return []
+        if scene_id != self.scene_id or not self.geometry.inside((x, y)):
+            return []
+        now = time.monotonic()
+        if now - self._last_map_pings.get(actor.id, -math.inf) < 1:
+            return []
+        self._last_map_pings[actor.id] = now
+        return friendly(actor, map_ping_notice(scene_id, actor.id, kind, x, y))
+
     def input_open(self, now, actor=None):
         """Input may outlive a tick that settled the match or replaced actors.
 
@@ -646,6 +667,7 @@ class BattleArena:
 
 
 class TankActions:
+    MULTI_SHOT_BASIC_TEMPLATES = ()
     SLOT_SKILLS: dict[int, int] = {}
     PERSISTENT_PRESENTATION_BUFFS: frozenset[int] = frozenset()
     HAS_MP_BAR: bool = False
@@ -741,6 +763,12 @@ class TankActions:
             return int(row.get(col) or 0)
         except Exception:
             return 0
+
+    def is_multi_shot_basic(self, template):
+        if self.MULTI_SHOT_BASIC_TEMPLATES:
+            return template in self.MULTI_SHOT_BASIC_TEMPLATES
+        base = table_row('TankBaseTemplate_table.xml', nTankId=self.info['tank_id'])
+        return template == int(base['nBullet'])
 
     def _cooldown(self, slot, changed=False):
         skill = self.slot_skill_id(slot)
@@ -843,10 +871,14 @@ class TankActions:
 
     def blink_destination(self,start,dest):
         if self.effect_blocked():return start
-        dest = self.arena.geometry.clear_tank_landing(self.arena.geometry.clamp_tank_position(start),self.arena.geometry.clip_tank_motion(start,dest))
-        if rect_contact(dest,dest,self.arena.water_rects(self.clock()),36-.001) is None:
-            return dest
-        return self.arena.free_position(dest,self.clock()) or start
+        now = self.clock()
+        water = self.arena.water_rects(now)
+        clamped_start = self.arena.geometry.clamp_tank_position(start)
+        clipped = self.arena.geometry.clip_tank_motion(start,dest)
+        landed = self.arena.geometry.clear_tank_landing(clamped_start,clipped,water)
+        if self.arena.geometry.can_walk_to(landed) and rect_contact(landed,landed,water,36-.001) is None:
+            return landed
+        return self.arena.free_position(landed,now) or self.arena.geometry.nearest_walkable_position(landed,water=water) or start
 
     def has_buff(self, template, now):
         return self.active_buffs.get((self.id,template),(0,0))[1] > now
@@ -1598,7 +1630,7 @@ class TankActions:
                lifesteal=0, reflected=False, attacker_ap=None, periodic=False,
                ignore_armor=False, inverse_armor=False, hp_swap_loss=0, resolved_damage=None, source_generation=None,
                credit_override=None, allow_friendly=False, critical_handled=False, crystal_vamp=True,
-               critical_display=False, ignore_reductions=False, no_proc=False):
+               critical_display=False, ignore_reductions=False, no_proc=False, penetration_bonus=0):
         if self.arena.pk and self.arena.pk['finished']:return [], False
         target = target or self.enemy
         if not allow_friendly and (target.info.get('map_object') or target.info.get('totem') or target.info.get('bomb_cart')) and target.camp==self.camp:return [],False
@@ -1780,6 +1812,7 @@ class TankActions:
                                reduction_pct=armor_reduction,
                                penetration_flat=self.combat_stat(pen,now),
                                penetration_pct=max(D(0),self.attack_penetration_pct(school,now)
+                                                   +D(penetration_bonus)
                                                    -(D('.15') if school=='physical' and self.has_buff(358913,now) else D(0))
                                                    +(D('.5') if school=='physical' and self.has_buff(377121,now) else D(0))),
                                inverse_armor=inverse_armor,
@@ -1935,6 +1968,9 @@ class TankActions:
                     self.spawn=respawn_position(self.arena)
         self.hp = self.max_hp
         self.info['hp'] = int(self.hp)
+        water = self.arena.water_rects(now)
+        if not self.arena.geometry.can_walk_to(self.spawn) or rect_contact(self.spawn,self.spawn,water,35.999) is not None:
+            self.spawn = self.arena.geometry.nearest_walkable_position(self.spawn,water=water) or self.spawn
         self.heal_window.clear()
         self.map_ammo = None
         self.map_ammo_shot = None
@@ -1965,7 +2001,7 @@ class TankActions:
               target=None, speed_multiplier=1, proc=False, power=None, lifesteal=0, reflected=False,
               hit_ids=(), range_multiplier=1, through_walls=False, shared_hits=None, context=None, attack_key=None,
               fixed_destination=False, critical_display=False, damage_scale=None, proc_extra=False, no_proc=False,
-              projectile_radius=0):
+              projectile_radius=0, splash=None, splash_effect=None):
         row = table_row('SkillTemplate_table.xml',nId=template)
         duration = int(row['iLifeTime'])
         launch_speed_factor = max(.01,float(1+self.attr_bonus((23 if basic else 37,),now)))
@@ -2003,6 +2039,10 @@ class TankActions:
             flight['damage_scale'] = D(str(damage_scale))
         if projectile_radius:
             flight['projectile_radius'] = projectile_radius
+        if splash:
+            flight['splash'] = splash
+            if splash_effect:
+                flight['splash_effect'] = splash_effect
         if proc_extra:
             flight['proc_extra'] = True
         if no_proc:
@@ -2142,6 +2182,19 @@ class TankActions:
                                        reflected=flight.get('reflected',False),
                                        attacker_ap=flight.get('attacker_ap'),source_generation=flight['source_generation'],
                                        no_proc=is_extra)[0])
+            if flight.get('splash'):
+                splash_radius, factor = flight['splash']
+                center = target.position_at(now)
+                if splash_effect := flight.get('splash_effect'):
+                    packets.append(scene(skills=(self._skill_event(splash_effect, center, center, target.id),)))
+                for other in list(self.arena.actors.values()):
+                    if self.arena.pk and self.arena.pk['finished']:
+                        break
+                    if (other is not target and other.alive and other.camp != self.camp
+                            and other.is_area_targetable() and math.dist(center, other.position_at(now)) <= splash_radius):
+                        packets.extend(self.damage(raw * factor, now, target=other, school=flight['school'],
+                                                   basic=flight['basic'], attacker_ap=flight.get('attacker_ap'),
+                                                   source_generation=flight['source_generation'], no_proc=True)[0])
             if flight['kind']=='dash':
                 pos = tuple(round(x) for x in point_at(start,end,hit))
                 packets = self.on_dash_hit(pos,target,now)+packets
@@ -2240,10 +2293,13 @@ class TankActions:
                         occupied=[a.position_at(now) for a in self.arena.actors.values()
                                   if a is not self and a.alive]
                         current=self.arena.free_position(current,now,occupied=occupied) or current
-                    if not self.arena.geometry.can_walk_to(current):
+                    if not self.arena.geometry.can_walk_to(current) or rect_contact(current,current,water,35.999) is not None:
                         occupied=[a.position_at(now) for a in self.arena.actors.values()
                                   if a is not self and a.alive and not a.info.get('map_object')]
-                        current=self.arena.geometry.recover_walk_position(current,water,occupied) or current
+                        recovered=self.arena.geometry.recover_walk_position(current,water,occupied)
+                        if recovered is None:
+                            recovered=self.arena.geometry.nearest_walkable_position(current,water=water,occupied=occupied)
+                        current=recovered or current
                     self.position,self.motion=current,None
                     packets.append(stop_move(self.scene_id,self.id,current))
                     return packets

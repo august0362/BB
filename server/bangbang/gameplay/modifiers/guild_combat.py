@@ -392,8 +392,7 @@ def extra_shots(actor, flight, now):
     if (not flight['basic'] or flight['proc'] or flight.get('proc_extra') or flight.get('no_proc')
             or flight['reflected'] or flight['target'] is not None
             or flight['hits'] or flight['template']==386100):return []
-    base=table_row('TankBaseTemplate_table.xml',nTankId=actor.info['tank_id'])
-    if flight['template']!=int(base['nBullet']):return []
+    if not actor.is_multi_shot_basic(flight['template']):return []
     for buff in actor.buff_started:
         if buff in ALL_MULTI_SHOT_BUFFS or not actor.has_buff(buff,now):continue
         if int(buff_row_ro(buff)['nEffectType']) in (24,25,52):return []

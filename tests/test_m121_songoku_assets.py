@@ -20,6 +20,9 @@ def test_songoku_v2_presentation_uses_distinct_verified_assets():
     assert [len(aura["frames"]) for aura in presentation["auras"]] == [9, 18, 18, 18]
     assert all(aura["frameMs"] == 1000 / 24 for aura in presentation["auras"])
     assert set(presentation["beam"]) == {"charge", "beam", "impact", "dissipate"}
+    for visual, combat in zip(presentation["stages"], payload["songokuCombat"]["stages"], strict=True):
+        assert (visual["beamWidth"], visual["beamRange"]) == (combat["beamWidth"], combat["beamRange"])
+    assert presentation["stages"][-1]["impactVisualScale"] == 1.63
     icons = [icon for stage in presentation["icons"] for icon in stage.values()]
     assert len({icon["url"] for icon in icons}) == 20
     for icon in icons:

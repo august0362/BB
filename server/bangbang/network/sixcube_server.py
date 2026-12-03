@@ -26,7 +26,7 @@ from bangbang.engine.battle_runtime import BattleArena, SUPPORTED_TANKS
 from bangbang.persistence.template_repo import preload as preload_combat_data
 from bangbang.engine.collision import map101_tank_bounds
 from bangbang.persistence import async_checkpoint, storage
-from bangbang.persistence.roster_policy import ensure_active_selected_tank, is_retired_tank
+from bangbang.persistence.roster_policy import ensure_active_selected_tank, is_retired_tank, resolve_active_tank_record
 from bangbang.services import inventory_service as inventory
 from bangbang.services import tank_upgrade
 from bangbang.services import tank_skins
@@ -48,6 +48,7 @@ from bangbang.services import prebattle_selection
 from bangbang.services import character_service as characters
 from bangbang.services import guild_service as guilds
 from bangbang.network import guild_codecs as guild_protocol
+from bangbang.network.combat_codecs import MAP_PING_REQUEST
 from bangbang.gameplay.modifiers import guild_combat
 import queue
 from bangbang.gameplay.modifiers import skin_effects
@@ -476,7 +477,8 @@ def load_templates() -> list[bytes]:
 
 def garage_for_state(state):
     records = storage.garage()
-    chosen = ensure_active_selected_tank(state, records)
+    chosen = (resolve_active_tank_record(state, records) if state.get('match_tank_uuid')
+              else ensure_active_selected_tank(state, records))
     selected = chosen['uuid'] if chosen is not None else state.get('selected_tank_uuid')
     for record in records:
         # Original TANK_EXT_FLAG_BIT.TEF_JOIN_BATTLE = 1 << 1.
@@ -1246,7 +1248,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         world_db = world_connections.enter_context(storage.connection())
                         session_state, saved_arena = storage.load_world()
                         if not saved_arena:
-                            ensure_active_selected_tank(session_state, storage.garage())
+                            prebattle_selection.tank_for_battle(session_state, storage.garage())
                         with storage.connection(write=True) as rank_db:
                             session_state.update(ranked_matches.brief(rank_db,ident))
                         session_state['game_token'] = game_token
@@ -1729,10 +1731,10 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         # delivering a separate 100% progress packet first.
                         try:
                             if not saved_arena:
-                                active = ensure_active_selected_tank(session_state, storage.garage())
+                                active = prebattle_selection.tank_for_battle(session_state, storage.garage())
                                 if is_retired_tank(session_state.get('tank_id')):
                                     raise ValueError('Tank đã ngừng hoạt động.')
-                                tank_uuid=session_state.get('match_tank_uuid') or session_state.get('selected_tank_uuid') or (active['uuid'] if active else '')
+                                tank_uuid=active['uuid'] if active else ''
                                 session_state['crystal_build']=crystals.battle_build(world_db,tank_uuid)
                                 session_state['military_star']=military_rank.stars(world_db)
                                 session_state['military_build']=military_rank.build(session_state['military_star'])
@@ -1765,6 +1767,12 @@ def _client_handler(conn: socket.socket, addr) -> None:
                             conn.settimeout(0.02)
                         log.info(f"[sixcube] {addr} [BATTLE-ENTRY] scene={scene_id} snapshot sent; awaiting client verification")
 
+                    elif mid == MAP_PING_REQUEST:
+                        battle = session_state['battle']
+                        arena = battle.get('actions') if battle and battle.get('entered') else None
+                        if arena:
+                            send_actions(arena.tactical_ping(arena.player, payload))
+
                     elif mid in (501, 503, 510, 514):
                         # Dispatch only tanks with implemented base mechanics.
                         battle = session_state["battle"]
@@ -1776,9 +1784,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
 
                     elif mid in (509, 512, 613):
                         # Original RequestExitBattle / RequestSurrenderVotation.
-                        # Recorded settings button: C512, scene u32 + padding.
-                        # The local sandbox has one human; surrender exits it
-                        # immediately, without adding PvP votes/rewards/penalties.
+                        # C512 with a vote settles a solo match through its mode's result path.
                         battle = session_state['battle']
                         if mid==613:
                             actions=battle.get('actions') if battle else None
@@ -1806,6 +1812,23 @@ def _client_handler(conn: socket.socket, addr) -> None:
                             continue
                         actions=battle.get('actions')
                         solo_pve=boosters.is_pve(session_state.get('room') or {})
+                        if mid == 512 and len(payload) == 5:
+                            vote = payload[4]
+                            room = session_state.get('room') or {}
+                            if (vote != 1 or room.get('mode') == 'test_desert'
+                                    or room.get('map_id') == world_boss_store.MAP or battle.get('surrender_submitted')
+                                    or not actions or not actions.pk or actions.pk['finished']):
+                                continue
+                            from bangbang.gameplay.modes.pvp.pk_rules import finish
+                            packets = finish(actions, actions.clock())
+                            if not solo_pve:
+                                actions.pk['winner'] = 3 - actions.player.camp
+                                battle['forfeit'] = True
+                                ranked_matches.start_metadata(session_state)
+                            battle['surrender_submitted'] = True
+                            checkpoint()
+                            send_actions(packets)
+                            continue
                         if actions and actions.pk and not actions.pk['finished']:
                             from bangbang.gameplay.modes.pvp.pk_rules import finish
                             finish(actions,actions.clock())

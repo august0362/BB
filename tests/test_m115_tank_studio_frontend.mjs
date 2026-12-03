@@ -67,6 +67,107 @@ async function main() {
   assert.ok(effects.length >= 1);
   assert.equal(renderer.effectTotalFrames(effects[0]), 8);
 
+  // 4. Verify buildTankEffectItems does NOT trigger eager resource loads on host.
+  let ensureCount = 0;
+  const mockHost = {
+    catalog: {
+      assets: {
+        'fx/test.swf': {
+          logical: 'fx/test.swf',
+          url: '/html5/test.png',
+          width: 200,
+          height: 200,
+          exists: true,
+          derived: {
+            mode: 'root-timeline',
+            rootFrameCount: 3,
+            originalStageRect: [0, 0, 200, 200],
+            frames: [
+              { sx: 0, sy: 0, w: 64, h: 64, offsetX: -32, offsetY: -32 },
+              { sx: 64, sy: 0, w: 64, h: 64, offsetX: -32, offsetY: -32 },
+              { sx: 128, sy: 0, w: 64, h: 64, offsetX: -32, offsetY: -32 },
+            ],
+            asset: { url: '/html5/test.png', width: 200, height: 200, exists: true },
+          },
+        },
+      },
+      exhibits: {
+        999: {
+          resources: {
+            szFireEffectSwf: { logical: 'fx/test.swf' },
+          },
+        },
+      },
+      skills: {
+        777: {
+          iSkillEffectId: 999,
+        },
+      },
+    },
+    assets: {
+      source: (r) => (r?.logical && mockHost.catalog.assets[r.logical]) || r,
+      derived: (r) => r?.derived || (r?.logical && mockHost.catalog.assets[r.logical]?.derived) || null,
+      recordMissing: () => {},
+    },
+    ensureResourceLoaded: () => {
+      ensureCount += 1;
+    },
+    getCachedImage: () => ({ width: 200, height: 200, naturalWidth: 200, naturalHeight: 200 }),
+    requestImage: () => {},
+    playSound: () => {},
+  };
+  const catalogEffects = renderer.buildTankEffectItems(
+    {
+      ...detailStub,
+      skills: [{ skillId: 777, slotKey: 'space', name: 'Test Skill' }],
+    },
+    mockHost.catalog,
+    gokuManifest.defaultExternalId,
+    mockHost,
+  );
+  assert.ok(catalogEffects.some((item) => item.skillId === 777));
+  assert.equal(ensureCount, 0, 'buildTankEffectItems must not preload resources eagerly');
+
+  // 5. Verify PracticeController does not duplicate activeEffects across frames,
+  // defaults autoCenter to false for skill effects, and clears loop effects on cast_interrupted.
+  const { PracticeController } = await import('../client/src/dev/tank_studio/practice_controller.js');
+  const pc = new PracticeController(mockHost);
+  const spawned = pc.spawnVfxResource({ logical: 'fx/test.swf' }, 500, 500, 0, {
+    layer: 'above-actors',
+    loop: true,
+    skillId: 777,
+    casterId: 1,
+  });
+  assert.ok(spawned, 'spawnVfxResource should create effect');
+  assert.equal(spawned.autoCenter, false, 'skill VFX must default autoCenter to false');
+  const noop = () => {};
+  const mockCtx = {
+    save: noop,
+    restore: noop,
+    translate: noop,
+    scale: noop,
+    rotate: noop,
+    transform: noop,
+    drawImage: noop,
+  };
+  const worldToScreen = (x, y) => ({ x, y });
+  for (let i = 0; i < 30; i += 1) {
+    const nowWall = i * 50;
+    const normalTick = pc.effectClock.sample(nowWall);
+    pc._drawEffectsLayer(mockCtx, 'below-actors', nowWall, normalTick, worldToScreen);
+    pc._drawEffectsLayer(mockCtx, 'above-actors', nowWall, normalTick, worldToScreen);
+    assert.equal(pc.activeEffects.length, 1, `activeEffects duplicated at frame ${i}`);
+  }
+  pc.applySnapshot({
+    timeMs: 1000,
+    player: { x: 500, y: 500, slots: [], buffs: [] },
+    actors: [{ objectId: 1, isSelf: true, x: 500, y: 500, hp: 100, maxHp: 100, alive: true, camp: 1 }],
+    projectiles: [],
+    sceneItems: [],
+    events: [{ seq: 1, kind: 'cast_interrupted', actorId: 1, skillId: 777 }],
+  });
+  assert.equal(pc.activeEffects.length, 0, 'cast_interrupted must remove matching looping skill effect');
+
   console.log('M11.5 Tank Studio Frontend OK');
 }
 

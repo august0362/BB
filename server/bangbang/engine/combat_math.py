@@ -442,7 +442,7 @@ def cooldown_ms(base_ms: int, cdr_add: Iterable[Number] = ()) -> int:
 def clamp_cooldown_floor(base_ms: int, remaining_ms: int, *, allow_full_reset: bool = False) -> int:
     """Ensure ordinary/flat CDR cannot push effective cooldown below 55% of base.
 
-    Intentional full-reset skills (see docs/M10A_COMBAT_AUDIT.md §2.3A) pass
+    Intentional full-reset skills (see docs/M10A_COMBAT_REFERENCE.md §2.1) pass
     allow_full_reset=True to bypass the floor.
     """
     base = int_ms(base_ms)

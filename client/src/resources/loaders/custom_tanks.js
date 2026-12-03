@@ -71,36 +71,58 @@ function resolveAssetUrlsDeep(rec) {
   return copy;
 }
 
+const customBattleCache = new Map();
+const customUiCache = new Map();
+const organizedOverridesCache = new Map();
+
 export async function loadCustomBattleCatalog(
   url = '/api/custom_tanks/battle_catalog.json',
   fetchImpl = globalThis.fetch,
+  {refresh = false} = {},
 ) {
   if (typeof fetchImpl !== 'function') return EMPTY_BATTLE;
-  try {
-    const resolved = url.startsWith('/') ? resolveAppRoute(url) : url;
-    const response = await fetchImpl(resolved, {cache: 'no-store'});
-    if (!response?.ok) return EMPTY_BATTLE;
-    const data = await response.json();
-    return data && typeof data === 'object' ? data : EMPTY_BATTLE;
-  } catch {
-    return EMPTY_BATTLE;
-  }
+  const resolved = url.startsWith('/') ? resolveAppRoute(url) : url;
+  const useCache = fetchImpl === globalThis.fetch;
+  if (useCache && refresh) customBattleCache.delete(resolved);
+  if (useCache && customBattleCache.has(resolved)) return customBattleCache.get(resolved);
+  const task = (async () => {
+    try {
+      const response = await fetchImpl(resolved, {cache: 'no-cache'});
+      if (!response?.ok) return EMPTY_BATTLE;
+      const data = await response.json();
+      return data && typeof data === 'object' ? data : EMPTY_BATTLE;
+    } catch {
+      if (useCache && customBattleCache.get(resolved) === task) customBattleCache.delete(resolved);
+      return EMPTY_BATTLE;
+    }
+  })();
+  if (useCache) customBattleCache.set(resolved, task);
+  return task;
 }
 
 export async function loadCustomUiCatalog(
   url = '/api/custom_tanks/ui_catalog.json',
   fetchImpl = globalThis.fetch,
+  {refresh = false} = {},
 ) {
   if (typeof fetchImpl !== 'function') return EMPTY_UI;
-  try {
-    const resolved = url.startsWith('/') ? resolveAppRoute(url) : url;
-    const response = await fetchImpl(resolved, {cache: 'no-store'});
-    if (!response?.ok) return EMPTY_UI;
-    const data = await response.json();
-    return data && typeof data === 'object' ? data : EMPTY_UI;
-  } catch {
-    return EMPTY_UI;
-  }
+  const resolved = url.startsWith('/') ? resolveAppRoute(url) : url;
+  const useCache = fetchImpl === globalThis.fetch;
+  if (useCache && refresh) customUiCache.delete(resolved);
+  if (useCache && customUiCache.has(resolved)) return customUiCache.get(resolved);
+  const task = (async () => {
+    try {
+      const response = await fetchImpl(resolved, {cache: 'no-cache'});
+      if (!response?.ok) return EMPTY_UI;
+      const data = await response.json();
+      return data && typeof data === 'object' ? data : EMPTY_UI;
+    } catch {
+      if (useCache && customUiCache.get(resolved) === task) customUiCache.delete(resolved);
+      return EMPTY_UI;
+    }
+  })();
+  if (useCache) customUiCache.set(resolved, task);
+  return task;
 }
 
 export function mergeCustomBattleCatalog(catalog, extra) {
@@ -226,17 +248,26 @@ function validateOrganizedOverrideRecord(key, rec) {
 export async function loadOrganizedAssetOverrides(
   url = '/api/organized_assets/overrides.json',
   fetchImpl = globalThis.fetch,
+  {refresh = false} = {},
 ) {
   if (typeof fetchImpl !== 'function') return EMPTY_ORGANIZED;
-  try {
-    const resolved = url.startsWith('/') ? resolveAppRoute(url) : url;
-    const response = await fetchImpl(resolved, {cache: 'no-store'});
-    if (!response?.ok) return EMPTY_ORGANIZED;
-    const data = await response.json();
-    return data && typeof data === 'object' ? data : EMPTY_ORGANIZED;
-  } catch {
-    return EMPTY_ORGANIZED;
-  }
+  const resolved = url.startsWith('/') ? resolveAppRoute(url) : url;
+  const useCache = fetchImpl === globalThis.fetch;
+  if (useCache && refresh) organizedOverridesCache.delete(resolved);
+  if (useCache && organizedOverridesCache.has(resolved)) return organizedOverridesCache.get(resolved);
+  const task = (async () => {
+    try {
+      const response = await fetchImpl(resolved, {cache: 'no-cache'});
+      if (!response?.ok) return EMPTY_ORGANIZED;
+      const data = await response.json();
+      return data && typeof data === 'object' ? data : EMPTY_ORGANIZED;
+    } catch {
+      if (useCache && organizedOverridesCache.get(resolved) === task) organizedOverridesCache.delete(resolved);
+      return EMPTY_ORGANIZED;
+    }
+  })();
+  if (useCache) organizedOverridesCache.set(resolved, task);
+  return task;
 }
 
 function matchOverrideForUrl(rawUrl, logical, bySourceUrl, byLogical) {
