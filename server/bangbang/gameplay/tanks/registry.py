@@ -136,6 +136,7 @@ _LEGACY_SUMMONS: dict[int, tuple[str, str]] = {
     370402: ("bangbang.gameplay.tanks.kurumi", "KurumiClone"),
     357201: ("bangbang.gameplay.tanks.strange", "StrangeShadow"),
     373201: ("bangbang.gameplay.tanks.simayi", "SimaOrb"),
+    310261: ("bangbang.gameplay.tanks.wukong", "WukongClone"),  # Server-only key; rendered as owner-derived shadow 451401.
 }
 
 

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Bang Bang · Server Control</title>
-  <link rel="stylesheet" href="./admin.css?v=m13-sc2">
+  <link rel="stylesheet" href="./admin.css?v=m13-sc3">
   <link rel="stylesheet" href="./accounts.css?v=m13-sc2">
 </head>
 <body>
@@ -20,31 +20,30 @@
         </span>
         <div>
           <span class="brand-name">Bang Bang Control</span>
-          <p class="small muted">Quản trị cục bộ · 127.0.0.1</p>
+          <p id="unlock-mode" class="small muted">Quản trị cục bộ · 127.0.0.1</p>
         </div>
       </div>
 
       <div>
         <h1 id="unlock-title">Mở khóa quản trị</h1>
-        <p class="muted small">Chỉ máy chủ local được phép truy cập để điều khiển Server, xem tỉ lệ thắng, cấp key và gửi quà.</p>
+        <p class="muted small">Bảng này mở trên máy của bạn để điều khiển game, quản lý tài khoản và xem thống kê.</p>
       </div>
 
       <div>
-        <label for="secret">Khóa quản trị (<code>data/admin_buff.key</code>)</label>
+        <label for="secret">Khóa quản trị</label>
         <div class="secret-input-wrap">
-          <input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="Dán chuỗi hex 64 ký tự trong data/admin_buff.key" required aria-describedby="unlock-help">
+          <input id="secret" type="password" autocomplete="off" spellcheck="false" placeholder="Dán khóa 64 ký tự" required aria-describedby="unlock-help">
           <button id="unlock-toggle-vis" type="button" class="quiet toggle-vis-btn" aria-pressed="false">Hiện</button>
         </div>
       </div>
 
-      <p id="unlock-help" class="sr-only">Mở tệp data/admin_buff.key bằng Notepad và dán toàn bộ chuỗi khóa.</p>
       <p id="unlock-message" role="status" class="notice"></p>
 
       <button id="unlock-submit" type="submit" class="btn btn-primary btn-wide">Mở khóa bảng điều khiển</button>
 
-      <div class="unlock-steps">
-        <span><strong>Bước 1:</strong> Mở file <code>data\admin_buff.key</code> trên máy chủ.</span>
-        <span><strong>Bước 2:</strong> Sao chép khóa và dán vào ô trên. Không chia sẻ khóa này.</span>
+      <div id="unlock-help" class="unlock-steps">
+        <span id="unlock-key-instructions">Mở tệp khóa theo đường dẫn trong cửa sổ khởi động bảng quản trị.</span>
+        <code id="unlock-key-path" hidden></code>
       </div>
     </form>
   </main>
@@ -322,8 +321,8 @@
               <button id="account-new" type="button" class="btn btn-sm">+ Tạo mới</button>
             </div>
             <form id="account-search" class="search-row">
-              <label class="sr-only" for="account-query">Tên đăng nhập, nhân vật hoặc ID</label>
-              <input id="account-query" maxlength="100" placeholder="Tên đăng nhập, nhân vật hoặc ID">
+              <label class="sr-only" for="account-query">Tài khoản, nhân vật, ID hoặc email</label>
+              <input id="account-query" maxlength="128" placeholder="Tài khoản, nhân vật, ID hoặc email">
               <button type="submit">Tìm</button>
             </form>
             <div id="account-filter-pills" class="cat-pills" role="tablist">
@@ -346,6 +345,10 @@
           <section class="card card-s3 account-editor" aria-labelledby="account-edit-title">
             <div class="card-head"><h2 id="account-edit-title">Tạo tài khoản mới</h2></div>
             <p id="account-selected" class="muted small">Chọn tài khoản bên trái hoặc tích nhiều ô để thao tác hàng loạt / gửi quà.</p>
+            <details id="account-details" hidden>
+              <summary>Hồ sơ, kho và lịch sử trận</summary>
+              <div id="account-detail-data" class="stack" aria-live="polite"></div>
+            </details>
             <div id="account-multi-box" class="selected-multi-box" hidden>
               <div class="selected-multi-head">
                 <strong id="account-multi-title">Đã chọn 0 tài khoản</strong>
@@ -362,6 +365,8 @@
                 <select id="account-action">
                   <option value="create">Tạo tài khoản</option>
                   <option value="password">Đổi mật khẩu</option>
+                  <option value="reset_email">Gửi email đặt lại mật khẩu</option>
+                  <option value="revoke_sessions">Thu hồi phiên đăng nhập</option>
                   <option value="ban">Khóa tài khoản (Ban)</option>
                   <option value="unban">Gỡ khóa tài khoản (Unban)</option>
                   <option value="delete">Xóa mềm (giữ dữ liệu)</option>
@@ -431,7 +436,7 @@
             </form>
             <div class="search-row">
               <label class="sr-only" for="access-key-status">Trạng thái Access Key</label>
-              <select id="access-key-status"><option value="all">Tất cả</option><option value="active">Đang hoạt động</option><option value="unused">Chưa gắn tài khoản</option><option value="bound">Đã gắn tài khoản</option><option value="revoked">Đã thu hồi</option></select>
+            <select id="access-key-status"><option value="all">Tất cả</option><option value="active">Đang hoạt động</option><option value="unused">Chưa gắn tài khoản</option><option value="bound">Đã gắn tài khoản</option><option value="expired">Đã hết hạn</option><option value="revoked">Đã thu hồi</option></select>
             </div>
             <div id="access-key-results" class="recipient-results" aria-live="polite"></div>
             <div class="pager"><button id="access-key-prev" type="button" class="quiet">←</button><span id="access-key-count"></span><button id="access-key-next" type="button" class="quiet">→</button></div>
@@ -443,6 +448,7 @@
             <form id="access-key-issue-form">
               <div><label for="access-key-label">Ghi chú (tên người nhận)</label><input id="access-key-label" maxlength="80" autocomplete="off" placeholder="Ví dụ: Minh · bạn test"></div>
               <div><label for="access-key-bind-user">Gắn sẵn vào tài khoản đã có (tùy chọn)</label><input id="access-key-bind-user" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Để trống nếu phát key mới"></div>
+              <label><input type="checkbox" id="access-key-replace"> Thay mã hiện có và thu hồi các phiên của tài khoản</label>
               <button id="access-key-issue-submit" type="submit" class="primary wide">Tạo Access Key mới</button>
             </form>
           </section>
@@ -482,7 +488,12 @@
                 <tr><th>Cổng Game URL</th><td id="sys-game-url" class="mono">—</td></tr>
                 <tr><th>PID / Uptime</th><td id="sys-pid-uptime" class="mono">—</td></tr>
                 <tr><th>Access Key</th><td id="sys-key-mode" class="mono">—</td></tr>
-                <tr><th>Database SQLite</th><td id="sys-db-path" class="mono">—</td></tr>
+                <tr><th>Cơ sở dữ liệu</th><td id="sys-db-path" class="mono">—</td></tr>
+                <tr><th>CPU / RAM game</th><td id="sys-compute" class="mono">—</td></tr>
+                <tr><th>Phòng / trận / TPS</th><td id="sys-game-load" class="mono">—</td></tr>
+                <tr><th>Độ trễ</th><td id="sys-latency" class="mono">—</td></tr>
+                <tr><th>Tài nguyên và cache</th><td id="sys-assets" class="mono">—</td></tr>
+                <tr><th>Kết nối quản trị</th><td id="sys-monitoring" role="status">—</td></tr>
               </tbody>
             </table>
           </section>
@@ -492,7 +503,7 @@
             <div class="stack">
               <p id="logging-status" role="status" aria-live="polite">Đang kiểm tra…</p>
               <div class="action-row"><button id="logging-toggle" type="button" disabled>Bật ghi log</button></div>
-              <p class="muted small">File log nằm ở <code>data/packet_log</code>. Tắt sẽ ngừng ghi để tiết kiệm dung lượng.</p>
+              <p class="muted small">Log của bảng quản trị nằm ở <code>data/packet_log</code> trên máy mở bảng.</p>
             </div>
           </section>
 
@@ -512,9 +523,9 @@
   </div>
 
   <script type="module" src="./chart.js?v=m13-sc2"></script>
-  <script type="module" src="./dashboard.js?v=m13-sc2"></script>
-  <script type="module" src="./accounts.js?v=m13-sc2"></script>
+  <script type="module" src="./dashboard.js?v=account1"></script>
+  <script type="module" src="./accounts.js?v=account1"></script>
   <script type="module" src="./access_keys.js?v=m13-sc2"></script>
-  <script type="module" src="./admin.js?v=m13-sc2"></script>
+  <script type="module" src="./admin.js?v=account1"></script>
 </body>
 </html>

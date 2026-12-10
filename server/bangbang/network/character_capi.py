@@ -152,12 +152,12 @@ def _ranked(db, records):
     return result
 
 
-def http(name, qs):
+def http(name, qs, *, viewer=None):
     if name not in HTTP_ROUTES:
         return None
     if name == 'crankstatus.php' or name == 'cchallengerankquery.php' or (
             name in ('crankquery.php', 'ccharrankquery.php') and qs.get('rt', [''])[0] == '4'):
-        return _rank_http(name, qs)
+        return _rank_http(name, qs, viewer)
     empty = (dict(state=0, char_tank=[], msg='Không tìm thấy nhân vật.') if name == 'observechar.php'
              else [] if name == 'ctoppowertanklist.php'
              else dict(today_rank=0, yestoday_rank=0, total_rank=0) if name == 'ccharrankquery.php'
@@ -201,30 +201,36 @@ def http(name, qs):
     return json.dumps(result, ensure_ascii=False, separators=(',', ':')).encode('utf8'), 'application/json; charset=utf-8'
 
 
-def _rank_http(name, qs):
+def _rank_http(name, qs, viewer):
     """Public results only. Maintenance owns a short transaction, never combat."""
     result = dict(amount=0, rank=[])
     try:
-        with storage.connection(write=True) as db:
-            current = ranked_matches.maintain(db)
-            records = _characters(db)
-            found = _find(records, qs.get('char', [''])[0])
-            owner = found[0] if found else None
+        with storage.connection() as db:
+            db.execute('BEGIN')
+            current = ranked_matches.current_season(db)
+            caller = db.execute(
+                'SELECT c.profile_id,w.state FROM characters c JOIN worlds w ON w.profile_id=c.profile_id '
+                'WHERE c.username=?', (viewer,),
+            ).fetchone() if viewer else None
+            owner = caller[0] if caller else None
             requested = qs.get('season', ['current'])[0]
             season = current - 1 if requested == 'previous' else current
-            rows = ranked_matches.rank_list(db, season, owner=owner)
             if name == 'crankstatus.php':
-                result = ranked_matches.status(db, owner) if owner else dict(error='Không tìm thấy nhân vật.')
+                identity = qs.get('char', [''])[0]
+                allowed = caller is not None and identity in (str(owner), json.loads(caller[1])['char_uuid'])
+                result = (ranked_matches.status(db, owner, readonly=True) if allowed else
+                          dict(error='Không tìm thấy nhân vật.'))
             elif name == 'ccharrankquery.php':
-                own = next((r for r in rows if not r['is_bot'] and r['char_oid'] == owner), None)
-                result = dict(total_rank=own['char_rank'] if own else 0, today_rank=0, yestoday_rank=0)
+                rows = ranked_matches.rank_list(db, season, owner=owner, profile=owner) if owner else []
+                result = dict(total_rank=rows[0]['char_rank'] if rows else 0, today_rank=0, yestoday_rank=0)
             elif name == 'cchallengerankquery.php':
-                winners = [r for r in rows if r['challenger']]
+                winners = ranked_matches.rank_list(db, season, challengers=True, limit=10)
                 result = dict(amount=len(winners), datas=winners)
             else:
-                page = max(0, int(qs.get('p', ['0'])[0]))
+                page = min(10_000, max(0, int(qs.get('p', ['0'])[0])))
                 size = max(1, min(100, int(qs.get('limit', ['10'])[0])))
-                result = dict(amount=len(rows), rank=rows[page*size:(page+1)*size],
+                rows = ranked_matches.rank_list(db, season, owner=owner, limit=size, offset=page * size)
+                result = dict(amount=ranked_matches.rank_count(db, season, owner), rank=rows,
                               season_id=season, current_season=current)
     except (ValueError, TypeError, IndexError):
         result = dict(amount=0, rank=[])

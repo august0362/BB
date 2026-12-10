@@ -61,7 +61,8 @@ async function loadKeys(reset = false) {
       const card = node('div', null, `access-key-row${row.status === 'revoked' ? ' is-revoked' : ''}`);
       const info = node('div', null, 'access-key-info');
       const top = node('div', null, 'access-key-top');
-      const statusBadge = row.status === 'revoked'
+      const expired = row.expires_at && row.expires_at <= Date.now() / 1000;
+      const statusBadge = expired ? node('span', 'Đã hết hạn', 'badge badge-warn') : row.status === 'revoked'
         ? node('span', 'Đã thu hồi', 'badge badge-crit')
         : row.bound_username
           ? node('span', `Đã gắn · ${row.bound_username}`, 'badge badge-good')
@@ -69,10 +70,12 @@ async function loadKeys(reset = false) {
       top.append(node('strong', `${row.key_prefix}${row.label ? ` · ${row.label}` : ''}`, 'mono'), statusBadge);
       info.append(
         top,
-        node('span', `ID ${row.key_id} · Lần cuối: ${formatStamp(row.last_used_at)}`, 'small muted')
+        node('span', `ID ${row.key_id} · Lần cuối ${formatStamp(row.last_used_at)}`, 'small muted'),
+        node('span', `Hết hạn ${formatStamp(row.expires_at)}`, 'small muted')
       );
       const action = node('button', row.status === 'revoked' ? 'Mở lại' : 'Thu hồi', row.status === 'revoked' ? 'btn btn-good btn-sm' : 'btn btn-danger btn-sm');
       action.type = 'button';
+      action.hidden = expired && row.status === 'revoked';
       action.addEventListener('click', () => toggleKey(row));
       card.append(info, action);
       box.append(card);
@@ -91,12 +94,15 @@ async function issueKey() {
   if (state.busy || !state.authenticated || !core) return;
   const label = $('access-key-label').value.trim();
   const username = $('access-key-bind-user').value.trim();
+  const replace = $('access-key-replace').checked;
+  if (replace && (!username || !window.confirm(`Đổi mã truy cập và đăng xuất các phiên của ${username}?`))) return;
   state.busy = true;
   sync();
   message('Đang tạo Access Key…');
   try {
     const body = {label};
     if (username) body.username = username;
+    if (replace) body.replace = true;
     const reply = await core.api('access_keys/issue', {method: 'POST', body});
     const record = reply.key_record;
     state.lastKey = record.key || '';
@@ -104,6 +110,7 @@ async function issueKey() {
     $('access-key-created').hidden = !state.lastKey;
     $('access-key-label').value = '';
     $('access-key-bind-user').value = '';
+    $('access-key-replace').checked = false;
     message(record.bound_username
       ? `Đã tạo Access Key gắn cho ${record.bound_username}. Sao chép ngay vì key chỉ hiện một lần.`
       : 'Đã tạo Access Key mới. Sao chép ngay vì key chỉ hiện một lần.');

@@ -1,5 +1,6 @@
 """Shared mode strategy and tank policies driven by delayed observations."""
 from bangbang.engine.viewers import human, private
+from bangbang.engine import battle_recap
 import heapq
 import math
 import struct
@@ -288,7 +289,12 @@ def _visible_kind(arena,observer,target,now,*,navigation=False):
     if observer.info.get('base_robot') and target.info.get('npc_template') and not (target.info.get('base_robot') or turret):return None
     if target.info.get('map_object') and not (turret or barrier):return None
     if turret and target.turret_locked():return None
-    if not target.alive or target.camp==observer.camp or target.is_untargetable():return None
+    if not target.alive or target.is_untargetable():return None
+    if getattr(arena, 'entertainment_mode', None) == 'happy':
+        from bangbang.gameplay.modes.entertainment.bot_objectives import is_entertainment_enemy
+        if not is_entertainment_enemy(arena, observer, target):return None
+    elif target.camp==observer.camp:
+        return None
     types=target.buff_types(now)
     if 26 in types and 32 not in types:return None
     return turret,barrier
@@ -341,7 +347,7 @@ def _mobile_actors(arena):
 def observe(arena,actor,brain,now):
     previous={o['id']:o for o in brain.get('observations',[])}
     tanks, obs_targets = _mobile_actors(arena)
-    scouts=[actor] if (actor.info.get('robo') or actor.info.get('base_robot') or actor.info.get('mascot') or actor.info.get('map_spider')) else [a for a in tanks if a.alive and a.camp==actor.camp and not a.info.get('npc_template')]
+    scouts=[actor] if (getattr(arena, 'entertainment_mode', None) == 'happy' or actor.info.get('robo') or actor.info.get('base_robot') or actor.info.get('mascot') or actor.info.get('map_spider')) else [a for a in tanks if a.alive and a.camp==actor.camp and not a.info.get('npc_template')]
     # Only this observation: no cast/tick intervenes, and no position cache is
     # shared with the next bot or retained across damage, movement or stealth.
     scouts=[(a,a.position_at(now)) for a in scouts]
@@ -596,6 +602,7 @@ def _native_perform(arena,actor,slot,dest,target,now):
     if slot==4:
         from bangbang.gameplay.modifiers import guild_combat
         arena.damage_context=(actor.id,actor.generation,0,arena.new_id(2));arena.current_slot=slot
+        arena.recap_action=battle_recap.action(actor,slot)
         try:
             stealth=actor.buff_versions.get(510501)
             packets=guild_combat.cast(actor,dest,target,now)
@@ -606,7 +613,7 @@ def _native_perform(arena,actor,slot,dest,target,now):
                 for buff in (358902,30105):
                     if actor.has_buff(buff,now):packets+=actor.remove_buff(buff,now)
             return packets
-        finally:arena.damage_context=None;arena.current_slot=None
+        finally:arena.damage_context=None;arena.current_slot=None;arena.recap_action=None
     ai05=actor.info['tank_id'] in bot_ai05.TANKS
     ai06=actor.info['tank_id'] in bot_ai06.TANKS
     ai07=actor.info['tank_id'] in bot_ai07.TANKS
@@ -638,6 +645,7 @@ def _native_perform(arena,actor,slot,dest,target,now):
         _, cooldown = actor.r_action(now)
     if not repeat and cooldown > now:return []
     arena.damage_context=(actor.id,actor.generation,0,arena.new_id(2));arena.current_slot=slot
+    arena.recap_action=battle_recap.action(actor,slot)
     try:
         packets=actor.cast(slot,actor.position_at(now),dest,target,now)
         if packets:
@@ -645,7 +653,7 @@ def _native_perform(arena,actor,slot,dest,target,now):
             if actor.has_buff(358902,now):packets+=actor.remove_buff(358902,now)
             if actor.has_buff(30105,now):packets+=actor.remove_buff(30105,now)
         return packets
-    finally:arena.damage_context=None;arena.current_slot=None
+    finally:arena.damage_context=None;arena.current_slot=None;arena.recap_action=None
 
 
 def support(arena,actor,allies,seen,now,brain=None,recovering=False):
@@ -876,6 +884,12 @@ def decide(arena,actor,brain,seen,now):
     elif arena.geometry.id==1 and not recovering and not tanks:
         from bangbang.gameplay.maps.maya_map import goal
         objective=goal(arena,actor,nearby,now)
+    elif getattr(arena, 'entertainment_mode', None) == 'happy' and not recovering:
+        from bangbang.gameplay.modes.entertainment.bot_objectives import happy_goal
+        objective=happy_goal(arena, actor, now)
+    elif getattr(arena, 'entertainment_mode', None) == 'fireball':
+        from bangbang.gameplay.modes.entertainment.bot_objectives import fireball_goal
+        objective=fireball_goal(arena, actor, now)
     if arena.geometry.id==34 and not recovering and not tanks:
         objective=('clear_path',advance_goal(arena,actor,brain,now))
     if arena.geometry.id==35 and not recovering and not tanks:
@@ -1243,6 +1257,9 @@ def tick(arena,now):
                 bot_execution.prepare(arena,actor,brain,seen,now)
             else:
                 packets+=decide(arena,actor,brain,seen,now)
+            if getattr(arena, 'entertainment_mode', None) == 'fireball' and not arena.pk['finished']:
+                from bangbang.gameplay.modes.entertainment.bot_objectives import fireball_cast_step
+                packets+=fireball_cast_step(arena, actor, seen, now)
             if actor.info.get('guild') and actor.info.get('bot_loadout_version'):
                 from bangbang.ai.elite.guild_ai import decide as guild_decide
                 packets+=guild_decide(arena,actor,brain,seen,now)

@@ -5,6 +5,8 @@ const MAX_BULK = 50;
 const LABELS = {
   create: 'Tạo tài khoản',
   password: 'Đổi mật khẩu',
+  reset_email: 'Gửi email đặt lại mật khẩu',
+  revoke_sessions: 'Thu hồi phiên đăng nhập',
   ban: 'Khóa tài khoản (Ban)',
   unban: 'Gỡ khóa tài khoản (Unban)',
   delete: 'Xóa mềm (giữ dữ liệu)',
@@ -217,9 +219,10 @@ function formMode() {
   const bulk = isBulkMode();
   const actionSelect = $('account-action');
   for (const opt of actionSelect.options) {
-    if (opt.value === 'create' || opt.value === 'password') {
+    if (['create', 'password', 'revoke_sessions'].includes(opt.value)) {
       opt.disabled = bulk;
     }
+    if (opt.value === 'reset_email') opt.disabled = bulk || !state.selected?.email_verified;
   }
   if (bulk && !BULK_ACTIONS.has(actionSelect.value)) {
     actionSelect.value = defaultActionForRows([...state.selectedMap.values()]);
@@ -244,11 +247,14 @@ function formMode() {
   } else if (!create && state.selected) {
     $('account-username').value = state.selected.username;
     const tag = state.selected.deleted ? 'Đã xóa mềm' : state.selected.banned ? `Đang bị Ban (${state.selected.ban_reason || ''})` : 'Đang hoạt động';
-    $('account-selected').textContent = `${state.selected.name || 'Chưa tạo nhân vật'} · ${state.selected.profile_id === null ? 'Chưa có ID nhân vật' : `ID ${state.selected.profile_id}`} · ${tag}`;
+    const email = state.selected.email ? `${state.selected.email} (${state.selected.email_verified ? 'đã xác minh' : 'chờ xác minh'})` : 'Chưa liên kết email';
+    $('account-selected').textContent = `${state.selected.name || 'Chưa tạo nhân vật'} · ${state.selected.profile_id === null ? 'Chưa có ID nhân vật' : `ID ${state.selected.profile_id}`} · ${tag} · ${email}`;
   } else if (create) {
     $('account-selected').textContent = 'Chỉ tạo tài khoản đăng nhập mới, không cấp thêm đồ hoặc tiền.';
   }
   renderSelection();
+  $('account-details').hidden = !state.selected || bulk || !state.authenticated;
+  if ($('account-details').hidden) $('account-details').open = false;
   sync();
 }
 
@@ -305,11 +311,36 @@ function selectAccount(row) {
     return;
   }
   state.selected = {...row};
+  $('account-details').open = false;
   wipeSecrets();
   if ($('account-bulk-results')) $('account-bulk-results').hidden = true;
   $('account-action').value = defaultActionForRows([row]);
   formMode();
 }
+
+$('account-details')?.addEventListener('toggle', async event => {
+  if (!event.target.open || !state.selected || !state.authenticated) return;
+  const username = state.selected.username;
+  const output = $('account-detail-data');
+  output.textContent = 'Đang tải hồ sơ…';
+  try {
+    const result = await core.api(`accounts/detail?${new URLSearchParams({username})}`);
+    if (state.selected?.username !== username || !event.target.open) return;
+    output.replaceChildren(
+      node('p', `${result.tanks.length} tank · ${Object.keys(result.inventory).length} ngăn đồ · ${result.matches.length} trận gần đây`),
+    );
+    for (const [label, data] of [['Tiền tệ', result.currencies], ['Tiến độ', result.progression],
+      ['Tank', result.tanks], ['Kho và skin', result.inventory], ['Lịch sử trận', result.matches]]) {
+      const section = node('details');
+      const pre = node('pre', JSON.stringify(data, null, 2));
+      pre.style.cssText = 'max-height:20rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
+      section.append(node('summary', label), pre);
+      output.append(section);
+    }
+  } catch (error) {
+    if (state.selected?.username === username) output.textContent = error.message;
+  }
+});
 
 function selectCurrentPage() {
   if (blocked() || !state.pageRows.length) return;

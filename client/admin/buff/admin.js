@@ -20,6 +20,8 @@ const PAGE_META = {
   system: ['Điều khiển Server & Log', 'Chế độ bảo trì (Server OFF), thông số hệ thống và ghi log chẩn đoán.'],
 };
 
+let unlockKeyPath = '';
+
 const state = {
   csrf: '',
   authenticated: false,
@@ -112,7 +114,7 @@ async function api(path, {method = 'GET', body, timeout = 15000} = {}) {
     catch { throw new ApiError('Server không trả về dữ liệu quản trị hợp lệ.', response.status, 'invalid_response'); }
     if (!response.ok || data.ok !== true) {
       const error = new ApiError(data.error?.message || `Yêu cầu bị từ chối (${response.status}).`, response.status, data.error?.code || 'rejected', data.error);
-      if (response.status === 401) {
+      if (response.status === 401 && error.code !== 'unlock_failed') {
         state.csrf = '';
         setAuthenticated(false);
         message('Phiên quản trị hết hạn. Mở khóa lại; yêu cầu đang chờ vẫn giữ nguyên.', true, 'unlock-message');
@@ -184,7 +186,7 @@ function syncControls() {
   }
   if ($('recipient-select-page')) $('recipient-select-page').disabled = locked() || !state.recipientPageRows.length;
   if ($('recipient-clear-selection')) $('recipient-clear-selection').disabled = locked() || !state.recipients.size;
-  $('preview-button').disabled = locked() || !state.recipients.size || !state.cart.size;
+  $('preview-button').disabled = locked() || !state.recipients.size;
   $('preview-button').textContent = state.previewing ? 'Đang kiểm tra…' : 'Kiểm tra trước khi gửi →';
   const canSendSingle = !!state.preview?.can_send && (!state.intent || !!state.preview?.retry);
   const canSendBulk = !!state.bulkPreview?.can_send && !state.intent;
@@ -225,7 +227,7 @@ function validIntent(value) {
     || !text(value.preview_token, 512, 512, true) || !keys(value.recipient, ['id', 'name'])
     || !integer(value.recipient.id, 0xffffffff) || !text(value.recipient.name, 128, 512, true)
     || !text(value.subject, 80, 240, true) || !text(value.body, 2000, 6000)
-    || !Array.isArray(value.rewards) || value.rewards.length < 1 || value.rewards.length > 16) return false;
+    || !Array.isArray(value.rewards) || value.rewards.length > 16) return false;
   const seen = new Set();
   return value.rewards.every(row => {
     if (!keys(row, ['kind', 'id', 'quantity']) || !integer(row.quantity, 0x7fffffff)) return false;
@@ -623,7 +625,7 @@ function renderCart() {
     line.append(name, input, remove);
     box.append(line);
   }
-  if (!state.cart.size) box.append(node('p', 'Chọn vật phẩm hoặc tiền tệ ở kho để thêm vào thư.', 'empty'));
+  if (!state.cart.size) box.append(node('p', 'Thư có thể gửi riêng hoặc đính kèm vật phẩm và tiền tệ.', 'empty'));
   syncControls();
 }
 
@@ -632,7 +634,7 @@ function payload() {
   const subject = $('subject').value.trim(), body = $('body').value.trim();
   if (!subject || subject.length > 80 || utf8(subject) > 240) throw new Error('Tiêu đề cần 1–80 ký tự.');
   if (body.length > 2000 || utf8(body) > 6000) throw new Error('Lời nhắn tối đa 2000 ký tự.');
-  if (!state.recipients.size || !state.cart.size) throw new Error('Chọn ít nhất một người nhận và một phần quà.');
+  if (!state.recipients.size) throw new Error('Chọn ít nhất một người nhận.');
   const rewards = [...state.cart.values()].map(({kind, id, quantity}) => ({kind, id, quantity}));
   if (state.recipients.size === 1) {
     const rec = [...state.recipients.values()][0];
@@ -811,7 +813,7 @@ $('menu-toggle')?.addEventListener('click', () => {
 
 $('unlock-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const input = $('secret'), secret = input.value;
+  const input = $('secret'), secret = input.value.trim();
   input.value = ''; input.type = 'password';
   if ($('unlock-toggle-vis')) { $('unlock-toggle-vis').textContent = 'Hiện'; $('unlock-toggle-vis').setAttribute('aria-pressed', 'false'); }
   $('unlock-submit').disabled = true;
@@ -825,11 +827,33 @@ $('unlock-form').addEventListener('submit', async event => {
     renderPending();
     await Promise.all([ensureCurrencyRows(), loadRecipients(true), loadCatalog(true)]);
   } catch (error) {
-    message(error.message, true, 'unlock-message');
+    const hint = error.code === 'unlock_failed' && unlockKeyPath
+      ? ' Dùng khóa trong tệp được ghi bên dưới.'
+      : '';
+    message(error.message + hint, true, 'unlock-message');
   } finally {
     $('unlock-submit').disabled = false;
   }
 });
+
+async function loadUnlockContext() {
+  try {
+    const response = await fetch('/health', {cache: 'no-store', signal: AbortSignal.timeout(3000)});
+    if (!response.ok) return;
+    const health = await response.json();
+    if (health.service !== 'bangbang-admin') return;
+    const online = health.managed_game === true;
+    const mode = online ? 'Máy chủ online · Qua SSH' : 'Game thử trên máy';
+    unlockKeyPath = 'data\\admin_buff.key';
+    $('unlock-mode').textContent = mode;
+    document.title = `Bang Bang Control · ${mode}`;
+    $('unlock-key-instructions').textContent = 'Mỗi lần chạy run_admin.bat, hãy mở lại tệp này để lấy khóa mới.';
+    $('unlock-key-path').textContent = unlockKeyPath;
+    $('unlock-key-path').hidden = false;
+  } catch {
+    // The generic instructions remain available if the health check is unreachable.
+  }
+}
 
 $('unlock-toggle-vis')?.addEventListener('click', () => {
   const input = $('secret'), btn = $('unlock-toggle-vis');
@@ -917,6 +941,7 @@ globalThis.bbAdminAccessKeys?.connect({
   selectTab(initialTab);
 }
 restoreIntent();
+void loadUnlockContext();
 try {
   const result = await api('session');
   if (!result.enabled) {

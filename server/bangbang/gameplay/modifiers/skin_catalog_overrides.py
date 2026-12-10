@@ -111,7 +111,29 @@ def effective_settings(support, effects):
         if str(exterior) not in maps:
             maps[str(exterior)] = deepcopy(_EXPECTED_MAPS[exterior])
     # 865 has no separate skill/buff/scene/NPC mapping in the source.
-    return skin_catalog_m35.effective_settings(*skin_catalog_m34.effective_settings(result, maps))
+    support, maps = skin_catalog_m35.effective_settings(*skin_catalog_m34.effective_settings(result, maps))
+    return support, _with_wukong_rework(maps)
+
+
+# Wukong rework: the clone skill (310251) and the Linh Hau stack buff (310151)
+# are new canonical IDs. Skin 10691 has its own presentation copies in the
+# client catalog (611251/611151); add only those two pairs to its static map.
+WUKONG_REWORK_EFFECTS = {(10000036, 10691): {'skill': {'310251': 611251}, 'buff': {'310151': 611151}}}
+
+
+def _with_wukong_rework(maps):
+    maps = deepcopy(maps)
+    for (tank, exterior), extra in WUKONG_REWORK_EFFECTS.items():
+        spec = maps.get(str(exterior))
+        if not isinstance(spec, dict) or spec.get('tank') != tank:
+            continue  # Skin not mapped on this database: keep base IDs.
+        for kind, pairs in extra.items():
+            group = spec.setdefault(kind, {})
+            for base, shown in pairs.items():
+                if group.get(base, shown) != shown:
+                    raise ValueError(f'Wukong: ánh xạ skin {exterior} {kind} {base} khác nguồn đã kiểm.')
+                group[base] = shown
+    return maps
 
 
 def item_matches(template_id, tank, exterior):
@@ -135,8 +157,8 @@ def load(db):
     for (tank, exterior), items in APPROVED_ITEMS.items():
         for item in sorted(items):
             row = db.execute(
-                'SELECT nType,nContType,iReuseA,iReuseB FROM client_ItemTemplate_table '
-                'WHERE nItemId=? ORDER BY _ordinal DESC LIMIT 1', (str(item),)).fetchone()
+                'SELECT "nType","nContType","iReuseA","iReuseB" FROM "client_ItemTemplate_table" '
+                'WHERE "nItemId"=? ORDER BY _ordinal DESC LIMIT 1', (str(item),)).fetchone()
             if row is None or tuple(str(v) for v in row) != ('29', '6', str(tank), str(exterior)):
                 raise ValueError(f'M33: vật phẩm skin {item} khác nguồn đã kiểm.')
     skin_catalog_m34.validate_source_rows(db)

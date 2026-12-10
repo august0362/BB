@@ -51,8 +51,8 @@ def apply(state, payload, db):
                 raise ValueError('Bạn chưa sở hữu vòng sáng này.')
             if not any(item.get('life_time', 0) == 0 for item in items):
                 raise ValueError('Hiện chỉ hỗ trợ trang bị vòng sáng vĩnh viễn.')
-            item = db.execute('SELECT nType,nContType,iReuseA FROM client_ItemTemplate_table '
-                              'WHERE nItemId=? ORDER BY _ordinal DESC LIMIT 1', (str(halo),)).fetchone()
+            item = db.execute('SELECT "nType","nContType","iReuseA" FROM "client_ItemTemplate_table" '
+                              'WHERE "nItemId"=? ORDER BY _ordinal DESC LIMIT 1', (str(halo),)).fetchone()
             if not item or tuple(map(int, item[:2])) != (55, 9):
                 raise ValueError('Dữ liệu vòng sáng không hợp lệ.')
         record['halo_id'] = halo

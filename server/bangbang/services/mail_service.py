@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import queue
 import re
 import struct
@@ -94,7 +95,12 @@ def _initialize_receipts(db):
     rollback does not restore deleted letters: an old M35 retry for a removed
     letter hits the retained UNIQUE receipt and rolls back without a new gift.
     """
-    existing = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='offline_mail_send_v1'").fetchone()
+    if getattr(db, 'backend', None) == 'postgresql':
+        if not db.execute("SELECT 1 FROM pg_trigger WHERE tgrelid='offline_mail_send_v1'::regclass "
+                          "AND tgname='offline_mail_send_v1_metadata' AND tgenabled='O'").fetchone():
+            raise RuntimeError('Required PostgreSQL mail receipt trigger missing')
+        return
+    existing = storage.table_exists(db, 'offline_mail_send_v1')
     modern = False
     if existing:
         columns = {r['name']: r for r in db.execute('PRAGMA table_info(offline_mail_send_v1)')}
@@ -235,6 +241,15 @@ def notify(profile_id):
             pass
 
 
+def notify_from_admin(profile_id):
+    socket_path = os.environ.get('BB_GAME_CONTROL_SOCKET')
+    if socket_path:
+        from bangbang.network.control_channel import request_control
+        request_control(socket_path, '/mail', {'profile_id': profile_id})
+    else:
+        notify(profile_id)
+
+
 def recipient(db, ident, expected_name=None):
     row = db.execute('SELECT c.profile_id,c.username,w.state FROM characters c '
                      'JOIN worlds w ON w.profile_id=c.profile_id WHERE c.profile_id=?', (ident,)).fetchone()
@@ -284,13 +299,15 @@ def canonical(payload):
             raise RewardError('text_invalid', 'Tiêu đề tối đa 80 ký tự/240 byte; nội dung tối đa 2000 ký tự/6000 byte.')
         values[field] = value
     rewards = payload['rewards']
-    if not isinstance(rewards, list) or not 1 <= len(rewards) <= mail_rewards.MAX_ROWS:
-        raise RewardError('rewards_invalid', 'Mỗi thư cần từ 1 đến 16 dòng quà.')
+    if not isinstance(rewards, list) or len(rewards) > mail_rewards.MAX_ROWS:
+        raise RewardError('rewards_invalid', 'Mỗi thư có tối đa 16 dòng quà.')
     normalized, seen = [], set()
     for row in rewards:
         if not isinstance(row, dict) or set(row) != {'kind', 'id', 'quantity'}:
             raise RewardError('rewards_invalid', 'Dòng quà cần đúng kind, id, quantity.')
         kind, ident, amount = row['kind'], row['id'], row['quantity']
+        if kind == 'currency' and isinstance(ident, str):
+            ident = {'gold': 'cash', 'diamond': 'golden', 'diamonds': 'golden'}.get(ident, ident)
         if (kind not in ('currency', 'tank', 'item') or type(amount) is not int or not 1 <= amount <= mail_rewards.MAX_INT or
                 kind == 'currency' and (not isinstance(ident, str) or ident not in mail_rewards.CURRENCIES) or
                 kind != 'currency' and (type(ident) is not int or not 1 <= ident <= 0xffffffff)):
@@ -311,8 +328,8 @@ def digest(payload):
 def preview(db, payload):
     payload = canonical(payload)
     target = recipient(db, payload['recipient']['id'], payload['recipient']['name'])
-    available = mail_rewards.catalog(db)
-    rewards = mail_rewards.normalize(payload['rewards'], available)
+    available = mail_rewards.catalog(db) if payload['rewards'] else {}
+    rewards = mail_rewards.normalize(payload['rewards'], available) if payload['rewards'] else []
     warnings = []
     protected = db.execute('SELECT COUNT(*) FROM offline_mail_v1 WHERE profile_id=? AND claimed_at IS NULL',
                            (target['id'],)).fetchone()[0]
@@ -321,7 +338,8 @@ def preview(db, payload):
             'Hòm thư đã đầy thư chưa nhận quà (tối đa 30 thư). Nhận quà và dọn thư trước khi gửi thêm; quà cũ được giữ nguyên.',
             dict(capacity=MAIL_CAPACITY, unclaimed=protected)).envelope())
     try:
-        mail_rewards.plan(db, target['id'], rewards, available)
+        if rewards:
+            mail_rewards.plan(db, target['id'], rewards, available)
     except RewardError as exc:
         warnings.append(exc.envelope())
     return dict(recipient=target, subject=payload['subject'], body=payload['body'],
@@ -354,8 +372,8 @@ def canonical_bulk(payload):
 
 def bulk_preview(db, payload):
     payload = canonical_bulk(payload)
-    available = mail_rewards.catalog(db)
-    resolved_rewards = mail_rewards.normalize(payload['rewards'], available)
+    available = mail_rewards.catalog(db) if payload['rewards'] else {}
+    resolved_rewards = mail_rewards.normalize(payload['rewards'], available) if payload['rewards'] else []
     items = []
     eligible_count = 0
     for rec in payload['recipients']:
@@ -455,7 +473,8 @@ def send(db, payload, request_id, *, proof_checked=False):
 
 
 def counts(db):
-    row = db.execute('SELECT SUM(read_at IS NULL),SUM(claimed_at IS NULL) '
+    row = db.execute('SELECT COUNT(CASE WHEN read_at IS NULL THEN 1 END),'
+                     "COUNT(CASE WHEN claimed_at IS NULL AND rewards<>'[]' THEN 1 END) "
                      'FROM offline_mail_v1 WHERE profile_id=?', (storage.profile_id(),)).fetchone()
     return dict(unread=int(row[0] or 0), pending=int(row[1] or 0))
 
@@ -530,10 +549,12 @@ def _mail(db, ident):
 
 
 def detail(row):
+    rewards = json.loads(row['rewards'])
     return dict(id=row['id'], recipient=json.loads(row['recipient']), subject=row['subject'],
-                body=row['body'], sender=SENDER, rewards=json.loads(row['rewards']),
+                body=row['body'], sender=SENDER, rewards=rewards,
                 created_at=row['created_at'], read=row['read_at'] is not None,
-                claimed=row['claimed_at'] is not None, claimed_at=row['claimed_at'],
+                                       claimed=row['claimed_at'] is not None or row['rewards'] == '[]',
+                                       claimed_at=row['claimed_at'],
                 expires_at=row['claimed_at'] + CLAIM_RETENTION_SECONDS if row['claimed_at'] is not None else None,
                 claim_policy='all_or_nothing')
 
@@ -598,8 +619,9 @@ def apply(state, body, db):
                 _require_lobby(state)
                 response.update(mail_id=row['id'], deleted=_delete_rows(db, [row], now), removed=True)
             else:
+                text_only = row['rewards'] == '[]'
                 if action == 'claim':
-                    if row['claimed_at'] is not None:
+                    if row['claimed_at'] is not None or text_only:
                         response['already_claimed'] = True
                     else:
                         _require_lobby(state)
@@ -614,6 +636,11 @@ def apply(state, body, db):
                         db.execute('UPDATE offline_mail_send_v1 SET claimed_at=? WHERE mail_id=? AND profile_id=?',
                                    (now, row['id'], storage.profile_id()))
                         response['already_claimed'] = False
+                if text_only and row['claimed_at'] is None:
+                    db.execute('UPDATE offline_mail_v1 SET claimed_at=? WHERE id=? AND profile_id=?',
+                               (now, row['id'], storage.profile_id()))
+                    db.execute('UPDATE offline_mail_send_v1 SET claimed_at=? WHERE mail_id=? AND profile_id=?',
+                               (now, row['id'], storage.profile_id()))
                 db.execute('UPDATE offline_mail_v1 SET read_at=COALESCE(read_at,?) WHERE id=? AND profile_id=?',
                            (now, row['id'], storage.profile_id()))
                 current = _mail(db, row['id'])

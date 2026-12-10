@@ -25,6 +25,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from bangbang.application.logging_config import get_logger
 from bangbang.application.paths import (
+    ADMIN_KEY,
     ADMIN_WEB_DIR,
     CLIENT_DIST_DIR,
     HTML5_ASSETS_DIR,
@@ -331,6 +332,7 @@ class AdminHandler(SimpleHTTPRequestHandler):
                 'ok': True,
                 'service': 'bangbang-admin',
                 'instance': getattr(self.server, 'admin_instance', ''),
+                'managed_game': getattr(self.server, 'admin_backend', None) is not None,
             })
         if path.startswith(('/rez/', '/html5/assets', '/organized-assets/', '/custom-tanks/')):
             return self._serve_readonly_image(self._resolve_image_route(path), head_only=False)
@@ -365,8 +367,9 @@ class AdminHandler(SimpleHTTPRequestHandler):
 class AdminServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
-    def __init__(self, server_address, handler_class, *, instance: str = ''):
+    def __init__(self, server_address, handler_class, *, instance: str = '', admin_backend=None):
         self.admin_instance = instance
+        self.admin_backend = admin_backend
         super().__init__(server_address, handler_class)
 
     def handle_error(self, request, client_address):
@@ -379,41 +382,51 @@ def create_admin_server(
     database: Path | None = None,
     admin_key_path: Path | None = None,
     instance: str | None = None,
+    admin_backend=None,
+    rotate_admin_key: bool = False,
 ) -> tuple[AdminServer, Path]:
     if database is not None:
         os.environ['BB_DATABASE'] = str(Path(database).resolve())
         storage._resolved_database.cache_clear()
-    key_path = admin_routes.enable(admin_key_path)
-    server_telemetry.initialize()
     inst = instance if instance is not None else uuid.uuid4().hex
-    httpd = AdminServer(('127.0.0.1', int(port)), AdminHandler, instance=inst)
+    httpd = AdminServer(('127.0.0.1', int(port)), AdminHandler, instance=inst, admin_backend=admin_backend)
+    try:
+        key_path = admin_routes.enable(admin_key_path, initialize_database=admin_backend is None, rotate=rotate_admin_key)
+        if admin_backend is None:
+            server_telemetry.initialize()
+    except BaseException:
+        httpd.server_close()
+        raise
     return httpd, key_path
 
 
-def main(argv=None) -> int:
+def main(argv=None, *, admin_backend=None, rotate_admin_key: bool = False) -> int:
     parser = argparse.ArgumentParser(description='BangBang Web Admin Control')
     parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--stop', action='store_true', help='Dừng Web Admin Control đang chạy')
     parser.add_argument('--database', type=Path, default=ROOT / 'data/bangbang.sqlite3')
     parser.add_argument('--state-dir', type=Path, default=ROOT / 'runtime/state')
-    parser.add_argument('--admin-key', type=Path, default=ROOT / 'data/admin_buff.key')
+    parser.add_argument('--admin-key', type=Path, default=ADMIN_KEY)
     args = parser.parse_args(argv)
     os.chdir(ROOT)
     state_dir = args.state_dir.resolve()
     if args.stop:
         return stop_running_admin(state_dir)
 
-    database = args.database.resolve()
-    if not database.is_file():
+    database = None if admin_backend is not None else args.database.resolve()
+    if database is not None and not database.is_file():
         raise RuntimeError('Thiếu database. Kiểm tra lại đường dẫn --database.')
-    os.environ['BB_DATABASE'] = str(database)
     os.environ['BB_STATE_DIR'] = str(state_dir)
     storage._resolved_database.cache_clear()
 
     ready_file = state_dir / 'admin_ready.json'
+    if rotate_admin_key and ready_file.is_file() and stop_running_admin(state_dir):
+        return 1
     with admin_lock(state_dir) as acquired:
         if not acquired:
+            if rotate_admin_key:
+                raise RuntimeError('Bảng quản trị đang được mở ở cửa sổ khác. Chạy lại run_admin.bat.')
             try:
                 existing = json.loads(ready_file.read_text(encoding='utf-8'))
             except (OSError, ValueError):
@@ -434,8 +447,10 @@ def main(argv=None) -> int:
         httpd, key_path = create_admin_server(
             port=port,
             database=database,
-            admin_key_path=args.admin_key.resolve(),
+            admin_key_path=args.admin_key,
             instance=instance,
+            admin_backend=admin_backend,
+            rotate_admin_key=rotate_admin_key,
         )
         base = f'http://127.0.0.1:{httpd.server_address[1]}'
         ready_file.write_text(

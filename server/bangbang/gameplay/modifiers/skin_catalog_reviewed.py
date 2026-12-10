@@ -159,7 +159,7 @@ def effective_settings(support, effects):
 
 
 def _read_item(db, ident):
-    cursor=db.execute('SELECT * FROM client_ItemTemplate_table WHERE nItemId=? '
+    cursor=db.execute('SELECT * FROM "client_ItemTemplate_table" WHERE "nItemId"=? '
                       'ORDER BY _ordinal DESC LIMIT 1',(str(ident),))
     row=cursor.fetchone()
     return dict(zip((d[0] for d in cursor.description),row)) if row is not None else None
@@ -177,14 +177,14 @@ def _validated_overrides(db):
     for exterior in NEW_EXTERIORS:
         for table,key in (('client_TankExternalTemplate_table','nId'),
                           ('client_TankSkinAttrTemplate_table','nID')):
-            if db.execute(f'SELECT 1 FROM {table} WHERE {key}=? LIMIT 1',(str(exterior),)).fetchone():
+            if db.execute(f'SELECT 1 FROM "{table}" WHERE "{key}"=? LIMIT 1',(str(exterior),)).fetchone():
                 raise ValueError(f'M35: mã ngoại hình {exterior} đã có dữ liệu ngoài bản đã kiểm.')
     for exterior,parts in ALIAS_COMPONENTS.items():
-        row=db.execute('SELECT nCrenelId,nBodyId FROM client_TankExternalTemplate_table '
-                       'WHERE nId=? ORDER BY _ordinal DESC LIMIT 1',(str(exterior),)).fetchone()
+        row=db.execute('SELECT "nCrenelId","nBodyId" FROM "client_TankExternalTemplate_table" '
+                       'WHERE "nId"=? ORDER BY _ordinal DESC LIMIT 1',(str(exterior),)).fetchone()
         if row is None or tuple(str(v) for v in row) != tuple(str(v) for v in parts):
             raise ValueError(f'M35: hình học skin {exterior} khác nguồn đã kiểm.')
-        if db.execute('SELECT 1 FROM client_TankSkinAttrTemplate_table WHERE nID=? LIMIT 1',
+        if db.execute('SELECT 1 FROM "client_TankSkinAttrTemplate_table" WHERE "nID"=? LIMIT 1',
                       (str(exterior),)).fetchone():
             raise ValueError(f'M35: thuộc tính skin {exterior} khác nguồn đã kiểm.')
     templates={}

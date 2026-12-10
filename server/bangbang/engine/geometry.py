@@ -9,6 +9,8 @@ from bangbang.persistence.storage import database_path, setting
 from bangbang.persistence.template_repo import table_row
 from bangbang.native.accel import create_index
 
+WALK_DIRECTIONS = ((0,-1),(1,-1),(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1))
+
 
 @lru_cache(maxsize=8)
 def _definition(database, map_id):
@@ -21,6 +23,10 @@ def _definition(database, map_id):
                     spawns={'1':[(444,612)],'2':[(780,804)]},
                     respawns={'1':[(444,612)],'2':[(780,804)]},npcs=[],robos=[])
     from bangbang.gameplay.modes.pve.pve_catalog import MAPS as PVE_MAPS
+    from bangbang.gameplay.modes.entertainment.catalog import ENTERTAINMENT_MAP_IDS
+    if map_id in ENTERTAINMENT_MAP_IDS:
+        from bangbang.gameplay.modes.entertainment.maps import geometry_for_map
+        return geometry_for_map(map_id)
     if map_id not in (1,4,7,9,10,12,14,17,18,19,20,21,30,40,34,35,36,37,50,70,169,170)+PVE_MAPS:
         raise ValueError(f'Map {map_id} chưa có luật server; hãy chọn một map đã mở trong thiết lập trận bot.')
     return setting(f'battle_map_{map_id}')
@@ -104,7 +110,8 @@ class BattleMap:
 
     def clamp_tank_position(self,pos):
         l,t,r,b = self.bounds
-        return round(min(r,max(l,pos[0]))),round(min(b,max(t,pos[1])))
+        return (min(math.floor(r),max(math.ceil(l),round(pos[0]))),
+                min(math.floor(b),max(math.ceil(t),round(pos[1]))))
 
     def in_playable_region(self,pos):
         """Explicit exterior guard only; bounds/terrain keep their own rules."""
@@ -131,12 +138,14 @@ class BattleMap:
         dest=self.clamp_tank_position(point_at(start,dest,fraction))
         return self._clip_playable_motion(start,dest)
 
-    def clear_tank_landing(self,start,dest,water=()):
+    def clear_tank_landing(self,start,dest,water=(),*,through_water=False):
         dest = self._clip_playable_motion(start,tuple(round(v) for v in dest))
         landing_walls=self.movement_walls+self._playable_exterior
+        if through_water:
+            landing_walls+=tuple(water)
         for _ in landing_walls:
             blocked = [r for r in landing_walls if rect_contact(dest,dest,(r,),35.999) is not None]
-            if not blocked:return self._mobile_tank_landing(start,dest,water)
+            if not blocked:return self._mobile_tank_landing(start,dest,water,through_water=through_water)
             fraction=min(rect_contact(start,dest,(r,),36) for r in blocked)
             if fraction<=0:return tuple(round(v) for v in start)
             edge=point_at(start,dest,fraction)
@@ -144,7 +153,7 @@ class BattleMap:
                        for v,a,z in zip(edge,start,dest))
         return tuple(round(v) for v in start)
 
-    def _mobile_tank_landing(self,start,dest,water=()):
+    def _mobile_tank_landing(self,start,dest,water=(),*,through_water=False):
         """A clear landing must leave at least one ordinary 24px exit.
 
         A 72px pocket between walls can fit the body exactly, yet leave no
@@ -155,11 +164,7 @@ class BattleMap:
         The rare fallback tests at most ceil(max(abs(dest-start))) positions,
         bounded by this map's tank bounds; ordinary landings need one exit.
         """
-        directions=((-1,-1),(0,-1),(1,-1),(1,0),(1,1),(0,1),(-1,1),(-1,0))
-        def mobile(pos):
-            return any(self.can_walk_step(pos,(pos[0]+24*x,pos[1]+24*y),water)
-                       for x,y in directions)
-        if mobile(dest):return dest
+        if self.has_walk_exit(dest,water):return dest
         start=self.clamp_tank_position(start)
         steps=max(1,math.ceil(max(abs(b-a) for a,b in zip(start,dest))))
         previous=dest
@@ -168,8 +173,8 @@ class BattleMap:
             if point==previous:continue
             previous=point
             if not self.can_walk_to(point) or self.wall_contact(point,point,35.999) is not None:continue
-            if rect_contact(start,point,water,35.999) is not None:continue
-            if mobile(point):return point
+            if rect_contact(point if through_water else start,point,water,35.999) is not None:continue
+            if self.has_walk_exit(point,water):return point
         # Do not replace a clear endpoint by an invalid/corrupt saved origin.
         # A trapped origin with no safe point on this ray needs a different aim.
         return dest
@@ -261,6 +266,10 @@ class BattleMap:
             if self._walk_contact(point_at(start,dest,left),point_at(start,dest,right)) is not None:return False
         return True
 
+    def has_walk_exit(self,pos,water=()):
+        return any(self.can_walk_step(pos,(pos[0]+24*dx,pos[1]+24*dy),water)
+                   for dx,dy in WALK_DIRECTIONS)
+
     def recover_walk_position(self,pos,water=(),occupied=()):
         """Exit only a shallow overlap through its nearest boundary.
 
@@ -305,7 +314,6 @@ class BattleMap:
         """Find the nearest mobile, in-bounds, non-water, walkable cell for genuinely invalid poses."""
         origin = tuple(round(v) for v in pos)
         rects = tuple(water) + tuple(extra)
-        dirs = ((-24, 0), (24, 0), (0, -24), (0, 24))
         def is_valid(pt):
             if self.clamp_tank_position(pt) != pt or not self.can_walk_to(pt):
                 return False
@@ -313,7 +321,7 @@ class BattleMap:
                 return False
             if any(math.dist(pt, other) < 72 for other in occupied):
                 return False
-            return any(self.can_walk_step(pt, (pt[0] + dx, pt[1] + dy), water) for dx, dy in dirs)
+            return self.has_walk_exit(pt,water)
         if is_valid(origin):
             return origin
         grid = self._walk_grid(origin)

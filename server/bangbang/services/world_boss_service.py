@@ -81,8 +81,11 @@ def advance(db, now=None):
     if row and row['closed_ms'] is None and (row['hp'] <= 0 or now >= row['end_ms']):
         row = close(db, row, now)
     if row is None or row['closed_ms'] is not None and now >= row['next_ms']:
-        db.execute('INSERT INTO world_boss_rounds(start_ms,end_ms,hp) VALUES(?,?,?)',
-                   (now, now + DURATION, MAX_HP * 1000))
+        # This runs under the writer transaction. Allocate the same ID that
+        # SQLite would assign implicitly to its INTEGER PRIMARY KEY.
+        next_id = row['id'] + 1 if row else 1
+        db.execute('INSERT INTO world_boss_rounds(id,start_ms,end_ms,hp) VALUES(?,?,?,?)',
+                   (next_id, now, now + DURATION, MAX_HP * 1000))
         row = current(db)
     return row
 

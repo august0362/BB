@@ -63,7 +63,7 @@ def effective_settings(support, effects):
 def validate_source_rows(db):
     """Read on the caller connection, honor last ordinal, never write SQL."""
     row = db.execute(
-        'SELECT nType,nContType,iReuseA,iReuseB FROM client_ItemTemplate_table '
-        'WHERE nItemId=? ORDER BY _ordinal DESC LIMIT 1', ('2907913',)).fetchone()
+        'SELECT "nType","nContType","iReuseA","iReuseB" FROM "client_ItemTemplate_table" '
+        'WHERE "nItemId"=? ORDER BY _ordinal DESC LIMIT 1', ('2907913',)).fetchone()
     if row is None or tuple(str(v) for v in row) != ('29', '6', '10000079', '10651'):
         raise ValueError('M34: vật phẩm Phù Thủy Hải Linh2907913 khác nguồn đã kiểm.')

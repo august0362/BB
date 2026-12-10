@@ -158,13 +158,62 @@ class LegolasActions(TankActions):
         previous,begin,finish = flight['previous'],flight['begin'],flight['finish']
         start = point_at(flight['start'],flight['end'],(previous-begin)/(finish-begin))
         end = point_at(flight['start'],flight['end'],min(1,(now-begin)/(finish-begin)))
+        projectile_radius = 0 if flight['basic'] else 48
+        radius = 36 + projectile_radius
+        non_map, _, _, _, map_rect_bins = self.arena._actor_partitions()
+        my_camp = self.camp
+        hits = flight['hits']
+        sx, sy = start
+        ex, ey = end
+        min_x = sx if sx < ex else ex
+        max_x = ex if sx < ex else sx
+        min_y = sy if sy < ey else ey
+        max_y = ey if sy < ey else sy
         contacts = []
-        for target in self.arena.actors.values():
-            key = target.id,target.generation
-            if target.alive and target.camp!=self.camp and key not in flight['hits']:
-                hit = actor_contact(start,end,target,previous,now,36 if flight['basic'] else 36+48)
+        for target in non_map:
+            if target.camp != my_camp and target.alive and (target.id, target.generation) not in hits:
+                if target.motion is None and not target._has_map_rect:
+                    ax, ay = target.position
+                    if ax + radius < min_x or ax - radius > max_x or ay + radius < min_y or ay - radius > max_y:
+                        continue
+                hit = actor_contact(start, end, target, previous, now, radius)
                 if hit is not None:
-                    contacts.append((hit,target.id))
+                    contacts.append((hit, target.id))
+        if map_rect_bins:
+            if projectile_radius:
+                min_x -= projectile_radius
+                max_x += projectile_radius
+                min_y -= projectile_radius
+                max_y += projectile_radius
+            bx0 = math.floor(min_x / 192)
+            bx1 = math.floor(max_x / 192)
+            by0 = math.floor(min_y / 192)
+            by1 = math.floor(max_y / 192)
+            if bx0 == bx1 and by0 == by1:
+                bucket = map_rect_bins.get((bx0, by0))
+                if bucket:
+                    for target, l, t, r, b in bucket:
+                        if target.camp != my_camp and target.alive and r >= min_x and l <= max_x and b >= min_y and t <= max_y and (target.id, target.generation) not in hits:
+                            hit = actor_contact(start, end, target, previous, now, radius)
+                            if hit is not None:
+                                contacts.append((hit, target.id))
+            else:
+                seen_objs = set()
+                for bx in range(bx0, bx1 + 1):
+                    for by in range(by0, by1 + 1):
+                        bucket = map_rect_bins.get((bx, by))
+                        if not bucket:
+                            continue
+                        for target, l, t, r, b in bucket:
+                            if target.camp != my_camp and target.alive and r >= min_x and l <= max_x and b >= min_y and t <= max_y:
+                                tid = target.id
+                                if tid in seen_objs:
+                                    continue
+                                seen_objs.add(tid)
+                                if (tid, target.generation) not in hits:
+                                    hit = actor_contact(start, end, target, previous, now, radius)
+                                    if hit is not None:
+                                        contacts.append((hit, tid))
         packets = []
         for _,ident in sorted(contacts):
             target = self.arena.actors[ident]

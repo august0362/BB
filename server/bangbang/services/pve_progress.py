@@ -156,4 +156,9 @@ def complete(db, state, arena):
     packets = deliver(db, progress) if won else []
     shop._set(db, SETTING, progress)
     packets.append((1304, city_body(progress)))
+    from bangbang.services import quest_contract
+    quest_contract.record_match_settlement(
+        db,
+        quest_contract.build_pve_settlement_event(arena, getattr(arena, 'player', None), state),
+    )
     return packets

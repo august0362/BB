@@ -19,14 +19,14 @@ def _json(obj: dict) -> tuple[bytes, str]:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), "application/json; charset=UTF-8"
 
 
-def handle(path_qs: str) -> tuple[bytes, str] | None:
+def handle(path_qs: str, *, viewer=None) -> tuple[bytes, str] | None:
     parsed = urlparse(path_qs)
     path = parsed.path
     name = path.rsplit("/", 1)[-1].lower()
     qs = parse_qs(parsed.query)
 
     from bangbang.network.character_capi import http as character_http
-    character_response = character_http(name, qs)
+    character_response = character_http(name, qs, viewer=viewer)
     if character_response is not None:
         return character_response
 

@@ -890,6 +890,11 @@ def decide(arena, actor, brain, seen, now):
                and not a.info.get('npc_template')]
     allies = [a for a in friends if math.dist(pos, a.position_at(now)) < 720]
     order = dict(orders(arena, actor.camp, now).get(actor.id) or {})
+    if getattr(arena, 'entertainment_mode', None) in ('happy', 'fireball'):
+        from bangbang.gameplay.modes.entertainment.bot_objectives import fireball_goal, happy_goal
+        ent_obj = happy_goal(arena, actor, now) if arena.entertainment_mode == 'happy' else fireball_goal(arena, actor, now)
+        if ent_obj is not None:
+            order.update(task=ent_obj[0], goal=ent_obj[1], role='fighter', stance='engage', target_radius=720)
     if 'goal' not in order:
         order.update(task='skirmish', goal=legacy.advance_goal(arena, actor, brain, now),
                      role='fighter', stance='engage', target_radius=720)

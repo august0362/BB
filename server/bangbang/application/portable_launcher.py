@@ -16,7 +16,7 @@ import uuid
 import webbrowser
 from urllib.request import Request, urlopen, build_opener, ProxyHandler
 
-from bangbang.application.paths import ROOT
+from bangbang.application.paths import ADMIN_KEY, ROOT
 sys.path.insert(0, str(ROOT / 'server'))
 
 def available_port(start):
@@ -219,6 +219,8 @@ def main():
     parser.add_argument('--game-only', action='store_true')
     parser.add_argument('--admin-only', action='store_true',
                         help='Chỉ mở trang Web Admin (/admin/buff/) khi sẵn sàng')
+    parser.add_argument('--enable-admin-buff', action='store_true',
+                        help='Bật web buff /admin/buff/ kèm khóa quản trị cho phiên offline')
     parser.add_argument('--require-access-key', action='store_true',
                         help='Bật cổng Access Key 1:1 cho chế độ online')
     parser.add_argument('--check', action='store_true')
@@ -235,7 +237,7 @@ def main():
     # Development checks use a copied DB and separate state/key; never reset saves.
     parser.add_argument('--database', type=Path, default=ROOT / 'data/bangbang.sqlite3')
     parser.add_argument('--state-dir', type=Path, default=ROOT / 'runtime/state')
-    parser.add_argument('--admin-key', type=Path, default=ROOT / 'data/admin_buff.key')
+    parser.add_argument('--admin-key', type=Path, default=ADMIN_KEY)
     args = parser.parse_args()
     os.chdir(ROOT)
     if args.stop:
@@ -296,11 +298,12 @@ def main():
         ready = threading.Event(); stopping = threading.Event()
         use_key = bool(args.require_access_key or profile.get('require_access_key'))
         use_login = bool(args.require_login or profile.get('require_login'))
+        enable_admin = bool(args.enable_admin_buff or (not args.game_only and profile.get('mode') != 'offline'))
         mode_label = 'ONLINE (Access Key 1:1)' if use_key else 'OFFLINE (Local / Dev)'
         print(f"{profile.get('name', 'BANG BANG')} — {mode_label}", flush=True)
         print('Đang khởi động. Giữ cửa sổ này trong khi chơi.', flush=True)
         print('Game:', base + '/html5/', flush=True)
-        if not args.game_only:
+        if enable_admin:
             print('Web buff:', base + '/admin/buff/', flush=True)
             print('Khóa mở web buff:', args.admin_key.resolve(), flush=True)
         print('Ghi log mặc định TẮT. Có thể bật/tắt trong trang quản trị.', flush=True)
@@ -315,15 +318,16 @@ def main():
                 ready.set()
                 print('SẴN SÀNG — đóng cửa sổ này sẽ dừng server.', flush=True)
                 if not args.no_browser:
-                    open_pages(base, game_only=args.game_only, admin_only=args.admin_only)
+                    open_pages(base, game_only=args.game_only or not enable_admin, admin_only=args.admin_only)
                 return
             print('Chưa sẵn sàng sau 90 giây. Xem lỗi ở cửa sổ này; chưa tự mở trình duyệt.', flush=True)
         worker = threading.Thread(target=when_ready, daemon=True)
         worker.start()
         from bangbang.network import http_server as app
         argv = [str(ROOT / 'server/app.py'), '--bind', '127.0.0.1', '--port', str(http_port),
-                '--html5-local', '--native-port', str(native_port), '--enable-admin-buff',
-                '--admin-key-file', str(args.admin_key.resolve()), '--log-level', 'WARNING']
+                '--html5-local', '--native-port', str(native_port), '--log-level', 'WARNING']
+        if enable_admin:
+            argv.extend(['--enable-admin-buff', '--admin-key-file', str(args.admin_key.resolve())])
         if use_key:
             argv.append('--require-access-key')
         auto_user = (args.auto_login_user if args.auto_login_user is not None else str(profile.get('auto_login_user') or 'html5_m5_xayda')).strip()

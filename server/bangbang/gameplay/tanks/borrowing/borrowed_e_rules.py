@@ -25,7 +25,7 @@ def sima_hit(self,raw,target,now,generation):
     return self.damage(raw,now,target=target,school='energy',source_generation=generation)[0]
 
 
-def optimus_hit(self,target,power,now,*,basic=False,school='physical',current=True):
+def optimus_hit(self,target,power,now,*,basic=False,school='physical',current=True,rage=True):
     return self.damage(power,now,target=target,basic=basic,school=school)[0]
 
 
@@ -173,7 +173,7 @@ def overrides(tank):
     result={name:nothing for name in disabled.get(tank-10000000,())}
     custom={
         39:dict(_hit=energy_hit),65:dict(_hit=energy_hit),
-        88:dict(_hit=gil_hit),98:dict(_hit=sima_hit),62:dict(_hit=optimus_hit),
+        88:dict(_hit=gil_hit),98:dict(_hit=sima_hit),62:dict(_hit=optimus_hit,_combo_reward=nothing,on_target_death=nothing),
         64:dict(_hit=ichigo_hit),57:dict(_hit=dracula_hit),40:dict(_hit=wolf_hit),
         87:dict(_hit=erlang_hit),51:dict(_hit=sontinh_hit,cast=scatter_cast),77:dict(cast=scatter_cast,_flight=zoro_flight),
         44:dict(_deal=naruto_deal,_basic_hit=naruto_hit,on_target_death=nothing),

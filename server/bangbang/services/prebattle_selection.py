@@ -9,6 +9,7 @@ from bangbang.persistence.roster_policy import (
 )
 
 SELECT_SECONDS = 60
+ALL_LOCKED_SECONDS = 10  # countdown left once every player has locked
 
 
 def use_tank(state, record):
@@ -49,6 +50,8 @@ def restore_primary(state, records):
 def select(state, payload, records, supported):
     if not state.get('tank_selection') or state.get('battle'):
         return None
+    if state['tank_selection'].get('locked'):
+        raise ValueError('Tank already locked for this match')
     if len(payload) < 13 or any(payload[13:]):
         raise ValueError('Invalid C215 select-tank packet')
     scene, tank, container, room_type = struct.unpack_from('<IIIB', payload)

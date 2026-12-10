@@ -14,6 +14,7 @@ GATLING_HIT = 320904
 FORM_MARKERS = (None, 320911, 320912, 320913)
 HAKI_MARKERS = (320921, 320922, 320923, 320924)
 HAKI_STUN = 320925
+GATLING_SLOW = 320927
 CHANNEL_MARKER = 320926
 BASIC_TEMPLATES = (BASIC, 320931, 320932, 320933)
 HAKI_BASICS = (320934, 320935, 320936, 320937)
@@ -29,6 +30,23 @@ GATLING_PENETRATION_PER_HIT = D('.04')
 GATLING_MAX_PENETRATION = D('.24')
 HAKI_MS = 6000
 HAKI_COOLDOWN = 18000
+# Haki (R activation, not evolution) grants physical lifesteal by current Gear.
+HAKI_LIFESTEAL = (D('.05'), D('.10'), D('.15'), D('.20'))
+# While Haki is on, every enemy control (stun, root, silence, slow and the other
+# movement locks) lands only 30% of the time and lasts 75% shorter.
+HAKI_STUN_CHANCE = .30
+HAKI_STUN_DURATION = .25
+HAKI_CC_EFFECTS = frozenset((30, 35, 36, 39, 62, 66, 88))
+# Each enemy hit by the E follow-up punch shortens the Gatling cooldown.
+PUNCH_ULT_REFUND_MS = 1000
+PUNCH_ULT_REFUND_MAX_MS = 4000
+# Gear 3/4 Gatling: continuous slow; each punch has a 25% chance of a light stun (owner).
+GATLING_CC_FROM_GEAR = 2
+GATLING_SLOW_MS = 800
+GATLING_STUN_CHANCE = .25
+GATLING_STUN_MS = 200
+# Each Gatling punch that lands shortens the E and Haki cooldowns.
+GATLING_REFUND_MS = 400
 COMBAT_MS = 4000
 COMBAT_RANGE = 480
 SHOCKWAVE_RADIUS = 216
@@ -65,34 +83,81 @@ class GearProfile:
 
 
 GEARS = (
-    GearProfile(1, 0, 1, 1, 0, D('1'), 336, 1050, 360, 72, 240, D('1.44'), 300, 65, 120,
+    GearProfile(1, 0, 1, 1, 0, D('1'), 336, 1050, 360, 72, 290, D('1.66'), 240, 65, 120,
                 2800, 375, 66, 14, D('.325'), 160, 26, 0, .90, 1),
-    GearProfile(4, 30, 1.12, 1.25, 4, D('1'), 380, 1540, 375, 80, 220, D('1.50'), 280, 35, 70,
+    GearProfile(4, 30, 1.12, 1.25, 4, D('1'), 380, 1540, 375, 80, 265, D('1.73'), 220, 35, 70,
                 2240, 405, 74, 16, D('.325'), 176, 30, 0, 1.00, 1.25),
-    GearProfile(8, 70, .96, .90, 12, D('1.12'), 336, 875, 400, 118, 285, D('1.80'), 480, 125, 180,
+    GearProfile(8, 70, .96, .90, 12, D('1.12'), 336, 875, 400, 118, 340, D('2.07'), 380, 125, 180,
                 2520, 440, 84, 14, D('.44'), 196, 34, .40, 1.16, .90),
-    GearProfile(12, 120, 1.16, 1.40, 9, D('1.16'), 408, 1730, 420, 104, 265, D('1.68'), 400, 30, 55,
+    GearProfile(12, 120, 1.16, 1.40, 9, D('1.16'), 408, 1730, 420, 104, 320, D('1.93'), 320, 30, 55,
                 2000, 540, 96, 20, D('.48'), 238, 40, .47, 1.26, 1.5),
 )
 # Attack origins follow the hull profiles and are independent of the atlas dimensions.
 MUZZLE = (23, 23, 32, 28)
 BASE_MUZZLES = {313: 23, 314: 23, 315: 29}
 
+# Tooltip markup (client parser): #COLOR_rrggbb_text_END# colours a run, #ENTER# breaks a line.
+def _c(color, text):
+    return f'#COLOR_{color}_{text}_END#'
+
+
+def _n(text):
+    return _c('00ff00', text)
+
+
+def _t(text):
+    return _c('fff333', text)
+
+
+def _lines(*lines):
+    return '#ENTER#'.join(lines)
+
+
+_SKILL, _BASIC, _PHYS = _c('f108e3', 'Kỹ năng'), _c('e88f1c', 'Đánh thường'), _c('ffae0d', 'Vật lý')
+_HEAD = '#COLOR_ffd24a_◆ {}_END#'
+
 SKILL_TEXT = {
-    BASIC: ('Đòn đánh thường', 'Bắn đạn vật lý theo Gear hiện tại. Ở Gear 3 và Gear 4, đạn nổ khi trúng '
-            'và gây 60% sát thương đòn đánh lên địch xung quanh. Haki thay đổi dạng đạn.'),
-    PASSIVE: ('Thân Cao Su', 'Khi máu tụt dưới 40%, miễn sát thương trong 3 giây. Đòn kích hoạt giữ ít nhất 1 HP. Hồi 30 giây.'),
-    DASH: ('Rubber Rush', 'Lướt theo hướng chọn. Trong 3 giây, bấm E lần nữa để tung cú đấm.'),
-    PUNCH: ('Elastic Punch', 'Đấm mạnh, đẩy lùi rồi làm choáng mục tiêu khi dừng. Va chạm gây thêm sát thương và kéo dài choáng.'),
-    SPACE: ('Gum-Gum Gatling', 'Giữ Space để đấm liên tục theo chuột. Cú đấm vươn xa và tỏa rộng dần. '
-            'Chuỗi đấm bám theo từng kẻ địch trong vùng chiêu. '
-            'Gear 3 và Gear 4 có thể đi chậm khi đấm. Gear 4 đi nhanh hơn, đấm xa hơn và mạnh hơn. '
-            'Hút máu 20% lượng máu địch mất. Mỗi cú trúng liên tiếp cộng 4 điểm phần trăm xuyên giáp '
-            'cho cú tiếp theo trên cùng mục tiêu, tối đa 24. Thả phím, cạn nội năng hoặc bị ngắt chiêu sẽ dừng đấm.'),
-    EVOLUTION: ('Tiến hóa Gear', 'Đến mốc thời gian, R tự chuyển sang tiến hóa. Bấm R để nâng một Gear '
-                'ngay cả khi đang giao tranh. Gear được giữ đến hết trận.'),
-    HAKI: ('Haki', 'Bật Haki trong 6 giây khi đang chờ mốc tiến hóa hoặc đã ở Gear 4, kể cả khi ở xa địch. '
-           'Ở Gear 4, làm choáng kẻ địch trong vòng Bá Vương ngay khi kích hoạt.'),
+    BASIC: ('Đòn đánh thường', _lines(
+        f'{_BASIC} · {_PHYS} · {_c("1bc38e", "Đạn bay")}', '',
+        '• Bắn đạn vật lý theo Gear hiện tại.',
+        f'• {_t("Gear 3 và 4")}: đạn nổ khi trúng, gây {_n("60%")} sát thương lên địch xung quanh.',
+        '• Haki thay đổi dạng đạn.')),
+    PASSIVE: ('Thân Cao Su', _lines(
+        _HEAD.format('NỘI TẠI'),
+        f'• Khi máu tụt dưới {_n("40%")}: miễn sát thương trong {_n("3 giây")}.',
+        f'• Đòn kích hoạt giữ Luffy lại ít nhất {_n("1 HP")}.',
+        _c('7fd8ff', 'Hồi chiêu: 30 giây'))),
+    DASH: ('Lướt Cao Su', _lines(
+        f'{_SKILL} · {_PHYS}', '',
+        '• Lướt theo hướng chọn.',
+        f'• Trong {_n("3 giây")}, bấm E lần nữa để tung {_t("Cú Đấm Đàn Hồi")}.')),
+    PUNCH: ('Cú Đấm Đàn Hồi', _lines(
+        f'{_SKILL} · {_PHYS}', '',
+        '• Đấm mạnh, đẩy lùi mục tiêu rồi làm choáng khi nó dừng lại.',
+        '• Va vào tường/vật: thêm sát thương và choáng lâu hơn.',
+        f'• Mỗi địch trúng đấm giảm {_n("1 giây")} hồi chiêu Gatling Cao Su (tối đa {_n("4 giây")}).')),
+    SPACE: ('Gatling Cao Su', _lines(
+        f'{_SKILL} · {_PHYS}', '',
+        f'• {_t("Giữ Space")}: đấm liên tục theo chuột; cú đấm vươn xa và tỏa rộng dần, bám theo từng địch trong vùng.',
+        f'• Hút máu {_n("20%")} lượng máu địch mất.',
+        f'• Trúng liên tiếp cùng mục tiêu: {_n("+4%")} xuyên giáp mỗi cú (tối đa {_n("24%")}).',
+        f'• Mỗi cú trúng giảm {_n("0,4 giây")} hồi chiêu E và Haki.',
+        f'• {_t("Gear 3 và 4")}: vừa đấm vừa đi chậm được, làm chậm {_n("35%")}, mỗi cú có {_n("25%")} gây choáng nhẹ.',
+        f'• {_t("Gear 4")}: đi nhanh hơn, đấm xa và mạnh hơn.',
+        _c('b9b9b9', 'Thả phím, cạn nội năng hoặc bị ngắt chiêu sẽ dừng đấm.'),
+        _c('7fd8ff', 'Hồi chiêu: 25 giây'))),
+    EVOLUTION: ('Tiến Hóa Gear', _lines(
+        '• Đến mốc thời gian, nút R tự chuyển sang Tiến Hóa.',
+        '• Bấm R để lên 1 Gear, kể cả khi đang giao tranh.',
+        f'• Gear được {_n("giữ tới hết trận")}.',
+        _c('7fd8ff', 'Hồi chiêu: không có, chiêu tự mở theo thời gian trận.'))),
+    HAKI: ('Haki', _lines(
+        f'{_SKILL}', '',
+        f'• Bật Haki trong {_n("6 giây")} (khi đang chờ mốc tiến hóa hoặc đã ở Gear 4).',
+        f'• Hút máu {_n("5/10/15/20%")} sát thương vật lý (Gear 1/2/3/4).',
+        f'• {_t("Kháng khống chế")}: chỉ {_n("30%")} khả năng bị choáng, trói, câm lặng hoặc làm chậm; nếu dính thì ngắn hơn {_n("75%")}.',
+        f'• {_t("Gear 4")}: làm choáng địch trong vòng Bá Vương ngay khi bật.',
+        _c('7fd8ff', 'Hồi chiêu: 18 giây'))),
 }
 
 

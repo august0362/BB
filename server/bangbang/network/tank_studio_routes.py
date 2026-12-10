@@ -92,7 +92,7 @@ def _send_file(handler, target: Path, *, head_only: bool = False, is_html: bool 
     elif target.suffix.lower() == ".html":
         ctype = "text/html; charset=UTF-8"
 
-    cache_ctrl = "public, max-age=31536000, immutable" if "/bundles/" in handler.path else "no-store"
+    cache_ctrl = "no-cache" if "/bundles/" in handler.path else "no-store"
     handler.send_response(200)
     _send_studio_headers(handler, content_type=ctype, cache_control=cache_ctrl)
     if is_html:

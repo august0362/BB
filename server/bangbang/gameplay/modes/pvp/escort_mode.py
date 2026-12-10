@@ -10,6 +10,7 @@ from bangbang.network.combat_codecs import scene,move_event,stop_move
 from bangbang.gameplay.modes.pvp.cow_objectives import eligible
 
 SPEEDS=(0,50,60,70,75,80)
+IMPACTS_TO_WIN=2
 
 
 class BombCart(TankActions):
@@ -83,6 +84,11 @@ class BombCart(TankActions):
         self.position=self.position_at(now);self.motion=None
         return [stop_move(self.scene_id,self.id,self.position)]
 
+    def reset_route(self):
+        self.cart_speed=0
+        self.route_index=1
+        self.position,self.motion=self.spawn,None
+
     def advance(self,now):
         if not self.alive:return []
         if self.motion and now>=self.motion[3]:
@@ -103,13 +109,19 @@ class BombCart(TankActions):
 
     def commit_hp(self,hp,now,*,critical=False):
         if not self.alive or hp>=self.hp:return []
+        credit=getattr(self,'damage_credit',None)
         packets=super().commit_hp(hp,now,critical=critical)
         if not self.alive:
+            attacker=self.arena.actors.get(credit[0]) if credit else None
+            enemy=3-self.camp
+            if attacker and attacker.camp==enemy:
+                destroyed=self.arena.pk.setdefault('escort_cart_kills',{})
+                destroyed[enemy]=destroyed.get(enemy,0)+1
             for ident in self.herders:
                 actor=self.arena.actors[ident]
                 if actor.buff_sources.get(self.herder_buff)==self.id:packets+=actor.remove_buff(self.herder_buff,now)
-            self.herders=[];self.herder_buff=0;self.cart_buffs=set();self.cart_speed=0
-            self.route_index=1;self.position=self.spawn;self.motion=None
+            self.herders=[];self.herder_buff=0;self.cart_buffs=set()
+            self.reset_route()
             packets.append(scene(removed=(struct.pack('<I',self.id),)))
         return packets
 
@@ -132,12 +144,39 @@ def install(arena):
         cart=BombCart(arena,arena.new_id(5),definition);arena.actors[cart.id]=cart
 
 
+def timeout_scores(arena):
+    destroyed=arena.pk.get('escort_cart_kills',{})
+    tank_kills={1:0,2:0}
+    for actor_id, stats in arena.pk['stats'].items():
+        camp=arena.actors[actor_id].camp
+        if camp in tank_kills:tank_kills[camp]+=stats[1]
+    return (destroyed.get(1,0),tank_kills[1]),(destroyed.get(2,0),tank_kills[2])
+
+
 def tick(arena,now):
+    from bangbang.gameplay.modes.pvp.pk_rules import finish,score_packets
+
+    if now>=arena.pk['end']:return []
     packets=[];carts=[a for a in arena.actors.values() if a.info.get('bomb_cart')]
-    for cart in carts:packets+=cart.advance(now)
-    if any(progress(c,now)>=1 for c in carts):
-        from bangbang.gameplay.modes.pvp.pk_rules import finish
-        packets+=finish(arena,now)
+    scores=arena.pk['scores']
+    scored=False
+    for cart in carts:
+        packets+=cart.advance(now)
+        if not cart.alive or cart.route_index<len(cart.route):continue
+        scores[cart.camp]+=1
+        scored=True
+        packets.append((1997,struct.pack('<IBB',arena.scene_id,cart.camp,scores[cart.camp])))
+        if scores[cart.camp]>=IMPACTS_TO_WIN:
+            packets.append(stop_move(cart.scene_id,cart.id,cart.position))
+            cart.damage_credit=None
+            packets+=cart.commit_hp(D(0),now)
+        else:
+            packets+=cart.sync_effects([],False,now)
+            cart.reset_route()
+            packets.append(stop_move(cart.scene_id,cart.id,cart.spawn))
+    if scored:
+        packets+=score_packets(arena)
+        if max(scores.values())>=IMPACTS_TO_WIN:packets+=finish(arena,now)
     return packets
 
 

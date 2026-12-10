@@ -1,4 +1,4 @@
-"""SQLite persistence. Legacy files are import sources, never runtime fallbacks."""
+"""Game persistence with an explicit SQLite or PostgreSQL backend."""
 from __future__ import annotations
 
 import json
@@ -8,9 +8,7 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
-import os
 from pathlib import Path
-import sqlite3
 import threading
 
 from bangbang.application.paths import ROOT, DATA_DIR
@@ -65,7 +63,7 @@ class _ResolvedDatabaseProxy:
 
     def cache_clear(self):
         _resolved_database_raw.cache_clear()
-        _db_path_cache[0] = None
+        _db_path_cache[:] = [None, None, None]
         close_cached_connections()
 
 
@@ -89,11 +87,17 @@ def close_cached_connections():
     with _open_conns_lock:
         conns = list(_open_conns)
         _open_conns.clear()
+    pool = getattr(_tls, 'conns', None)
+    if pool is not None:
+        pool.clear()
     for c in conns:
         try:
             c.close()
         except Exception:
             pass
+    if postgres_configured():
+        from bangbang.persistence.postgres import close_pool
+        close_pool()
 
 
 def _open_configured_conn(target: Path):
@@ -102,7 +106,13 @@ def _open_configured_conn(target: Path):
     db.execute('PRAGMA foreign_keys=ON')
     db.execute('PRAGMA synchronous=NORMAL')
     db.execute('PRAGMA busy_timeout=10000')
-    db.execute('PRAGMA cache_size=-16000')
+    # One SQLite connection per authenticated GATE/session. A fixed 16 MiB
+    # page cache per connection makes 100 concurrent players exceed the 2 GiB
+    # container limit, so readers beyond the shared hot set get a small cache.
+    with _open_conns_lock:
+        live = len(_open_conns)
+    cache_kb = -16000 if live < 4 else (-8000 if live < 16 else -1000)
+    db.execute(f'PRAGMA cache_size={cache_kb}')
     if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
         db.close()
         raise RuntimeError('Unsupported SQLite schema; run tools/migrate_sqlite.py first')
@@ -111,6 +121,14 @@ def _open_configured_conn(target: Path):
 
 def database_path():
     env_val = os.environ.get('BB_DATABASE')
+    if env_val is not None and os.path.isabs(env_val):
+        # Absolute BB_DATABASE is cwd-independent; avoid a getcwd syscall on
+        # every template/buff lookup in the combat and room hot paths.
+        if _db_path_cache[0] == env_val and _db_path_cache[2] is not None:
+            return _db_path_cache[2]
+        resolved = _resolved_database_raw(env_val, '')
+        _db_path_cache[:] = [env_val, None, resolved]
+        return resolved
     cwd = os.getcwd()
     if _db_path_cache[0] == env_val and _db_path_cache[1] == cwd and _db_path_cache[2] is not None:
         return _db_path_cache[2]
@@ -120,8 +138,28 @@ def database_path():
     return resolved
 
 
+def postgres_configured():
+    return 'BB_POSTGRES_DSN' in os.environ or 'BB_POSTGRES_DSN_FILE' in os.environ
+
+
+def table_exists(db, name):
+    if getattr(db, 'backend', None) == 'postgresql':
+        query = ('SELECT 1 FROM pg_class WHERE relnamespace=current_schema()::regnamespace '
+                 "AND relkind='r' AND relname=?")
+    else:
+        query = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?"
+    return db.execute(query, (name,)).fetchone() is not None
+
+
 @contextmanager
 def connection(path=None, *, write=False):
+    if postgres_configured():
+        if path is not None and Path(path).resolve() != database_path():
+            raise ValueError('Explicit SQLite path does not match the runtime database')
+        from bangbang.persistence.postgres import connection as pg_connection
+        with pg_connection(write=write) as db:
+            yield db
+        return
     target = Path(path).resolve() if path is not None else database_path()
     pool = getattr(_tls, 'conns', None)
     if pool is None:
@@ -222,7 +260,8 @@ def save_world(state, arena_snapshot, *, db=None, before_write=None):
     if db is None:
         with connection() as opened:
             return save_world(state, arena_snapshot, db=opened, before_write=before_write)
-    clean = {k: v for k, v in state.items() if k != 'battle'}
+    started = time.perf_counter()
+    clean = {k: v for k, v in state.items() if k not in ('battle', 'game_token')}
     battle = state.get('battle')
     clean['battle'] = {k: v for k, v in battle.items() if k != 'actions'} if battle else None
     # The GATE thread reuses one connection, but each snapshot is still its own
@@ -234,6 +273,9 @@ def save_world(state, arena_snapshot, *, db=None, before_write=None):
                    (json.dumps(clean, ensure_ascii=False, separators=(',', ':')),
                     arena_snapshot, time.time_ns() // 1_000_000, profile_id()))
         db.commit()
+        from bangbang.services import perf_metrics as perf
+        perf.observe('sqlite.save_world_ms', (time.perf_counter() - started) * 1000)
+        perf.incr('sqlite.save_world_calls')
         return result
     except BaseException:
         db.rollback()
@@ -242,6 +284,8 @@ def save_world(state, arena_snapshot, *, db=None, before_write=None):
 
 def backup(destination):
     """SQLite backup API includes committed WAL pages; copying only .sqlite3 does not."""
+    if postgres_configured():
+        raise RuntimeError('Use the PostgreSQL migration tool to take a backup')
     destination = Path(destination).resolve()
     if destination.exists():
         raise FileExistsError(destination)

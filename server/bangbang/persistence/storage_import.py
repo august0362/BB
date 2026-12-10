@@ -54,6 +54,12 @@ def garage_payload(records, trailer):
 
 
 def initialize(path=None, root=ROOT):
+    from bangbang.persistence import storage
+    if storage.postgres_configured():
+        with storage.connection(path) as db:
+            if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
+                raise RuntimeError('Unsupported PostgreSQL schema')
+        return False
     path = path or database_path()
     path.parent.mkdir(parents=True,exist_ok=True)
     db = sqlite3.connect(path)

@@ -48,10 +48,23 @@ def eligible(source,target,now):
 def sync(arena,now,*,reset=False,viewer=None):
     all_previous=getattr(arena,'_quanvu_hints_by_actor',None)
     if viewer is None and not (arena.state.get('room') or {}).get('quanvu_execute_hint',False):
-        if (not all_previous or not any(all_previous.values())) and not any(
-                (st.get('room') or {}).get('quanvu_execute_hint',False)
-                for st in getattr(arena,'human_states',{}).values()):
-            return []
+        has_prev = False
+        if all_previous:
+            for prev_map in all_previous.values():
+                if prev_map:
+                    has_prev = True
+                    break
+        if not has_prev:
+            has_hint = False
+            human_states = getattr(arena, 'human_states', None)
+            if human_states:
+                for st in human_states.values():
+                    rm = st.get('room')
+                    if rm and rm.get('quanvu_execute_hint', False):
+                        has_hint = True
+                        break
+            if not has_hint:
+                return []
     from bangbang.engine.viewers import human, private
     if viewer is None and arena.state.get('multiplayer_players'):
         return [packet for actor in arena.actors.values() if human(actor)

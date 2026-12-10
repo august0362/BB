@@ -127,7 +127,7 @@ class ThuyTinhActions(TankActions):
             pushes = {}
             for target in self.arena.actors.values():
                 current = target.position_at(now)
-                if not target.alive or rect_contact(current,current,(rect,),36-.001) is None:
+                if not target.alive or target.ignores_water_walls(now) or rect_contact(current,current,(rect,),36-.001) is None:
                     continue
                 if target.info.get('npc_template'):
                     pushes = None  # Fixed turret: skip this block, never move it.
@@ -152,7 +152,7 @@ class ThuyTinhActions(TankActions):
             packets.append((1556,struct.pack('<I',self.scene_id)+body))
         # Clip movements already under way when the obstacle appeared.
         for target in self.arena.actors.values():
-            if not target.alive or not target.motion or target.motion[3]<=now:
+            if not target.alive or not target.motion or target.motion[3]<=now or target.ignores_water_walls(now):
                 continue
             origin,dest = target.position_at(now),target.motion[1]
             if (not target.motion_kind and target.forced_until<=now

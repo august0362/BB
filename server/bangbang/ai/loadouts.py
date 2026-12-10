@@ -121,10 +121,12 @@ def apply(bot, setup, *, ruleset=None):
     elif setup.get('ruleset') is not None:
         rs = CombatRuleset.from_dict(setup['ruleset'])
     else:
+        from bangbang.services import starter_profile
         rs = resolve_ruleset(
             setup.get('map_id'),
             room_type=setup.get('room_type'),
             mode=setup.get('mode'),
+            competitive_tank_level=starter_profile.competitive_tank_level(),
         )
     if rs.standard_tank_level is not None:
         bot['tank_level'] = int(rs.standard_tank_level)

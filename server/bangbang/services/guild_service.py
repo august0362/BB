@@ -344,7 +344,8 @@ def create(db, guild_name, team_name, now):
     profile = storage.profile_id()
     data = dict(level=1, coin=1000, leader=profile, vice=0, created=now, settings=0,
                 min_level=1, min_ladder=0, notice='', recruit='', channel='', research={})
-    ident = db.execute('INSERT INTO guilds(name,data) VALUES (?,?)', (names[0], json.dumps(data))).lastrowid
+    ident = db.execute('INSERT INTO guilds(name,data) VALUES (?,?) RETURNING id',
+                       (names[0], json.dumps(data))).fetchone()[0]
     tid = create_team(db, ident, names[1], now, leader=profile)
     join(db, guild(db, ident), profile, tid, now, 2000)
     return ident, packets
@@ -352,8 +353,8 @@ def create(db, guild_name, team_name, now):
 
 def create_team(db, gid, name, now, leader=0):
     data = dict(leader=leader, created=now, level=1, coin=1000, glory=0, merit=0)
-    return db.execute('INSERT INTO guild_teams(guild,name,data) VALUES (?,?,?)',
-                      (gid, name_checked(name), json.dumps(data))).lastrowid
+    return db.execute('INSERT INTO guild_teams(guild,name,data) VALUES (?,?,?) RETURNING id',
+                      (gid, name_checked(name), json.dumps(data))).fetchone()[0]
 
 
 def research(db, g, group):

@@ -16,6 +16,9 @@ from bangbang.gameplay.tanks.luffy_data import (
     GATLING_REGEN, GEARS, HAKI, HAKI_BASICS, HAKI_COOLDOWN, HAKI_MARKERS, HAKI_MS, HAKI_STUN,
     MUZZLE, PUNCH, RECAST_MS, RUSH_COOLDOWN, SHOCKWAVE_MS, SHOCKWAVE_RADIUS,
     SPACE, SPACE_COOLDOWN,
+    GATLING_CC_FROM_GEAR, GATLING_REFUND_MS, GATLING_SLOW, GATLING_SLOW_MS, GATLING_STUN_CHANCE,
+    GATLING_STUN_MS, HAKI_LIFESTEAL, HAKI_STUN_CHANCE, HAKI_STUN_DURATION, HAKI_CC_EFFECTS,
+    PUNCH_ULT_REFUND_MS, PUNCH_ULT_REFUND_MAX_MS,
 )
 
 
@@ -52,6 +55,24 @@ class LuffyActions(TankActions):
 
     def haki_active(self, now):
         return self.has_buff(HAKI_MARKERS[self.haki_gear], now)
+
+    @staticmethod
+    def _is_hard_cc(row):
+        effect = int(row.get('nEffectType', 0))
+        slow = effect == 201 and row.get('nTypeParam') == '11' and D(row.get('fEffectValA', '0')) < 0
+        return effect in HAKI_CC_EFFECTS or slow or int(row.get('nBuffId', 0)) in (357402, 381203)
+
+    def reject_buff(self, row, source, now):
+        if (source is not self and source.camp != self.camp and self._is_hard_cc(row)
+                and self.haki_active(now) and self.arena.rng.random() >= HAKI_STUN_CHANCE):
+            return True
+        return super().reject_buff(row, source, now)
+
+    def incoming_cc_duration(self, row, effect, template, duration, now):
+        duration = super().incoming_cc_duration(row, effect, template, duration, now)
+        if self._is_hard_cc(row) and self.haki_active(now):
+            duration = max(1, round(duration * HAKI_STUN_DURATION))
+        return duration
 
     @staticmethod
     def _hostile_tank(actor, other):
@@ -137,6 +158,24 @@ class LuffyActions(TankActions):
         if school == 'physical' and self.haki_active(now):
             bonus += D('.30') if self.haki_gear >= 2 else D('.20')
         return bonus
+
+    def damage(self, raw, now, *, school='physical', lifesteal=0, reflected=False, no_proc=False, **kwargs):
+        if school == 'physical' and not reflected and not no_proc and self.haki_active(now):
+            lifesteal = D(lifesteal) + HAKI_LIFESTEAL[self.haki_gear]
+        return super().damage(raw, now, school=school, lifesteal=lifesteal, reflected=reflected,
+                              no_proc=no_proc, **kwargs)
+
+    def _gatling_refund(self, now):
+        """Each landed Gatling punch shortens E (when not mid-rush) and Haki."""
+        packets = []
+        if not getattr(self, 'rush', None) and self.cooldowns[1] > now:
+            self.cooldowns[1] = max(now, self.cooldowns[1] - GATLING_REFUND_MS)
+            packets.append(self._cooldown(1, now=now))
+        if self.cooldowns[10] > now:
+            self.cooldowns[10] = max(now, self.cooldowns[10] - GATLING_REFUND_MS)
+            self.r_wire = self.r_action(now)
+            packets.append(self._cooldown(10, now=now, r_wire=self.r_wire))
+        return packets
 
     def modify_incoming_damage(self, source, raw, school, basic, now):
         return (D('.15'),) if school == 'physical' and self.haki_active(now) else ()
@@ -279,6 +318,8 @@ class LuffyActions(TankActions):
             strikes = []
             previous_streaks = cast.get('streaks', {})
             streaks = cast['streaks'] = {}
+            heavy_gear = cast.get('gear', 0) >= GATLING_CC_FROM_GEAR
+            landed = False
             for target in enemies(self, area=True):
                 position = target.position_at(now)
                 if in_cone(position, start, dest, reach, angle):
@@ -291,17 +332,26 @@ class LuffyActions(TankActions):
                     impact_packets.extend(damage_packets)
                     if hit:
                         streaks[target_key] = min(GATLING_MAX_PENETRATION, penetration + GATLING_PENETRATION_PER_HIT)
+                        landed = landed or self._hostile_damage(target)
                     if self.arena.pk and self.arena.pk['finished']:
                         break
+                    if heavy_gear:
+                        # Gear 3/4: slow every punch; 25% chance per punch of a light stun.
+                        if target.alive and not target.cc_immune(now):
+                            impact_packets.extend(self._buff(GATLING_SLOW, now, target.id, duration=GATLING_SLOW_MS))
+                            if self.arena.rng.random() < GATLING_STUN_CHANCE:
+                                impact_packets.extend(self._buff(HAKI_STUN, now, target.id, duration=GATLING_STUN_MS))
                     # Space lasts longer, with recovery gaps between roots so the
                     # same energy bar does not hold a target for twice as long.
-                    if index < hits and (legacy or previous_hold or index % 2):
+                    elif index < hits and (legacy or previous_hold or index % 2):
                         impact_packets.extend(self._buff(320211, now, target.id, duration=interval))
             if not strikes:
                 origin, endpoint = self._attack_line(start, dest, cast.get('gear', 0), reach)
                 strikes.append(self._skill_event(GATLING_HIT, origin, endpoint))
             packets.append(scene(skills=strikes))
             packets.extend(impact_packets)
+            if landed and self.alive:
+                packets.extend(self._gatling_refund(now))
             if index == hits or not self.mp:
                 packets.extend(self.interrupt(now))
             return packets
@@ -376,14 +426,20 @@ class LuffyActions(TankActions):
         contact = 0
         power = self.combat_stat('iAttack', now)
         pairs = set()
+        struck = 0
         for target in enemies(self, area=True):
             if in_strip(target.position_at(now), start, dest, profile.punch_range, profile.punch_width):
                 contact = contact or target.id
+                struck += bool(self._hostile_damage(target))
                 packets.extend(self.damage(power * (D('1.24') if borrowed else profile.punch_power), now, target=target)[0])
                 if self.arena.pk and self.arena.pk['finished']:
                     break
                 packets.extend(self._push(target, (dest[0] - start[0], dest[1] - start[1]), now, pairs,
                                           profile.push, 0 if borrowed else profile.punch_stun_ms))
+        if struck and not borrowed and self.cooldowns[2] > now:
+            cut = min(struck * PUNCH_ULT_REFUND_MS, PUNCH_ULT_REFUND_MAX_MS)
+            self.cooldowns[2] = max(now, self.cooldowns[2] - cut)
+            packets.append(self._cooldown(2, now=now))
         return [scene(skills=(self._skill_event(PUNCH, origin, endpoint, contact),))] + packets
 
     def _cast_r(self, start, now):

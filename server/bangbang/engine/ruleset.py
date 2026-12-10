@@ -254,7 +254,9 @@ def normalize_actor_info(
     if out.get("npc_template"):
         return out
 
-    if ruleset.standard_tank_level is not None:
+    if out.get('room_bot'):
+        out['tank_level'] = 1
+    elif ruleset.standard_tank_level is not None:
         out["tank_level"] = int(ruleset.standard_tank_level)
 
     if not ruleset.allow_tank_strength:

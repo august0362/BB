@@ -5,6 +5,10 @@ MAP_PING_REQUEST = 620
 MAP_PING_NOTICE = 1780
 MAP_PING_BODY = struct.Struct('<IBHH')
 
+# Optional C503 byte for Triệu Vân's second Space.
+LONG_SAT_PRESS, LONG_SAT_TAP, LONG_SAT_DRAG = 1, 2, 3
+LONG_SAT_INPUTS = (LONG_SAT_PRESS, LONG_SAT_TAP, LONG_SAT_DRAG)
+
 
 def read_map_ping(payload):
     if len(payload) != MAP_PING_BODY.size:
@@ -23,23 +27,52 @@ def props(skill, slot, count=-1, end=0, next_charge=0):
     return struct.pack('<IBbQQ', skill, slot, count, end, next_charge)
 
 
+_PACK_H = struct.Struct('<H').pack
+_PACK_SKILL_EVENT = struct.Struct('<IIIhhhhBB').pack
+_PACK_MOVE_EVENT = struct.Struct('<IhhhBB').pack
+_PACK_STOP_MOVE = struct.Struct('<IIhh').pack
+_EMPTY_SCENE_VEC = b'\x00\x00'
+
+
+def _pack_scene_vec(v):
+    n = len(v)
+    if n == 0:
+        return _EMPTY_SCENE_VEC
+    if n == 1:
+        return _PACK_H(1) + v[0]
+    return _PACK_H(n) + b''.join(v)
+
+
 def scene(*, moves=(), fires=(), skills=(), hp=(), mp=(), blown_bullets=(), expired_bullets=(), shields=(), removed=()):
-    vectors = (moves, fires, skills, hp, (), mp, blown_bullets, removed, expired_bullets, shields)
-    return 1564, b''.join(struct.pack('<H', len(v)) + b''.join(v) for v in vectors)
+    return 1564, (
+        _pack_scene_vec(moves)
+        + _pack_scene_vec(fires)
+        + _pack_scene_vec(skills)
+        + _pack_scene_vec(hp)
+        + _EMPTY_SCENE_VEC
+        + _pack_scene_vec(mp)
+        + _pack_scene_vec(blown_bullets)
+        + _pack_scene_vec(removed)
+        + _pack_scene_vec(expired_bullets)
+        + _pack_scene_vec(shields)
+    )
 
 
 def skill_event(skill, start, dest, target=0, *, owner=1, ready=0):
-    return struct.pack('<IIIhhhhBB', owner, target, skill,
-                       *(round(x) for x in (*start, *dest)), ready, 1)
+    sx, sy = start
+    dx, dy = dest
+    return _PACK_SKILL_EVENT(owner, target, skill, round(sx), round(sy), round(dx), round(dy), ready, 1)
 
 
 def move_event(position, speed, kind, owner=1):
-    return struct.pack('<IhhhBB', owner, *(round(x) for x in position), speed, 8, kind)
+    px, py = position
+    return _PACK_MOVE_EVENT(owner, round(px), round(py), speed, 8, kind)
 
 
 def stop_move(scene_id, owner, position):
     """NotifyStopMove: cancel the current client tween and set its position."""
-    return 1554, struct.pack('<IIhh', scene_id, owner, *(round(x) for x in position))
+    px, py = position
+    return 1554, _PACK_STOP_MOVE(scene_id, owner, round(px), round(py))
 
 
 def team_space_cooldowns(packets, arena, viewer=None):

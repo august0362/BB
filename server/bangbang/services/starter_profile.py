@@ -37,6 +37,49 @@ def load_active_profile(db) -> dict | None:
     return None
 
 
+def _safe_active_profile(db=None) -> dict | None:
+    try:
+        if db is None:
+            with storage.connection() as opened:
+                return load_active_profile(opened)
+        return load_active_profile(db)
+    except Exception:
+        return None
+
+
+def default_bot_level(db=None) -> int:
+    """Return default PvP bot tank level (1..6); 1 for fresh_test online profile, 5 for dev."""
+    cfg = _safe_active_profile(db)
+    if not cfg:
+        return 5
+    try:
+        return max(1, min(6, int(cfg.get('bot_tank_level', 1))))
+    except (TypeError, ValueError):
+        return 1
+
+
+def default_bot_char_level(db=None) -> int:
+    """Return default bot character level (1 for fresh_test online profile, 36 for dev)."""
+    cfg = _safe_active_profile(db)
+    if not cfg:
+        return 36
+    try:
+        return max(1, int(cfg.get('bot_char_level', 1)))
+    except (TypeError, ValueError):
+        return 1
+
+
+def competitive_tank_level(db=None) -> int | None:
+    """Return standard competitive tank level override if configured by starter_profile_v1."""
+    cfg = _safe_active_profile(db)
+    if not cfg or cfg.get('competitive_tank_level') is None:
+        return None
+    try:
+        return max(1, min(6, int(cfg['competitive_tank_level'])))
+    except (TypeError, ValueError):
+        return None
+
+
 def _skin_item_record(template_id: int, slot: int, now: int) -> dict:
     from bangbang.services import inventory_service as inventory
     item = dict.fromkeys(inventory.FIELDS, 0)
@@ -74,16 +117,9 @@ def build_fresh_character_data(
     }
 
     admin_cfg = profile_cfg.get('admin_account') or {}
-    if is_admin:
-        player_level = int(admin_cfg.get('level', 36))
-        currency = [int(x) for x in (admin_cfg.get('currency') or [1_000_000, 10_000_000, 1_000_000, 0, 0, 0])]
-        target_tank_level = int(admin_cfg.get('unlock_all_tanks_level', 6))
-        unlock_all_tanks = True
-    else:
-        player_level = int(profile_cfg.get('player_level', 1))
-        currency = [int(x) for x in (profile_cfg.get('currency') or [0, 5000, 2000, 0, 0, 0])]
-        target_tank_level = 1
-        unlock_all_tanks = bool(profile_cfg.get('unlock_all_active_tanks_lv1', True))
+    player_level = int(profile_cfg.get('player_level', 1))
+    currency = [int(x) for x in (profile_cfg.get('currency') or [0, 5000, 2000, 0, 0, 0])]
+    unlock_all_tanks = is_admin or bool(profile_cfg.get('unlock_all_active_tanks_lv1', True))
 
     if len(currency) < 6:
         currency = (currency + [0] * 6)[:6]
@@ -105,14 +141,11 @@ def build_fresh_character_data(
 
     records: list[dict] = []
     for tid in tank_ids:
-        lvl = target_tank_level
-        while lvl > 1 and (tid, lvl) not in levels:
-            lvl -= 1
         tank = {field: '' if fmt == 's' else 0 for field, fmt in GARAGE_FIELDS}
         tank.update(
             uuid=f'char-{ident}-tank-{tid}',
             tank_id=int(tid),
-            level=int(lvl),
+            level=1,
             cont_type=0,
             own_time=now,
         )

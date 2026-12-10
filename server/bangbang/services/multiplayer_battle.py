@@ -20,6 +20,7 @@ import uuid
 
 from bangbang.persistence import async_checkpoint, storage
 from bangbang.network.combat_codecs import MAP_PING_BODY, MAP_PING_REQUEST
+from bangbang.services import perf_metrics as perf
 
 log = logging.getLogger(__name__)
 TICK_SECONDS = .02
@@ -183,6 +184,7 @@ class BattleService:
         if threading.current_thread() is self._thread:
             return getattr(self, '_' + operation)(*args)
         done, result = threading.Event(), []
+        started = time.perf_counter()
         try:
             self._commands.put_nowait((operation,args,done,result))
         except queue.Full:
@@ -190,6 +192,7 @@ class BattleService:
         # A timed-out mutation must never execute later behind an exit ACK.
         # The single worker completes the command before its caller proceeds.
         done.wait()
+        perf.observe('battle.command_wait_ms', (time.perf_counter() - started) * 1000)
         ok, value = result[0]
         if not ok:
             raise value
@@ -208,6 +211,7 @@ class BattleService:
                         command = self._commands.get(timeout=min(TICK_SECONDS,remaining))
                     except queue.Empty:
                         command = None
+                    work_started = time.perf_counter()
                     if command:
                         self._execute(command)
                         command_budget=time.monotonic()+.004
@@ -220,15 +224,28 @@ class BattleService:
                                 break
                     now = time.monotonic()
                     if now >= next_tick:
+                        # Event-loop lag: scheduled cadence vs. actual start.
+                        perf.observe('battle.tick_lag_ms', max(0.0, now - next_tick) * 1000)
+                        missed = int(max(0.0, now - next_tick) / TICK_SECONDS)
+                        if missed:
+                            perf.incr('battle.missed_ticks', missed)
+                        perf.incr('battle.ticks')
                         dirty=[]
                         for match in tuple(self.matches.values()):
+                            tick_started = time.perf_counter()
                             try:
-                                if self._tick(match,now):dirty.append(match)
+                                tick_dirty = self._tick(match,now)
                             except Exception as exc:
                                 if not match.error:
                                     log.exception('Shared room %s checkpoint/tick failed',match.room_id)
                                 match.error = str(exc)
                                 self._publish_status(match)
+                                tick_dirty = False
+                            finally:
+                                perf.observe('battle.room_tick_ms',
+                                             (time.perf_counter() - tick_started) * 1000)
+                            if tick_dirty:
+                                dirty.append(match)
                         if dirty:
                             barrier = []
                             routine = []
@@ -274,6 +291,12 @@ class BattleService:
                         # Fixed cadence includes computation time. Do not add
                         # another full20ms after already spending it on rooms.
                         next_tick=max(next_tick+TICK_SECONDS,time.monotonic())
+                        perf.observe('battle.worker_work_ms', (time.perf_counter() - work_started) * 1000)
+                        perf.gauge('battle.active_matches', len(self.matches))
+                        perf.gauge('battle.players_connected',
+                                   sum(len(m.connected - m.left) for m in self.matches.values()))
+                        perf.gauge('battle.mailbox_bytes',
+                                   sum(sum(m.queue_bytes.values()) for m in self.matches.values()))
         except Exception as exc:
             self._startup_error = exc
             log.exception('Shared battle worker stopped')
@@ -334,6 +357,7 @@ class BattleService:
         return self._call('start',int(room_id),deepcopy(room_config),deepcopy(human_states),deepcopy(bots),seed)
 
     def _start(self,room_id,config,human_states,bots,navigation_seed=None):
+        started = time.perf_counter()
         from bangbang.engine.battle_runtime import BattleArena
         from bangbang.services.bot_setup_service import BOT_MAPS
         if room_id in self.matches:
@@ -401,7 +425,14 @@ class BattleService:
                 self._db.rollback()
                 raise
         from bangbang.engine.ruleset import resolve_ruleset
-        ruleset = resolve_ruleset(room['map_id'], room_type=room['room_type'], mode=room.get('mode'))
+        from bangbang.services import starter_profile
+        comp_level = starter_profile.competitive_tank_level(self._db)
+        ruleset = resolve_ruleset(
+            room['map_id'],
+            room_type=room['room_type'],
+            mode=room.get('mode'),
+            competitive_tank_level=comp_level,
+        )
         ruleset_dict = ruleset.to_dict()
         if room['ranked']:
             from bangbang.ai import loadouts as bot_loadouts
@@ -411,8 +442,7 @@ class BattleService:
                 bot_loadouts.apply(bot,room,ruleset=ruleset)
         else:
             for bot in bots:
-                if ruleset.standard_tank_level is not None:
-                    bot['tank_level'] = int(ruleset.standard_tank_level)
+                bot['tank_level'] = 1
                 if not ruleset.allow_tank_strength:
                     bot['tank_strength'] = 0
                 if not ruleset.allow_military_rank:
@@ -475,6 +505,8 @@ class BattleService:
         self.matches[room_id]=match
         self.membership.update({ident:room_id for ident in states})
         with self._mail_lock:self._mailboxes.update(match.mailboxes)
+        perf.observe('battle.start_ms', (time.perf_counter() - started) * 1000)
+        perf.incr('battle.matches_started')
         return self._status(owner)
 
     def _match(self,profile):
@@ -491,12 +523,46 @@ class BattleService:
             return None
         return self._status_of(match,profile)
 
+    def _entertainment_state(self, match, profile):
+        ent = getattr(match.arena, 'entertainment_mode', None)
+        if not ent:
+            return None
+        arena = match.arena
+        actor = arena.actors.get(match.objects.get(profile))
+        pk = arena.pk or {}
+        if ent == 'happy':
+            from bangbang.gameplay.modes.entertainment.happy_mode import placements
+            return {
+                'mode': 'happy',
+                'leaderboard': placements(arena),
+            }
+        if ent == 'fireball':
+            return {
+                'mode': 'fireball',
+                'qVariant': getattr(actor, 'fireball_q', 'normal') if actor else 'normal',
+                'qCharges': int(getattr(actor, 'fireball_q_charges', 0)) if actor else 0,
+                'spaceSkill': getattr(actor, 'fireball_space', None) if actor else None,
+                'inLava': bool(actor and arena.clock() < getattr(actor, 'fireball_lava_until', 0)),
+                'scores': {str(k): int(v) for k, v in pk.get('scores', {}).items()},
+            }
+        if ent == 'firepower':
+            return {'mode': 'firepower'}
+        if ent == 'clone':
+            return {
+                'mode': 'clone',
+                'cloneTanks': (match.state.get('room') or {}).get('clone_tanks') or {},
+                'cloneTankNames': (match.state.get('room') or {}).get('clone_tank_names') or {},
+            }
+        return {'mode': ent}
+
     def _status_of(self,match,profile):
         return dict(room_id=match.room_id,scene_id=match.arena.scene_id,object_id=match.objects[profile],
                     phase=match.phase,finished=bool(match.arena.pk['finished']),
                     entered=profile in match.entered,connected=profile in match.connected,
                     match_uuid=match.state['battle']['match_uuid'],ticks=match.ticks,
-                    error=match.error,ranked=bool(match.state['room'].get('ranked')))
+                    error=match.error,ranked=bool(match.state['room'].get('ranked')),
+                    entertainment_mode=match.arena.entertainment_mode,
+                    entertainment_state=self._entertainment_state(match, profile))
 
     def _publish_status(self,match):
         values={ident:self._status_of(match,ident) for ident in match.states if ident not in match.left}
@@ -721,15 +787,22 @@ class BattleService:
                     if tip_packets:
                         self._fanout(match, tip_packets)
             match.ticks+=1
+            arena_started = time.perf_counter()
             match.pending.extend(match.arena.tick());match.dirty=True
+            perf.observe('battle.arena_tick_ms', (time.perf_counter() - arena_started) * 1000)
+            input_started = time.perf_counter()
+            dispatched = 0
             try:
                 while match.inputs:
                     profile,mid,payload=match.inputs.popleft()
                     if profile not in match.connected or profile not in match.entered or profile in match.left:continue
                     match.arena._shared_input_dispatch=True
                     match.pending.extend(match.arena.handle_for(match.objects[profile],mid,payload))
+                    dispatched += 1
             finally:
                 match.arena._shared_input_dispatch=False
+                perf.observe('battle.input_ms', (time.perf_counter() - input_started) * 1000)
+                perf.incr('battle.inputs_dispatched', dispatched)
         if match.pending or (match.arena.pk['finished'] and not match.state['battle'].get('completed_recorded')):
             match.dirty=True
         # Retire arenas only after every participant explicitly left; offline
@@ -739,6 +812,7 @@ class BattleService:
         return match.dirty
 
     def _enqueue_async_persist(self, match, now_mono: float):
+        started = time.perf_counter()
         from bangbang.persistence.battle_persistence import dump_arena
         snapshot = dump_arena(match.arena)
         canonical = _serialization_view(match.state)
@@ -764,18 +838,26 @@ class BattleService:
             world_updates,
         )
         match.last_checkpoint_at = now_mono
+        payload_bytes = len(snapshot) + sum(len(w) for _, w in world_updates)
+        perf.observe('battle.async_snapshot_ms', (time.perf_counter() - started) * 1000)
+        perf.incr('battle.async_snapshots')
+        perf.incr('battle.async_snapshot_bytes', payload_bytes)
+        perf.gauge('battle.last_snapshot_bytes', payload_bytes)
 
     def _persist(self,match):
         self._persist_many([match])
 
     def _persist_many(self,matches):
+        started = time.perf_counter()
         from bangbang.persistence.battle_persistence import dump_arena
         from bangbang.services import ranked_service as ranked_matches
         for m in matches:
             async_checkpoint.writer.flush(('mp_match', m.room_id))
         # The graph snapshot is computed once per room, not once per viewer.
         snapshots={m.room_id:dump_arena(m.arena) for m in matches}
+        perf.incr('battle.persist_snapshot_bytes', sum(len(s) for s in snapshots.values()))
         db=self._db;results=[]
+        db_started = time.perf_counter()
         try:
             db.execute('BEGIN IMMEDIATE')
             for match in matches:
@@ -809,12 +891,20 @@ class BattleService:
         for match,phase,settled,merged,world_json in results:
             match.world_json.update(world_json)
             if settled is not None:
+                from bangbang.services import match_settlement_contract
+                committed_targets = []
                 for ident,state in settled.items():
+                    rec = (state.get('battle') or {}).pop('_settlement_record', None)
+                    committed_targets.append(rec or ident)
                     match.states[ident].clear();match.states[ident].update(state)
                 match.state['battle'].update(completed_recorded=True,rank_result=merged)
+                match_settlement_contract.notify_committed(committed_targets)
             match.phase=phase;match.dirty=False
             if phase=='finished' and not match.finished_at:match.finished_at=time.monotonic()
             self._publish_status(match)
+        perf.observe('battle.persist_ms', (time.perf_counter() - started) * 1000)
+        perf.observe('battle.persist_db_ms', (time.perf_counter() - db_started) * 1000)
+        perf.incr('battle.persist_barriers', len(matches))
 
     def _commit_and_publish(self,match,packets):
         match.pending.extend(packets);match.dirty=True
@@ -822,6 +912,7 @@ class BattleService:
         self._publish_committed(match)
 
     def _publish_committed(self,match):
+        started = time.perf_counter()
         if any(mid==1708 for mid,_ in match.pending):
             from bangbang.gameplay.modes.pvp.pk_rules import settlement
             match.pending=[packet for packet in match.pending if packet[0]!=1708]+[settlement(match.arena)]
@@ -830,8 +921,11 @@ class BattleService:
             for ident,state in match.states.items():
                 actor=match.arena.actors[match.objects[ident]]
                 match.pending.extend(private(actor,packet) for packet in ranked_matches.update_packets(state))
+        count = len(match.pending)
         self._fanout(match,match.pending)
         match.pending=[];match.error=''
+        perf.observe('battle.publish_ms', (time.perf_counter() - started) * 1000)
+        perf.incr('battle.publish_events', count)
 
     def _queue_for(self,match,ident,packets):
         mail=match.mailboxes[ident]
@@ -848,10 +942,13 @@ class BattleService:
         # thread, after durability. Socket threads receive completed bytes.
         native=self._present(ident,raw)
         size=max(sum(len(p[1])+8 for p in raw),sum(len(p[1])+8 for p in native))
+        perf.incr('battle.fanout_packets', len(raw))
+        perf.incr('battle.fanout_bytes', size)
         with self._mail_lock:
             mail.raw.extend(raw);mail.native.extend(native);mail.byte_count+=size
             if mail.byte_count>QUEUE_BYTES:
                 mail.raw.clear();mail.native.clear();mail.byte_count=0;mail.resync=True
+                perf.incr('battle.mailbox_resyncs')
 
     def _flush_resyncs(self,match):
         with self._mail_lock:
@@ -897,8 +994,11 @@ class BattleService:
         match=self._match(profile)
         if match is None:
             return []
+        started = time.perf_counter()
         actor=match.arena.actors[match.objects[profile]]
-        return present_packets(for_viewer(packets,actor),match.states[profile],match.arena,actor)
+        result = present_packets(for_viewer(packets,actor),match.states[profile],match.arena,actor)
+        perf.observe('battle.present_ms', (time.perf_counter() - started) * 1000)
+        return result
 
     def disconnect(self,profile):
         return self._call('disconnect',int(profile))

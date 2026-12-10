@@ -262,10 +262,13 @@ def _runtime_failure(exc):
         _library = None
 
 
+_NUM_TYPES = (int, float)
+
+
 def _supported(values):
     # Game coordinates are small int/float values. Other numeric types and
     # extreme diagnostic inputs retain Python's original arithmetic/errors.
-    return all(type(v) in (int, float) and abs(v) <= 1e8 and math.isfinite(v) for v in values)
+    return all(type(v) in _NUM_TYPES and -1e8 <= v <= 1e8 for v in values)
 
 
 class RectangleIndex:
@@ -284,10 +287,21 @@ class RectangleIndex:
     def contact(self, start, end, padding=0):
         if _status['active'] != 'cpp':
             return NotImplemented
-        args = (*start, *end, padding)
-        if len(args) != 5 or not _supported(args) or padding < 0:
+        try:
+            sx, sy = start
+            ex, ey = end
+        except (TypeError, ValueError):
             return NotImplemented
-        result = self._contact(self._handle, *args)
+        if (
+            type(sx) not in _NUM_TYPES
+            or type(sy) not in _NUM_TYPES
+            or type(ex) not in _NUM_TYPES
+            or type(ey) not in _NUM_TYPES
+            or type(padding) not in _NUM_TYPES
+            or not (-1e8 <= sx <= 1e8 and -1e8 <= sy <= 1e8 and -1e8 <= ex <= 1e8 and -1e8 <= ey <= 1e8 and 0 <= padding <= 1e8)
+        ):
+            return NotImplemented
+        result = self._contact(self._handle, sx, sy, ex, ey, padding)
         if math.isnan(result):
             _runtime_failure(_native_error(self._library, 'map contact'))
             return NotImplemented

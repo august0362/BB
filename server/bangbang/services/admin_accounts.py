@@ -14,16 +14,18 @@ import unicodedata
 
 from bangbang.services import account_lifecycle as lifecycle
 from bangbang.services import character_service as characters
+from bangbang.services import admin_audit
 from bangbang.persistence import storage
 from bangbang.services.auth_service import hash_pw
 from bangbang.services.mail_rewards import RewardError
 
 REQUEST_ID = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 REVISION = re.compile(r'^[0-9a-f]{64}$')
-ACTIONS = {'create', 'password', 'ban', 'unban', 'delete', 'restore', 'hard_delete'}
+ACTIONS = {'create', 'password', 'ban', 'unban', 'delete', 'restore', 'hard_delete', 'reset_email', 'revoke_sessions'}
 BULK_ACTIONS = {'ban', 'unban', 'delete', 'restore', 'hard_delete'}
 MAX_BULK_TARGETS = 50
 LABELS = {'create': 'Tạo tài khoản', 'password': 'Đổi mật khẩu',
+          'reset_email': 'Gửi email đặt lại mật khẩu', 'revoke_sessions': 'Thu hồi phiên đăng nhập',
           'ban': 'Khóa tài khoản (Ban)', 'unban': 'Gỡ khóa tài khoản (Unban)',
           'delete': 'Xóa mềm (giữ dữ liệu)', 'restore': 'Khôi phục tài khoản',
           'hard_delete': 'Xóa vĩnh viễn tài khoản'}
@@ -191,6 +193,11 @@ def _record(db, username):
     if row is None:
         return None
     result = dict(row)
+    if storage.table_exists(db, 'account_auth_v1'):
+        auth = db.execute('SELECT email_norm,verified_at FROM account_auth_v1 WHERE username=?',
+                          (username,)).fetchone()
+        if auth:
+            result.update(email=auth['email_norm'], email_verified=bool(auth['verified_at']))
     result['deleted'] = lifecycle.is_deleted(db, username)
     ban = lifecycle.ban_info(db, username)
     result['banned'] = ban is not None
@@ -208,12 +215,14 @@ def _public(record, key):
         record['username'], record['created'], record['salt'], record['pw'],
         record['profile_id'], world.get('char_uuid'), world.get('name'),
         record['deleted'], record['banned'], record['ban_reason'], record['ban_expires_at'],
+        record.get('email'), record.get('email_verified'),
     ])
     status = 'deleted' if record['deleted'] else 'banned' if record['banned'] else 'active'
     return dict(username=record['username'], profile_id=record['profile_id'], name=world.get('name'),
                 created_at=record['created'], deleted=record['deleted'], banned=record['banned'],
                 ban_reason=record['ban_reason'], ban_expires_at=record['ban_expires_at'],
                 status=status, revision=revision,
+                email=record.get('email'), email_verified=bool(record.get('email_verified')),
                 online=bool(record['profile_id'] is not None and characters.profile_is_online(record['profile_id'])),
                 in_progress=bool(world.get('battle') or world.get('tank_selection') or record['arena']))
 
@@ -224,17 +233,46 @@ def accounts(db, key, query='', status='active', offset=0, limit=25):
     query = query.casefold()
     rows = []
     counts = {'all': 0, 'active': 0, 'banned': 0, 'deleted': 0}
-    for entry in db.execute('SELECT username FROM users ORDER BY username COLLATE NOCASE'):
+    for entry in db.execute('SELECT username FROM users ORDER BY lower(username),username'):
         record = _record(db, entry[0])
         item = _public(record, key)
         counts['all'] += 1
         counts[item['status']] += 1
         if status != 'all' and item['status'] != status:
             continue
-        if query and not any(query in str(item[field] or '').casefold() for field in ('username', 'profile_id', 'name')):
+        if query and not any(query in str(item[field] or '').casefold()
+                             for field in ('username', 'profile_id', 'name', 'email')):
             continue
         rows.append(item)
     return dict(rows=rows[offset:offset + limit], total=len(rows), offset=offset, limit=limit, counts=counts)
+
+
+def detail(db, username, key):
+    record = _record(db, username)
+    if not record:
+        raise AccountError('account_missing', 'Không tìm thấy tài khoản.', status=404)
+    result = dict(account=_public(record, key), inventory={}, currencies=[], tanks=[], progression={}, matches=[])
+    ident = record['profile_id']
+    if ident is None:
+        return result
+    world = record['world'] or {}
+    result['progression'] = {field: world[field] for field in ('level', 'vip_level', 'military_star') if field in world}
+    with storage.for_profile(ident):
+        for field, setting in (('inventory', 'inventory'), ('currencies', 'cosmetic_shop_profile')):
+            row = db.execute('SELECT value FROM settings WHERE name=?', (storage.setting_key(setting),)).fetchone()
+            if row:
+                value = json.loads(row[0])
+                result[field] = value if field == 'inventory' else value.get('currency', [])
+    result['tanks'] = [dict(row) for row in db.execute('SELECT tank_id,uuid,ordinal FROM garage '
+                                                     'WHERE profile_id=? ORDER BY ordinal', (ident,))]
+    for name, table in (('quests', 'quest_progress_v1'), ('achievements', 'achievement_progress_v1')):
+        if storage.table_exists(db, table):
+            result['progression'][name] = db.execute(f'SELECT count(*) FROM {table} WHERE profile_id=?', (ident,)).fetchone()[0]
+    if storage.table_exists(db, 'match_history'):
+        result['matches'] = [dict(ended_ms=row['ended_ms'], summary=json.loads(row['summary']))
+                             for row in db.execute('SELECT ended_ms,summary FROM match_history '
+                                                   'WHERE profile_id=? ORDER BY ended_ms DESC LIMIT 25', (ident,))]
+    return result
 
 
 def _target(db, key, payload):
@@ -265,6 +303,12 @@ def _conditions(db, payload, record, *, held=False):
     action = payload['action']
     if action == 'create':
         return
+    if action == 'reset_email':
+        from bangbang.services.account_auth import _smtp_settings
+        if record['deleted'] or record['banned'] or not record.get('email_verified'):
+            raise AccountError('account_email_unavailable', 'Tài khoản cần email đã xác minh và đang hoạt động.')
+        if _smtp_settings() is None:
+            raise AccountError('smtp_unavailable', 'Chưa cấu hình dịch vụ gửi email.', status=503)
     if action == 'restore' and not record['deleted']:
         raise AccountError('account_not_deleted', 'Tài khoản này đang hoạt động; không cần khôi phục.')
     if action == 'unban' and not record['banned']:
@@ -327,6 +371,10 @@ def _warnings_for(payload):
         return ['Giữ nguyên tài khoản/nhân vật và dữ liệu cũ; không cấp lại vật phẩm khởi đầu.']
     if action == 'password':
         return ['Thu hồi các phiên web và mã đăng nhập game cũ; đăng nhập lại bằng mật khẩu mới.']
+    if action == 'reset_email':
+        return ['Gửi liên kết một lần đến email đã xác minh. Phiên cũ sẽ bị thu hồi khi người chơi đặt lại mật khẩu.']
+    if action == 'revoke_sessions':
+        return ['Đăng xuất toàn bộ phiên và ngắt kết nối game của tài khoản.']
     return ['Chỉ tạo tên đăng nhập và mật khẩu. Nhân vật được tạo theo thiết lập hiện có ở lần vào game đầu tiên; không buff thêm đồ.']
 
 
@@ -410,6 +458,8 @@ def _hard_delete_rows(db, username, ident, now):
 _ACTION_MESSAGES = {
     'create': 'Đã tạo tài khoản; đăng nhập game để tạo nhân vật.',
     'password': 'Đã đổi mật khẩu và thu hồi phiên đăng nhập cũ.',
+    'reset_email': 'Đã tiếp nhận yêu cầu gửi email đặt lại mật khẩu.',
+    'revoke_sessions': 'Đã thu hồi toàn bộ phiên đăng nhập.',
     'ban': 'Đã khóa tài khoản (Ban) và thu hồi toàn bộ phiên đăng nhập.',
     'unban': 'Đã gỡ khóa tài khoản (Unban); người chơi có thể đăng nhập lại.',
     'delete': 'Đã xóa mềm: không thể đăng nhập, dữ liệu được giữ để khôi phục.',
@@ -422,11 +472,30 @@ def _apply_account_mutation(db, key, action, payload, username, record, now, *, 
     pre_snapshot = _public(record, key) if record else None
     kick_live = False
     revoke = None
-    if action == 'create':
-        salt = secrets.token_hex(8)
+    has_auth = storage.table_exists(db, 'account_auth_v1')
+    if action in ('create', 'password') and has_auth:
+        from bangbang.services.account_auth import _hash, _set_password, normalize_username
+        password = payload['password']
+        if len(password) < 12:
+            raise AccountError('account_password_invalid', 'Mật khẩu cần ít nhất 12 ký tự.', status=400)
+        digest = _hash(password)
+        if action == 'create':
+            normalized = normalize_username(username)
+            if db.execute('SELECT 1 FROM account_auth_v1 WHERE username_norm=?', (normalized,)).fetchone():
+                raise AccountError('account_exists', 'Tên tài khoản đã được sử dụng.')
+            db.execute('INSERT INTO users VALUES(?,?,?,?)', (username, '', digest, now))
+            db.execute('INSERT INTO account_auth_v1(username,username_norm,password_required) VALUES (?,?,1)',
+                       (username, normalized))
+        else:
+            _set_password(db, username, digest)
+            kick_live = True
+    elif action == 'revoke_sessions':
+        kick_live = True
+    elif action == 'create':
+        salt = secrets.token_hex(16)
         db.execute('INSERT INTO users VALUES(?,?,?,?)', (username, salt, hash_pw(payload['password'], salt), now))
     elif action == 'password':
-        salt = secrets.token_hex(8)
+        salt = secrets.token_hex(16)
         db.execute('UPDATE users SET salt=?,pw=? WHERE username=?', (salt, hash_pw(payload['password'], salt), username))
     elif action in ('delete', 'restore'):
         db.execute('INSERT INTO admin_account_deleted_v1 VALUES(?,?,?,?,?) ON CONFLICT(username) DO UPDATE SET '
@@ -448,7 +517,7 @@ def _apply_account_mutation(db, key, action, payload, username, record, now, *, 
     elif action == 'hard_delete':
         _hard_delete_rows(db, username, record['profile_id'], now)
         kick_live = True
-    if action not in ('create', 'hard_delete'):
+    if action not in ('create', 'hard_delete', 'reset_email'):
         db.execute('DELETE FROM sessions WHERE username=?', (username,))
         revoke = record['profile_id']
     elif action == 'hard_delete':
@@ -463,7 +532,7 @@ def _apply_account_mutation(db, key, action, payload, username, record, now, *, 
     return account_view, revoke, kick_live
 
 
-def execute(body, key, proof_check):
+def execute(body, key, proof_check, *, actor='local-admin'):
     if not isinstance(body, dict) or set(body) - {'intent', 'preview_token', 'confirmation'} or not {'intent', 'preview_token'} <= set(body):
         raise AccountError('account_payload_invalid', 'Nội dung xác nhận tài khoản không hợp lệ.', status=400)
     payload = canonical(body['intent'])
@@ -473,6 +542,7 @@ def execute(body, key, proof_check):
     lock = None
     revoke = None
     kick_live = False
+    notification = None
     with lifecycle.account_lock(username):
         try:
             # Read only the immutable target identity before acquiring the
@@ -492,7 +562,7 @@ def execute(body, key, proof_check):
                     raise AccountError('account_preview_required', 'Xác nhận đã hết hạn/đổi phiên. Hủy thao tác chờ rồi nhập lại; chưa đổi tài khoản.')
                 record = _target(db, key, payload)
                 _conditions(db, payload, record)
-            if action != 'ban' and record and record['profile_id'] is not None:
+            if action not in ('ban', 'revoke_sessions', 'reset_email') and record and record['profile_id'] is not None:
                 try:
                     lock = characters.acquire(record['profile_id'])
                 except ValueError as exc:
@@ -511,13 +581,23 @@ def execute(body, key, proof_check):
                 if action == 'hard_delete' and body.get('confirmation') != 'XOA VINH VIEN ' + username:
                     raise AccountError('account_confirmation_required', 'Gõ đúng XOA VINH VIEN và tên đăng nhập để xác nhận xóa vĩnh viễn.', status=400)
                 now = int(time.time())
-                account_view, revoke, kick_live = _apply_account_mutation(
-                    db, key, action, payload, username, record, now, lock_held=(lock is not None)
-                )
+                if action == 'reset_email':
+                    from bangbang.services.account_auth import _issue
+                    notification = (record['email'], 'reset', _issue(db, username, record['email'], 'reset'))
+                    account_view = _public(record, key)
+                else:
+                    account_view, revoke, kick_live = _apply_account_mutation(
+                        db, key, action, payload, username, record, now, lock_held=(lock is not None)
+                    )
                 result = dict(operation=action, account=account_view, message=_ACTION_MESSAGES[action])
+                admin_audit.record(db, payload['request_id'], actor, username, action,
+                                   'queued' if notification else 'ok')
                 db.execute('UPDATE admin_account_operations_v1 SET status=\'completed\',result_json=?,updated_at=? WHERE request_id=?',
                            (_json(result), now, payload['request_id']))
                 response = dict(_receipt(_operation(db, payload['request_id'])), duplicate=False)
+            if notification:
+                from bangbang.services.account_auth import queue_mail
+                queue_mail(*notification)
             if kick_live:
                 try:
                     from bangbang.services import game_server_controller
@@ -580,7 +660,7 @@ def bulk_preview(body, key):
     return result, (digest if eligible else None)
 
 
-def bulk_execute(body, key, proof_check):
+def bulk_execute(body, key, proof_check, *, actor='local-admin'):
     if not isinstance(body, dict) or set(body) - {'intent', 'preview_token', 'confirmation'} or not {'intent', 'preview_token'} <= set(body):
         raise AccountError('account_payload_invalid', 'Nội dung xác nhận thao tác hàng loạt không hợp lệ.', status=400)
     payload = canonical_bulk(body['intent'])
@@ -635,6 +715,7 @@ def bulk_execute(body, key, proof_check):
                     account_view, revoke, kick_live = _apply_account_mutation(
                         db, key, action, single, username, record, now, lock_held=(lock is not None)
                     )
+                    admin_audit.record(db, payload['request_id'], actor, username, action, 'ok')
                 succeeded += 1
                 results.append(dict(username=username, profile_id=target['profile_id'],
                                     status='ok', message=_ACTION_MESSAGES[action], account=account_view))

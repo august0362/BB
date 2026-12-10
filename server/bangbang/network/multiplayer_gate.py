@@ -1,4 +1,4 @@
-"""Authenticated GATE adapter for shared rooms and one shared native arena.
+﻿"""Authenticated GATE adapter for shared rooms and one shared native arena.
 
 The caller owns this object's socket and SQLite connection. RoomHub only
 coordinates trusted snapshots; BattleService alone advances and saves live
@@ -7,6 +7,7 @@ shared combat. Native packets continue to own client phase transitions.
 from copy import deepcopy
 import json
 import logging
+import os
 import struct
 import time
 import uuid
@@ -24,11 +25,15 @@ from bangbang.services import prebattle_selection
 from bangbang.services import ranked_service as ranked_matches
 from bangbang.engine.battle_runtime import SUPPORTED_TANKS
 from bangbang.services.room_service import HUB, REQUEST, REPLY, RoomError, decode_request, encode_reply
+from bangbang.services.room_service import ASSET_READY_ACTIONS
 from bangbang.services.multiplayer_battle import service
 from bangbang.network.combat_codecs import MAP_PING_REQUEST
+from bangbang.services import perf_metrics as perf
 
 log = logging.getLogger(__name__)
 INPUT_MESSAGES = frozenset((501, 503, 510, 514, MAP_PING_REQUEST))
+LOBBY_REFRESH_S = float(os.environ.get('BB_LOBBY_REFRESH_S', '2.0'))
+LOBBY_POLL_S = float(os.environ.get('BB_LOBBY_POLL_S', '0.2'))
 ROOM_MESSAGES = frozenset((200, 203, 204, 207, 210, 215, 304, 350, 509, 512, 552,
                            600, 601, 602, 603, 605, 607, 610, 611, 613, 614))
 
@@ -114,17 +119,31 @@ class MultiplayerGate:
     def _register(self):
         if self.enabled:
             return
+        started = time.perf_counter()
         self._freeze_build()
+        build_done = time.perf_counter()
         self.generation = self.hub.register(self.profile, self._public(), self._private(), self._presence())
         self.conn.settimeout(.1)
         self.last_profile = 0
+        perf.observe('gate.register_ms', (time.perf_counter() - started) * 1000)
+        perf.observe('gate.freeze_build_ms', (build_done - started) * 1000)
 
     def _refresh_profile(self, *, freeze=False):
+        started = time.perf_counter()
         if freeze:
             self._freeze_build()
+            freeze_done = time.perf_counter()
+        else:
+            freeze_done = started
+        private = self._private()
+        private_done = time.perf_counter()
         self.hub.update_peer(self.profile, self.generation, public=self._public(),
-                             private=self._private(), status=self._presence())
+                             private=private, status=self._presence())
         self.last_profile = time.monotonic()
+        done = time.perf_counter()
+        perf.observe('gate.refresh_profile_ms', (done - started) * 1000)
+        perf.observe('gate.private_ms', (private_done - freeze_done) * 1000)
+        perf.observe('gate.update_peer_ms', (done - private_done) * 1000)
 
     def _freeze_build(self, state=None):
         """Read only this authenticated profile on its GATE-owned connection."""
@@ -168,9 +187,11 @@ class MultiplayerGate:
                 buff_vec=[v['skill'] for k, v in frozen.get('guild_build', {}).items() if k != '1'])
             seat = next(s for s in room['seats'] if s['account_id'] == member['account_id'])
             rows.append((member['object_id'], cb, w.serialize_room_char_brief(cb, ready=int(seat['ready']))))
+        from bangbang.services import starter_profile
+        default_bot_char_lvl = starter_profile.default_bot_char_level(self.db)
         for bot in room['bots']:
             pb = w.serialize_player_brief(acct_id=bot['acct_id'], char_uuid=bot['char_uuid'],
-                name=bot['name'], level=bot.get('level', 36), vip_level=bot.get('vip_level', 6),
+                name=bot['name'], level=bot.get('level', default_bot_char_lvl), vip_level=bot.get('vip_level', 6),
                 avatar=bot.get('avatar', 0), decorate_id=bot.get('decorate_id', 0),
                 military_star=bot.get('military_star', 0),
                 elo=bot.get('elo', 1000), elo_section=bot.get('elo_section', 1),
@@ -249,11 +270,12 @@ class MultiplayerGate:
         if not self.enabled or not self.managed:
             return False
         room = self._room()
-        if room and room['phase'] == 'selecting' and self.profile not in room['locked_ids']:
+        if room and room['phase'] == 'selecting':
             staged = clean_state(self.state)
             self._freeze_build(staged)
             try:
-                self.hub.select(self.profile, self.generation, public=self._public(staged), private=self._private(staged))
+                self.hub.select(self.profile, self.generation, public=self._public(staged), private=self._private(staged),
+                                appearance=self.profile in room['locked_ids'])
             except RoomError as exc:
                 if exc.code not in ('selection_locked', 'not_in_room'):
                     raise
@@ -271,6 +293,12 @@ class MultiplayerGate:
 
     def _send_start(self, room):
         self._apply_room(room)
+        member = next((m for m in room['members'] if m['profile_id'] == self.profile), None)
+        if member and (room.get('config') or {}).get('entertainment_mode') == 'clone':
+            saved = member['private'].get('state') or {}
+            if saved.get('tank_id'):
+                self.state['tank_id'] = saved['tank_id']
+                self.state['tank_ext'] = saved.get('tank_ext', 0)
         if not self.battles.bind(self.profile, self.state):
             self.hub.detach(self.profile, self.generation, reason='expired')
             self._clear_local(battle_exit=True)
@@ -283,11 +311,41 @@ class MultiplayerGate:
         self.started_room = room['room_id']
         self.conn.settimeout(.02)
 
+    def _create_from_request(self, request):
+        self._refresh_profile()
+        setup = bot_setup.load_setup(self.db)
+        if request.get('mode'):
+            setup['mode'] = request['mode']
+        ent_mode = request.get('entertainment_mode')
+        if request.get('team_size'):
+            setup['team_size'] = request['team_size']
+        setup.update(allies=[], enemies=[])
+        if ent_mode == 'happy' and setup.get('mode') not in ('happy_farm', 'happy_christmas'):
+            setup['mode'] = 'happy_farm'
+        elif ent_mode == 'fireball':
+            setup['mode'] = 'fireball_lava'
+        if not bot_setup.is_multiplayer_mode(setup['mode']):
+            raise ValueError('Bản đồ này chưa hỗ trợ phòng nhiều người.')
+        s = clean_state(self.state)
+        s['battle'] = None
+        s['room'] = dict(room_id=0, camp=1, ready=1, room_type=2, map_id=19, mode=3, state=0)
+        bot_setup.configure_room(s, self.db, setup=setup)
+        if ent_mode:
+            s['room']['entertainment_mode'] = ent_mode
+        elif s['room']['map_id'] in (80, 81):
+            s['room']['entertainment_mode'] = 'happy'
+        elif s['room']['map_id'] == 130:
+            s['room']['entertainment_mode'] = 'fireball'
+        if request.get('name', '').strip():
+            s['room']['name'] = request['name'].strip()[:80]
+        return s['room'], s['bots']
+
     def _create(self, payload=None):
         self._refresh_profile()
         setup = bot_setup.load_setup(self.db)
         if not bot_setup.is_multiplayer_mode(setup['mode']):
             return False
+        setup.update(allies=[], enemies=[])
         s = clean_state(self.state)
         s['battle'] = None
         s['room'] = dict(room_id=0, camp=1, ready=1, room_type=2, map_id=19, mode=3, state=0)
@@ -326,8 +384,8 @@ class MultiplayerGate:
         room = self._room()
         if room is None:
             return None
-        setup = bot_setup.default_setup()
-        setup.update(allies=[], enemies=[request['level']],
+        setup = bot_setup.default_setup(self.db)
+        setup.update(allies=[], enemies=[1],
                      bot_guild=room['config'].get('bot_guild', False),
                      bot_crystals=room['config'].get('bot_crystals', False),
                      bot_military=room['config'].get('bot_military', False))
@@ -378,31 +436,7 @@ class MultiplayerGate:
 
     def _rank_group(self, group):
         try:
-            prepared = clean_state(self.state)
-            prepared['battle'] = prepared['room'] = None
-            prepared.pop('tank_selection', None)
-            if not ranked_matches.prepare_room(prepared, self.db):
-                raise ValueError('Không chuẩn bị được phòng rank.')
-            bots = prepared['bots']
-            if len(group['account_ids']) == 2:
-                removed = next(b for b in bots if b['side'] == 'enemies')
-                bots = [b for b in bots if b is not removed]
-            for bot in bots:
-                bot['rank_owner_id'] = self.profile
-            for key in ('rank_bot_roster', 'elo', 'elo_section', 'pre_elo_section', 'season_id'):
-                if key in prepared:
-                    self.state[key] = deepcopy(prepared[key])
-            self._refresh_profile()
-            room = self.hub.create_ranked(group['reservation_id'], prepared['room'], bots)
-            frozen = self.hub.room_data(room['room_id'])
-            ratings = {camp: [int(m['private']['state'].get('elo', 1000)) for m in frozen['members'] if m['camp'] == camp]
-                       for camp in (1, 2)}
-            fallback = [rating for values in ratings.values() for rating in values]
-            policies = {str(camp): 'elite_v1' if ranked_matches.section(max(ratings[camp] or fallback))['type']
-                        >= ranked_matches.PRO_MIN_SECTION_TYPE else 'legacy' for camp in (1, 2)}
-            self.hub.set_rank_policies(room['room_id'], policies)
-            self.hub.begin_selection(self.profile, self.generation)
-            return room
+            return self.hub.create_ranked(group['reservation_id'])
         except Exception:
             self.hub.release_rank_group(group['reservation_id'])
             raise
@@ -413,6 +447,7 @@ class MultiplayerGate:
             return
         started = None
         try:
+            room = self.hub.prepare_battle(claim['room_id'], claim['claim_id'])
             humans = {}
             for member in room['members']:
                 state = deepcopy(member['private']['state'])
@@ -454,13 +489,18 @@ class MultiplayerGate:
             self._send([(1017, b'')])
         self._refresh_profile()
 
-    def _leave(self, *, forfeit=False):
+    def _leave(self):
         room = self._room()
         if room is None:
             return
-        was_battle = bool(self.started_room or (self.state.get('battle') or {}).get('shared'))
+        was_battle = (room['phase'] == 'battle' or bool(self.started_room)
+                      or bool((self.state.get('battle') or {}).get('shared')))
         if was_battle:
-            projected = self.battles.leave(self.profile, forfeit=forfeit)
+            status = self.battles.status(self.profile)
+            finished = bool(status and status['finished'])
+            if not finished and room.get('battle_human_count', room['human_count']) > 1:
+                raise ValueError('Trận có người chơi khác. Hãy chờ trận kết thúc.')
+            projected = self.battles.leave(self.profile, forfeit=bool(status and not finished))
             if projected:
                 self.state.update(projected)
         self.hub.detach(self.profile, self.generation)
@@ -486,12 +526,12 @@ class MultiplayerGate:
                         self.state.update(projected)
                 if status and status['error']:
                     self._tip(552, 'Lỗi xử lý phòng: ' + status['error'])
-        if not force and now - self.last_control < .1:
+        if not force and now - self.last_control < LOBBY_POLL_S:
             return
         self.last_control = now
-        if now - self.last_profile >= .5 and not self.started_room:
+        if now - self.last_profile >= LOBBY_REFRESH_S and not self.started_room:
             self._refresh_profile()
-        groups = self.hub.claim_rank_groups(self.profile, self.generation) if not self.managed else ()
+        groups = self.hub.claim_rank_groups(self.profile, self.generation)
         for group in groups:
             try:
                 self._rank_group(group)
@@ -517,7 +557,7 @@ class MultiplayerGate:
                 self._send_room(room)
         elif room['phase'] == 'selecting':
             if (self.selection_room != room['room_id'] or self.selection_key != room['selection_id']
-                    or any(e['kind'] == 'resync_required' for e in events)):
+                    or any(e['kind'] in ('resync_required', 'selection_all_locked') for e in events)):
                 self._send_selection(room)
                 room = self._room()
             for event in events:
@@ -544,19 +584,30 @@ class MultiplayerGate:
         if mid == REQUEST:
             if not self.ready:
                 return True
+            action = None
             try:
                 request = decode_request(payload)
+                action = request['action']
                 self._register()
-                if request['action'] == 'rank_queue' and self.state.get('room') is None:
+                if action == 'rank_queue' and self.state.get('room') is None:
                     with storage.connection(write=True) as opened:
                         self.state.update(ranked_matches.brief(opened, self.profile))
-                self._refresh_profile(freeze=request['action'] == 'rank_queue')
-                bot = self._add_bot(request) if request['action'] == 'add_bot' else None
-                reply = self.hub.command(self.profile, self.generation, request, bot=bot)
-                self._send([(REPLY, encode_reply(reply))])
+                self._refresh_profile(freeze=action == 'rank_queue')
+                bot = self._add_bot(request) if action == 'add_bot' else None
+                cfg, bots = self._create_from_request(request) if action == 'create' else (None, None)
+                reply = self.hub.command(self.profile, self.generation, request, config=cfg, bots=bots, bot=bot)
+                # Readiness is a fire-and-forget side channel: the existing
+                # client parser only accepts the legacy rooms-v1 action set, so
+                # never echo asset_hello/battle_ready as a REPLY. State is
+                # delivered through the normal polled snapshots instead.
+                if action not in ASSET_READY_ACTIONS:
+                    self._send([(REPLY, encode_reply(reply))])
                 self.poll(force=True)
             except (ValueError, KeyError) as exc:
-                self._tip(REQUEST, exc)
+                if action in ASSET_READY_ACTIONS:
+                    self.poll(force=True)
+                else:
+                    self._tip(REQUEST, exc)
             return True
         if not self.enabled:
             return False
@@ -620,6 +671,8 @@ class MultiplayerGate:
                         with storage.connection(write=True) as opened:
                             self.state.update(ranked_matches.brief(opened, self.profile))
                     self._refresh_profile(freeze=True)
+                    self.hub.request_rank(self.profile, self.generation)
+                elif room and room['rank_party']:
                     self.hub.enqueue_rank(self.profile, self.generation)
                 elif room:
                     self.hub.begin_selection(self.profile, self.generation)
@@ -640,9 +693,12 @@ class MultiplayerGate:
                 if target not in (0, self.profile):
                     raise ValueError('Thao tác không thuộc nhân vật hiện tại.')
                 if op == 1:
-                    self._leave(forfeit=bool(self.started_room))
+                    self._leave()
                 elif op == 24:
-                    self.hub.begin_selection(self.profile, self.generation)
+                    if room['rank_party']:
+                        self.hub.enqueue_rank(self.profile, self.generation)
+                    else:
+                        self.hub.begin_selection(self.profile, self.generation)
                 else:
                     values = dict(v=1, request_id=uuid.uuid4().hex)
                     if op in (2, 3):
@@ -689,18 +745,21 @@ class MultiplayerGate:
                     status = self.battles.status(self.profile)
                     if mid == 613 and (not status or not status['finished']):
                         return True
-                    if mid != 613 and (len(payload) < 4 or struct.unpack_from('<I', payload)[0] != status['scene_id']):
+                    if mid != 613 and (not status or len(payload) < 4 or struct.unpack_from('<I', payload)[0] != status['scene_id']):
                         raise ValueError('Mã trận cần rời không khớp.')
                     if mid == 512 and len(payload) == 5:
                         self.battles.surrender(self.profile, status['scene_id'], payload[4])
                         self.poll(force=True)
                         return True
-                    self._leave(forfeit=bool(status and not status['finished']))
+                    self._leave()
                 elif room['phase'] == 'selecting':
                     self._leave()
             elif mid == 603:
                 self.conn.sendall(self.wire.make_room_map(room['map_id']))
-            elif (mid in (203, 204, 207, 210) and room['phase'] == 'selecting'
+            elif (mid == 207 and room['phase'] == 'selecting'
+                    and (room['start_claimed'] or room['selection_remaining_ms'] <= 0)):
+                raise ValueError('Đã hết thời gian chọn; hãy đợi trận tiếp theo để đổi skin.')
+            elif (mid in (203, 204, 210) and room['phase'] == 'selecting'
                     and (self.profile in room['locked_ids'] or room['start_claimed'] or room['selection_remaining_ms'] <= 0)):
                 raise ValueError('Đã chốt xe; hãy đợi trận tiếp theo để thay trang bị.')
             else:

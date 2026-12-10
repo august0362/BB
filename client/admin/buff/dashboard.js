@@ -56,7 +56,7 @@ function renderOverview(data) {
   setBadge('dash-power-badge', tone, label);
 
   if ($('profile-badge')) {
-    $('profile-badge').textContent = srv.profile?.mode === 'vie' ? 'VIE' : 'TEST';
+    $('profile-badge').textContent = ['vie', 'online'].includes(srv.profile?.mode) ? 'VIE' : 'TEST';
   }
   const gameLink = $('topbar-game-link');
   if (gameLink) {
@@ -98,7 +98,18 @@ function renderOverview(data) {
   $('sys-game-url').textContent = srv.game_url || 'Đang tắt';
   $('sys-pid-uptime').textContent = srv.reachable ? `PID ${srv.pid} · ${fmtUptime(srv.uptime_s)}` : 'Offline';
   $('sys-key-mode').textContent = srv.require_access_key ? 'Bắt buộc Access Key 1:1' : 'Tự do (chưa bật key)';
-  $('sys-db-path').textContent = srv.db_path || '—';
+  const db = srv.database || {};
+  const assets = srv.assets || {};
+  const value = (n, unit = '') => n == null ? '—' : `${n}${unit}`;
+  $('sys-db-path').textContent = db.backend === 'postgresql'
+    ? (db.status === 'online' ? `PostgreSQL · ${(db.storage_bytes / 1048576).toFixed(1)} MiB · ${db.connections} kết nối · pool ${db.pool_size - db.pool_available}/${db.pool_max} · ${db.requests_waiting} chờ` : 'PostgreSQL mất kết nối')
+    : (srv.db_path || '—');
+  $('sys-compute').textContent = `${value(srv.cpu_percent, '%')} / ${value(srv.ram_mib, ' MiB')}`;
+  $('sys-game-load').textContent = `${value(srv.active_rooms)} phòng / ${value(srv.active_battles)} trận / ${value(srv.tps)} TPS`;
+  $('sys-latency').textContent = `Trạng thái ${value(srv.status_latency_ms, ' ms')} · Đăng nhập p95 ${value(srv.login_p95_ms, ' ms')}`;
+  $('sys-assets').textContent = Object.entries(assets).filter(([, value]) => ['number', 'string'].includes(typeof value))
+    .slice(0, 10).map(([key, value]) => `${key} ${value}`).join(' · ') || '—';
+  $('sys-monitoring').textContent = srv.reachable ? 'Đã kết nối' : 'Game offline';
 }
 
 function renderPlayerChart(data) {
@@ -210,20 +221,27 @@ function renderWinrates(data) {
   }
 }
 
-async function refreshAll() {
-  if (!state.authenticated || !core) return;
+async function refreshAll(includeCharts = true) {
+  if (!state.authenticated || !core || state.polling) return;
+  state.polling = true;
   try {
-    const [overview, players, winrates] = await Promise.all([
-      core.api('overview'),
+    const overview = await core.api('overview');
+    if (!state.authenticated) return;
+    renderOverview(overview);
+    if (!includeCharts || !overview.server?.reachable || overview.server?.database?.status === 'offline') return;
+    const [players, winrates] = await Promise.allSettled([
       core.api(`analytics/players?window=${state.windowSeconds}`),
       loadWinratesData(),
     ]);
     if (!state.authenticated) return;
-    renderOverview(overview);
-    renderPlayerChart(players);
-    renderWinrates(winrates);
-  } catch {
-    // Keep last rendered values cleanly if transient error occurs.
+    if (players.status === 'fulfilled') renderPlayerChart(players.value);
+    if (winrates.status === 'fulfilled') renderWinrates(winrates.value);
+  } catch (error) {
+    $('sys-monitoring').textContent = error.message || 'Mất kết nối quản trị';
+    setBadge('sidebar-server-badge', 'warn', 'Mất kết nối');
+    setBadge('head-server-badge', 'warn', 'Mất kết nối');
+  } finally {
+    state.polling = false;
   }
 }
 
@@ -248,7 +266,7 @@ async function loadWinrates() {
 function askPower(action) {
   const maintEnabled = !!state.overview?.server?.maintenance?.enabled;
   const labels = {
-    start: 'Khởi động tiến trình Game Server trên máy chủ này?',
+    start: 'Khởi động Game Server?',
     stop: 'Tắt hẳn Game Server? Mọi người chơi sẽ bị ngắt kết nối ngay lập tức.',
     restart: 'Khởi động lại Game Server? Kết nối hiện tại sẽ tạm gián đoạn vài giây.',
     maint: maintEnabled
@@ -268,13 +286,13 @@ async function runPowerAction(action) {
   $('dash-power-notice').textContent = 'Đang thực thi lệnh điều khiển server…';
   try {
     let reply;
-    if (action === 'start') reply = await core.api('server/start', {method: 'POST', body: {}});
-    else if (action === 'stop') reply = await core.api('server/stop', {method: 'POST', body: {}});
-    else if (action === 'restart') reply = await core.api('server/restart', {method: 'POST', body: {}});
-    else if (action === 'maint') {
+    if (['start', 'stop', 'restart'].includes(action)) {
+      reply = await core.api(`server/${action}`, {method: 'POST', body: {}, timeout: 70000});
+    } else if (action === 'maint') {
       const next = !state.overview?.server?.maintenance?.enabled;
       reply = await core.api('server/maintenance', {
         method: 'POST',
+        timeout: 70000,
         body: {
           enabled: next,
           message: $('maint-message')?.value.trim() || '',
@@ -305,6 +323,7 @@ async function applyMaintenance(enabled) {
   try {
     const reply = await core.api('server/maintenance', {
       method: 'POST',
+      timeout: 70000,
       body: {
         enabled: !!enabled,
         message: $('maint-message').value.trim(),
@@ -331,7 +350,7 @@ function setAuthenticated(value) {
   if (value) {
     void refreshAll();
     state.timer = setInterval(() => {
-      if (!document.hidden && state.authenticated) void refreshAll();
+      if (!document.hidden && state.authenticated && !state.busy) void refreshAll(false);
     }, 10_000);
   }
 }

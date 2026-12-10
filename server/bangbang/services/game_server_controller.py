@@ -18,6 +18,7 @@ from bangbang.services import server_telemetry
 _control_lock = threading.Lock()
 _DEFAULT_STATE_DIR = ROOT / 'runtime' / 'state'
 _COOKIE_PREFIX_RE = re.compile(r'^[A-Za-z0-9_-]{1,24}$')
+_MANAGED_UNIT = 'bangbang-vie.service'
 
 
 def load_server_profile(root: Path = ROOT) -> dict:
@@ -74,6 +75,11 @@ def _read_ready(state_dir: Path) -> dict:
 
 
 def _probe_internal_status(url: str, instance: str) -> dict | None:
+    control_socket = os.environ.get('BB_GAME_CONTROL_SOCKET')
+    if control_socket:
+        from bangbang.network.control_channel import request_control
+        data = request_control(control_socket, '/status')
+        return data if isinstance(data, dict) and data.get('ok') is True else None
     if not url or not url.startswith('http://127.0.0.1:'):
         return None
     try:
@@ -90,6 +96,10 @@ def _probe_internal_status(url: str, instance: str) -> dict | None:
 
 
 def _post_internal(url: str, path: str, payload: dict) -> dict | None:
+    control_socket = os.environ.get('BB_GAME_CONTROL_SOCKET')
+    if control_socket:
+        from bangbang.network.control_channel import request_control
+        return request_control(control_socket, '/kick', payload)
     if not url or not url.startswith('http://127.0.0.1:'):
         return None
     try:
@@ -106,16 +116,40 @@ def _post_internal(url: str, path: str, payload: dict) -> dict | None:
         return None
 
 
+def _managed_game_origin() -> str:
+    return os.environ.get('BB_MANAGED_GAME_ORIGIN', '').rstrip('/')
+
+
+def _active_game_target() -> tuple[str, str]:
+    url = _managed_game_origin()
+    if url:
+        live = _probe_internal_status(url, '')
+        return (url, str(live.get('instance') or '')) if live else ('', '')
+    ready = _read_ready(_state_dir())
+    return str(ready.get('url') or ''), str(ready.get('instance') or '')
+
+
+def _manage_game_service(action: str) -> None:
+    if action not in {'start', 'stop', 'restart'}:
+        raise ValueError('Lệnh điều khiển Game Server không hợp lệ.')
+    scope = ['--system', '--no-ask-password'] if os.environ.get('BB_GAME_CONTROL_SOCKET') else ['--user']
+    try:
+        subprocess.run(['/usr/bin/systemctl', *scope, action, _MANAGED_UNIT],
+                       check=True, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f'Không thực hiện được lệnh {action} với Game Server VIE.') from exc
+
+
 def game_status() -> dict:
     db_path = _db_path()
-    state_dir = _state_dir()
     profile = load_server_profile(ROOT)
-    ready = _read_ready(state_dir)
-    url = str(ready.get('url') or '')
+    managed_origin = _managed_game_origin()
+    ready = {} if managed_origin else _read_ready(_state_dir())
+    url = managed_origin or str(ready.get('url') or '')
     instance = str(ready.get('instance') or '')
     live = _probe_internal_status(url, instance)
 
-    if live is None:
+    if live is None and not managed_origin:
         # Handle single-process /admin/buff running inside http_server itself.
         from bangbang.network import http_server as _http_server
         if _http_server.HTML5_LOCAL_MODE and os.environ.get('BB_LAUNCH_ID'):
@@ -123,7 +157,10 @@ def game_status() -> dict:
             live = snap
             url = f"http://127.0.0.1:{snap['port']}"
 
-    maint = server_telemetry.get_maintenance(path=db_path)
+    try:
+        maint = server_telemetry.get_maintenance(path=db_path)
+    except Exception:
+        maint = (live or {}).get('maintenance') or {}
     reachable = live is not None
     if not reachable:
         state = 'offline'
@@ -143,11 +180,13 @@ def game_status() -> dict:
         )
     )
 
+    public_base = os.environ.get('BB_PUBLIC_GAME_BASE', '').rstrip('/') if managed_origin else ''
+    public_url = public_base or url
     return {
         'state': state,
         'reachable': reachable,
-        'url': url if reachable else None,
-        'game_url': (url + '/html5/') if reachable else None,
+        'url': public_url if reachable else None,
+        'game_url': (public_url + '/html5/') if reachable else None,
         'pid': live.get('pid') if live else None,
         'native_port': live.get('native_port') if live else ready.get('native_port'),
         'uptime_s': live.get('uptime_s') if live else None,
@@ -167,6 +206,8 @@ def game_status() -> dict:
             'cookie_prefix': cookie_prefix(ROOT),
         },
         'db_path': str(db_path),
+        **{key: live.get(key) if live else None for key in
+           ('active_rooms', 'active_battles', 'tps', 'login_p95_ms', 'cpu_percent', 'ram_mib', 'database', 'assets')},
     }
 
 
@@ -174,11 +215,32 @@ def effective_require_access_key() -> bool:
     return bool(game_status().get('require_access_key', False))
 
 
+def _wait_for_game() -> dict:
+    deadline = time.monotonic() + 15.0
+    while time.monotonic() < deadline:
+        status = game_status()
+        if status['reachable']:
+            try:
+                server_telemetry.record_player_sample(status['online_count'], status['in_battle_count'], 0, path=_db_path())
+            except Exception:
+                pass
+            return status
+        time.sleep(0.25)
+    log = ('journalctl -u bangbang-vie.service' if os.environ.get('BB_GAME_CONTROL_SOCKET') else
+           'journalctl --user -u bangbang-vie.service' if _managed_game_origin() else 'runtime/state/game_server_launch.log')
+    raise RuntimeError(f'Server game khởi động quá chậm. Kiểm tra {log}.')
+
+
 def start_game_server(*, require_access_key: bool | None = None, require_login: bool | None = None) -> dict:
     with _control_lock:
         current = game_status()
         if current['reachable']:
             return current
+        if _managed_game_origin():
+            if require_access_key is False or require_login is False:
+                raise RuntimeError('Game Server VIE yêu cầu mã truy cập và đăng nhập.')
+            _manage_game_service('start')
+            return _wait_for_game()
         state_dir = _state_dir()
         state_dir.mkdir(parents=True, exist_ok=True)
         db_path = _db_path()
@@ -227,27 +289,19 @@ def start_game_server(*, require_access_key: bool | None = None, require_login: 
                 creationflags=creationflags,
             )
 
-        deadline = time.monotonic() + 15.0
-        while time.monotonic() < deadline:
-            status = game_status()
-            if status['reachable']:
-                try:
-                    server_telemetry.record_player_sample(status['online_count'], status['in_battle_count'], 0, path=db_path)
-                except Exception:
-                    pass
-                return status
-            time.sleep(0.25)
-        raise RuntimeError('Server game khởi động quá chậm. Kiểm tra runtime/state/game_server_launch.log.')
+        return _wait_for_game()
 
 
 def stop_game_server() -> dict:
     with _control_lock:
-        state_dir = _state_dir()
         db_path = _db_path()
-        from bangbang.application import portable_launcher
-        rc = portable_launcher.stop_running_server(state_dir)
-        if rc != 0:
-            raise RuntimeError('Không dừng được tiến trình Game Server.')
+        if _managed_game_origin():
+            _manage_game_service('stop')
+        else:
+            from bangbang.application import portable_launcher
+            rc = portable_launcher.stop_running_server(_state_dir())
+            if rc != 0:
+                raise RuntimeError('Không dừng được tiến trình Game Server.')
         try:
             server_telemetry.record_player_sample(0, 0, 0, path=db_path)
         except Exception:
@@ -256,6 +310,10 @@ def stop_game_server() -> dict:
 
 
 def restart_game_server() -> dict:
+    if _managed_game_origin():
+        with _control_lock:
+            _manage_game_service('restart')
+            return _wait_for_game()
     stop_game_server()
     return start_game_server()
 
@@ -267,9 +325,7 @@ def kick_user_live(username: str) -> int:
         kicked += ws_bridge.kick_username(username)
     except Exception:
         pass
-    ready = _read_ready(_state_dir())
-    url = str(ready.get('url') or '')
-    instance = str(ready.get('instance') or '')
+    url, instance = _active_game_target()
     if url and instance:
         res = _post_internal(url, '/__internal/kick', {'instance': instance, 'username': username})
         if isinstance(res, dict):
@@ -297,9 +353,7 @@ def set_maintenance_mode(
             ws_bridge.kick_all(except_usernames={'admin'} if allow_admin else frozenset())
         except Exception:
             pass
-        ready = _read_ready(_state_dir())
-        url = str(ready.get('url') or '')
-        instance = str(ready.get('instance') or '')
+        url, instance = _active_game_target()
         if url and instance:
             _post_internal(
                 url,

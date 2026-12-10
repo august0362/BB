@@ -26,6 +26,7 @@ from bangbang.engine.battle_runtime import BattleArena, SUPPORTED_TANKS
 from bangbang.persistence.template_repo import preload as preload_combat_data
 from bangbang.engine.collision import map101_tank_bounds
 from bangbang.persistence import async_checkpoint, storage
+from bangbang.services import perf_metrics as perf
 from bangbang.persistence.roster_policy import ensure_active_selected_tank, is_retired_tank, resolve_active_tank_record
 from bangbang.services import inventory_service as inventory
 from bangbang.services import tank_upgrade
@@ -39,6 +40,10 @@ from bangbang.services import booster_service as boosters
 from bangbang.services import pve_progress
 from bangbang.services import pve_stamina
 from bangbang.services import mail_service as offline_mail
+from bangbang.services import match_settlement_contract
+from bangbang.services import quest_contract
+from bangbang.services import quest_service
+from bangbang.services import social_service
 from bangbang.services import economy_service as economy_actions
 from bangbang.services import normal_shop_service as normal_shop
 from bangbang.services import world_boss_service as world_boss_store
@@ -88,9 +93,9 @@ def _dump(addr, direction: str, data: bytes, tag: str = "") -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     prefix = f"[{tag}] " if tag else ""
-    private = direction == 'C->S' and any(
-        len(f) >= 8 and struct.unpack_from('<H', f, 2)[0] in (51, 54)
-        for f in _pop_frames(bytearray(data)))
+    private = tag == 'AUTH-LOGIN-RESP' or (
+        direction == 'C->S' and len(data) >= 8 and struct.unpack_from('<H', data, 2)[0] in (51, 54)
+    )
     rendered = '[login/session redacted]' if private else _hex(data)
     line = f"{stamp} {prefix}{direction} {addr} len={len(data)} {rendered}\n"
     preview = rendered[:140]
@@ -282,7 +287,7 @@ def serialize_room_info(
     state: int = 0,
     is_validate: int = 1,
     room_type: int = 1,
-    name: str = "PhÃ²ng cá»§a Vua36",
+    name: str = "Phòng của Vua36",
     team_id: int = 0,
 ) -> bytes:
     return (
@@ -430,6 +435,8 @@ def get_room_char_briefs(session_state: dict) -> tuple[list[bytes], list[bytes]]
     if r and r.get('room_type')==4:
         return cbs,rcbs
 
+    from bangbang.services import starter_profile
+    default_bot_char_lvl = starter_profile.default_bot_char_level()
     if not r or r['map_id'] not in BOT_MAPS:ensure_test_ally(session_state)
     for bot in room_bots(session_state):
         if not bot or not bot.get('in_room',True):
@@ -440,7 +447,7 @@ def get_room_char_briefs(session_state: dict) -> tuple[list[bytes], list[bytes]]
             acct_id=bot["acct_id"],
             char_uuid=bot["char_uuid"],
             name=bot["name"],
-            level=36,
+            level=int(bot.get("level", default_bot_char_lvl)),
             vip_level=6,
             avatar=bot.get('avatar',0),
             decorate_id=bot.get('decorate_id',0),
@@ -575,6 +582,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
     saw_init_net = False
     session_state, saved_arena = {'battle': None}, None
     owns_world = False
+    game_token = None
     world_lock = None
     tanks_db = {}
     resume_sent = False
@@ -582,6 +590,9 @@ def _client_handler(conn: socket.socket, addr) -> None:
     world_db = None
     guild_inbox = None
     mail_inbox = None
+    quest_inbox = None
+    social_inbox = None
+    quest_heartbeat_at = 0.0
     mail_extension = False  # Negotiated by a valid C60000 v1, never persisted.
     economy_context = economy_actions.session()  # Ephemeral GATE generation, never checkpointed.
     shop_context = normal_shop.session()  # Separate proof secret; never checkpointed.
@@ -594,14 +605,27 @@ def _client_handler(conn: socket.socket, addr) -> None:
     boss_notice_at = 0
     boss_notice_state = None
     last_tick_checkpoint = 0.0
+    last_lobby_json = None
 
-    def checkpoint(sync=True):
-        nonlocal saved_arena, last_tick_checkpoint
+    def _checkpoint_sync(sync=True):
+        nonlocal saved_arena, last_tick_checkpoint, last_lobby_json
         if not owns_world:
             return
         if session_state.get('multiplayer_room_id'):
             return  # The shared worker alone owns this profile's live world checkpoint.
         battle = session_state['battle']
+        now_mono = time.monotonic()
+        if battle is None:
+            # Lobby frames (version/bind/enter/ready/sync + presence polls) do
+            # not all mutate durable state. Skip a synchronous transaction when
+            # the serialized lobby state is unchanged; a single connect burst
+            # otherwise issues ~8 identical WAL writes per client.
+            lobby_json = async_checkpoint.clean_world_json(session_state)
+            if lobby_json == last_lobby_json:
+                last_tick_checkpoint = now_mono
+                perf.incr('gate.checkpoint_deduped')
+                return
+            last_lobby_json = lobby_json
         arena = battle.get('actions') if battle else None
         is_routine_battle = bool(
             arena
@@ -609,7 +633,6 @@ def _client_handler(conn: socket.socket, addr) -> None:
             and arena.geometry.id != world_boss_store.MAP
             and arena.geometry.id not in PVE_MAPS
         )
-        now_mono = time.monotonic()
         if not sync and is_routine_battle:
             if (now_mono - last_tick_checkpoint) < async_checkpoint.PERIODIC_CHECKPOINT_S:
                 return
@@ -635,13 +658,26 @@ def _client_handler(conn: socket.socket, addr) -> None:
         elif arena and arena.geometry.id in PVE_MAPS:
             # PvE rewards and its snapshot commit together; never write PvP rank
             # history for a solo run or replace the existing ranked transaction.
-            pending_pve_sync.extend(storage.save_world(session_state,saved_arena,db=world_db,
-                before_write=lambda db:pve_progress.complete(db,session_state,arena)) or [])
+            pve_pkts = storage.save_world(session_state,saved_arena,db=world_db,
+                before_write=lambda db:pve_progress.complete(db,session_state,arena)) or []
+            pending_pve_sync.extend(pve_pkts)
+            if pve_pkts and 'char_id' in session_state:
+                match_settlement_contract.notify_committed([session_state['char_id']])
         else:
             ranked_matches.checkpoint(session_state,arena,saved_arena,world_db)
         last_tick_checkpoint = time.monotonic()
 
+    def checkpoint(sync=True):
+        started = time.perf_counter()
+        try:
+            return _checkpoint_sync(sync)
+        finally:
+            perf.observe('gate.checkpoint_ms', (time.perf_counter() - started) * 1000)
+            perf.incr('gate.checkpoint_calls')
+
     def send_actions(packets):
+        nonlocal pending_pve_sync
+        started = time.perf_counter()
         if pending_pve_sync:
             packets=list(pending_pve_sync)+list(packets)
             pending_pve_sync.clear()
@@ -661,9 +697,14 @@ def _client_handler(conn: socket.socket, addr) -> None:
             # its order, but avoid a socket write/file open/flush per tiny event.
             data=b''.join(frames)
             conn.sendall(data)
+            perf.incr('gate.action_bytes', len(data))
+            perf.incr('gate.action_frames', len(frames))
             _dump(addr, "S->C", data, tag="COMBAT-ACTION")
+        perf.observe('gate.send_actions_ms', (time.perf_counter() - started) * 1000)
 
     def tick_actions():
+        nonlocal quest_heartbeat_at
+        started = time.perf_counter()
         if multiplayer_gate is not None:
             multiplayer_gate.poll()
         sync_world_boss()
@@ -677,6 +718,37 @@ def _client_handler(conn: socket.socket, addr) -> None:
             else:
                 data = b''.join(_frame(mid, body) for mid, body in offline_mail.changed_packets(world_db, include_extension=mail_extension))
                 conn.sendall(data)
+        if quest_inbox is not None:
+            changed = False
+            while True:
+                try:
+                    quest_inbox.get_nowait()
+                    changed = True
+                except queue.Empty:
+                    break
+            if changed and owns_world and 'char_id' in session_state:
+                data = b''.join(_frame(mid, body) for mid, body in quest_service.changed_packets(session_state['char_id']))
+                if data:
+                    conn.sendall(data)
+        if social_inbox is not None:
+            social_packets = []
+            while True:
+                try:
+                    social_packets.append(social_inbox.get_nowait())
+                except queue.Empty:
+                    break
+            if social_packets:
+                data = b''.join(_frame(mid, body) for mid, body in social_packets)
+                if data:
+                    conn.sendall(data)
+        if owns_world and boss_ready and 'char_id' in session_state:
+            now_mono = time.monotonic()
+            if now_mono >= quest_heartbeat_at:
+                quest_heartbeat_at = now_mono + 60.0
+                try:
+                    quest_contract.record_account_action(world_db, session_state['char_id'], 'online_heartbeat', amount=60)
+                except Exception as exc:
+                    log.debug('[sixcube] Quest heartbeat skipped: %s', exc)
         if guild_inbox is not None:
             while True:
                 try:
@@ -695,6 +767,8 @@ def _client_handler(conn: socket.socket, addr) -> None:
                 finished = bool(actions.pk and actions.pk.get('finished'))
                 send_actions(packets)
                 checkpoint(sync=finished)
+        perf.observe('gate.tick_actions_ms', (time.perf_counter() - started) * 1000)
+        perf.incr('gate.tick_actions_calls')
 
     def deliver_boss_rewards():
         # Reuse the GATE owner connection, commit bag + receipt together, and
@@ -821,9 +895,35 @@ def _client_handler(conn: socket.socket, addr) -> None:
         cbs, _ = get_room_char_briefs(session_state)
         checkpoint()
         packet = _frame(1721, prebattle_selection.pair_payload(
-            session_state, cbs, [b['acct_id'] for b in room_bots(session_state)]))
+            session_state, cbs, selection_locks()))
         conn.sendall(packet)
         _dump(addr, 'S->C', packet, tag='GATE-SELECT-TANK')
+
+    def selection_locks():
+        locks = [b['acct_id'] for b in room_bots(session_state)]
+        if (session_state.get('tank_selection') or {}).get('locked'):
+            locks.append(session_state['char_id'])
+        return locks
+
+    def lock_selection():
+        # Everyone (the human; bots are pre-locked) has locked: cut the
+        # countdown to 10s if more remains, and let the player pick a skin.
+        nonlocal selection_deadline
+        selection = session_state.get('tank_selection')
+        if not selection or session_state.get('battle') or selection.get('locked'):
+            return
+        now = time.monotonic()
+        cut = now + prebattle_selection.ALL_LOCKED_SECONDS
+        if selection_deadline is None or selection_deadline > cut:
+            selection_deadline = cut
+        selection['locked'] = True
+        selection['remaining'] = max(0, selection_deadline - now)
+        checkpoint()
+        cbs, _ = get_room_char_briefs(session_state)
+        data = (_frame(1728, struct.pack('<III', session_state['char_id'], session_state['tank_id'], 0))
+                + _frame(1721, prebattle_selection.pair_payload(session_state, cbs, selection_locks())))
+        conn.sendall(data)
+        _dump(addr, 'S->C', data, tag='GATE-LOCK-TANK')
 
     def notify_selection(changed_bots=()):
         if multiplayer_gate is not None and multiplayer_gate.selection_updated():
@@ -988,13 +1088,20 @@ def _client_handler(conn: socket.socket, addr) -> None:
 
     try:
         # Step 1: Check if this is an immediate policy-file-request
-        # Non-blocking peek for 60ms to see if Flash sent <policy-file-request/>
-        r, _, _ = select.select([conn], [], [], 0.06)
-        if r:
+        # Non-blocking peek for 60ms to see if Flash sent <policy-file-request/>.
+        # select.poll() has no FD_SETSIZE limit; select.select() raises
+        # "filedescriptor out of range" once this process holds ~1024 fds
+        # (two sockets per authenticated browser). 
+        if hasattr(select, 'poll'):
+            poller = select.poll()
+            poller.register(conn, select.POLLIN)
+            readable = poller.poll(60)
+        else:
+            readable = select.select([conn], [], [], 0.06)[0]
+        if readable:
             chunk = conn.recv(1024)
             if chunk:
                 buf += chunk
-                _dump(addr, "C->S", chunk, tag="PROBE")
                 if b"<policy-file-request" in chunk:
                     conn.sendall(POLICY)
                     _dump(addr, "S->C", POLICY, tag="POLICY")
@@ -1010,6 +1117,8 @@ def _client_handler(conn: socket.socket, addr) -> None:
 
         # Step 3: Handle protocol frames
         while True:
+            if owns_world and not characters.native_session_exists(game_token):
+                break
             tick_actions()
             frames = _pop_frames(buf)
             if not frames:
@@ -1025,7 +1134,6 @@ def _client_handler(conn: socket.socket, addr) -> None:
                     break
 
                 buf += chunk
-                _dump(addr, "C->S", chunk, tag=role)
                 frames = _pop_frames(buf)
 
             for fr in frames:
@@ -1039,6 +1147,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
 
                 mid = struct.unpack_from("<H", fr, 2)[0]
                 payload = fr[8:]
+                _dump(addr, "C->S", fr, tag=role)
                 log.debug("[sixcube] %s [%s] frame id=0x%04x len=%s", addr, role, mid, len(fr))
 
                 # Route role based on initial messages
@@ -1100,18 +1209,44 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         if not boss_ready:
                             continue  # Same authenticated final-sync barrier as the M30 extension.
                         packets, error = economy_actions.apply(session_state, payload, world_db, economy_context)
+                        if not error and 'char_id' in session_state:
+                            quest_contract.record_account_action(world_db, session_state['char_id'], 'helper_upgrade')
+                            quest_service.notify(session_state['char_id'])
                         conn.sendall(b''.join(_frame(m, b) for m, b in packets))
                         continue  # Inventory/wallet/receipt already committed together; no extra checkpoint.
 
                     elif mid == normal_shop.REQUEST:
                         if not boss_ready:
                             continue  # Authenticated owner after final login sync only.
+                        cash_before = cosmetic_shop.snapshot(world_db)['currency'][0]
                         packets, error = normal_shop.apply(session_state, payload, world_db, shop_context)
-                        if not error and any(message == 1150 for message, _ in packets):
-                            tanks_db = {key: record for record in storage.garage()
-                                        for key in (record['uuid'], str(record['tank_id']))}
+                        if not error:
+                            if any(message == 1150 for message, _ in packets):
+                                tanks_db = {key: record for record in storage.garage()
+                                            for key in (record['uuid'], str(record['tank_id']))}
+                            if 'char_id' in session_state:
+                                cash_after = cosmetic_shop.snapshot(world_db)['currency'][0]
+                                quest_contract.record_account_action(
+                                    world_db, session_state['char_id'], 'shop_purchase',
+                                    meta={'cash_spent': max(0, cash_before - cash_after)},
+                                )
+                                quest_service.notify(session_state['char_id'])
                         conn.sendall(b''.join(_frame(m, b) for m, b in packets))
                         continue  # Shop receipt and economy committed together; no checkpoint rewrite.
+
+                    elif mid == quest_service.REQUEST:
+                        if not boss_ready:
+                            continue
+                        reply_packets, extra_packets = quest_service.handle_request(world_db, session_state, payload)
+                        conn.sendall(b''.join(_frame(m, b) for m, b in (*reply_packets, *extra_packets)))
+                        continue
+
+                    elif mid == social_service.REQUEST:
+                        if not owns_world:
+                            continue
+                        reply_packets, extra_packets = social_service.handle_request(world_db, session_state, payload)
+                        conn.sendall(b''.join(_frame(m, b) for m, b in (*reply_packets, *extra_packets)))
+                        continue
 
                     elif mid == offline_mail.REQUEST:
                         try:
@@ -1154,6 +1289,9 @@ def _client_handler(conn: socket.socket, addr) -> None:
 
                     elif mid == pve_stamina.REQUEST:
                         packets, error = pve_stamina.apply(session_state, payload, world_db)
+                        if not error and 'char_id' in session_state:
+                            quest_contract.record_account_action(world_db, session_state['char_id'], 'stamina_buy')
+                            quest_service.notify(session_state['char_id'])
                         response = b''.join(_frame(m, b) for m, b in packets)
                         conn.sendall(response)
                         _dump(addr, 'S->C', response, tag='PVE-STAMINA')
@@ -1175,6 +1313,9 @@ def _client_handler(conn: socket.socket, addr) -> None:
 
                     elif mid in boosters.REQUESTS:
                         packets,error=boosters.apply(session_state,mid,payload,world_db)
+                        if not error and 'char_id' in session_state:
+                            quest_contract.record_account_action(world_db, session_state['char_id'], 'helper_upgrade')
+                            quest_service.notify(session_state['char_id'])
                         response=b''.join(_frame(m,b) for m,b in packets)
                         conn.sendall(response)
                         _dump(addr,'S->C',response,tag='BOOSTER')
@@ -1184,6 +1325,9 @@ def _client_handler(conn: socket.socket, addr) -> None:
 
                     elif mid in (155,423,424,425,426,427,430,560):
                         packets,error = crystals.apply(session_state,mid,payload,world_db)
+                        if not error and mid in (424, 425) and 'char_id' in session_state:
+                            quest_contract.record_account_action(world_db, session_state['char_id'], 'crystal_equip')
+                            quest_service.notify(session_state['char_id'])
                         response=b''.join(_frame(m,b) for m,b in packets)
                         conn.sendall(response)
                         _dump(addr,'S->C',response,tag='CRYSTAL')
@@ -1195,6 +1339,13 @@ def _client_handler(conn: socket.socket, addr) -> None:
 
                     elif mid in guilds.REQUESTS or mid == 250 and guilds.is_purchase(payload):
                         packets, error = guild_protocol.apply(session_state, mid, payload, world_db)
+                        if not error and 'char_id' in session_state:
+                            if mid in (69, 651, 658, 670):
+                                quest_contract.record_account_action(world_db, session_state['char_id'], 'guild_join')
+                                quest_service.notify(session_state['char_id'])
+                            elif mid in (250, 660):
+                                quest_contract.record_account_action(world_db, session_state['char_id'], 'guild_donate', amount=10)
+                                quest_service.notify(session_state['char_id'])
                         data = b''.join(_frame(packet_id, body) for packet_id, body in packets)
                         if data:
                             conn.sendall(data)
@@ -1215,7 +1366,15 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         continue
 
                     elif mid in (153,250):
+                        cash_before = cosmetic_shop.snapshot(world_db)['currency'][0] if mid == 250 else 0
                         packets,error = cosmetic_shop.apply(session_state,mid,payload,world_db)
+                        if not error and mid == 250 and 'char_id' in session_state:
+                            cash_after = cosmetic_shop.snapshot(world_db)['currency'][0]
+                            quest_contract.record_account_action(
+                                world_db, session_state['char_id'], 'shop_purchase',
+                                meta={'cash_spent': max(0, cash_before - cash_after)},
+                            )
+                            quest_service.notify(session_state['char_id'])
                         reply=b''.join(_frame(msg,body) for msg,body in packets)
                         conn.sendall(reply)
                         _dump(addr,'S->C',reply,tag='GATE-COSMETIC-SHOP')
@@ -1262,6 +1421,9 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         owns_world = True
                         guild_inbox = guild_protocol.register(ident)
                         mail_inbox = offline_mail.subscribe(ident)
+                        quest_inbox = quest_service.subscribe(ident)
+                        social_inbox = social_service.subscribe(ident)
+                        quest_heartbeat_at = time.monotonic() + 60.0
                         tanks_db = {key: record for record in storage.garage()
                                     for key in (record['uuid'], str(record['tank_id']))}
                         if session_state['battle']:
@@ -1398,7 +1560,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                             continue
                         password = struct.unpack_from("<I", payload, 6)[0] if len(payload) >= 10 else 0
                         off = 10
-                        sz_name = "Phong 5v5 [Bot Gundam]"
+                        sz_name = "Phòng Bang Bang"
                         if len(payload) >= off + 2:
                             slen = struct.unpack_from("<H", payload, off)[0]
                             off += 2
@@ -1419,7 +1581,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                             "min_num": 2,
                             "ob_num": 2,
                         }
-                        configure_room(session_state,world_db)
+                        configure_room(session_state,world_db,training_targets=True)
                         _, rcbs = get_room_char_briefs(session_state)
                         f_enter_ok = make_enter_room_ok(
                             room_id=session_state["room"]["room_id"],
@@ -1537,7 +1699,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                             _dump(addr, "S->C", f_change, tag="GATE-ROOM-CHAR-CHANGE")
                             for bot in rerolled_bots:
                                 changed_bot=make_room_char_change(
-                                    serialize_player_brief(acct_id=bot['acct_id'],char_uuid=bot['char_uuid'],name=bot['name']),
+                                    serialize_player_brief(acct_id=bot['acct_id'],char_uuid=bot['char_uuid'],name=bot['name'],level=int(bot.get('level',36))),
                                     serialize_other_brief(tank_id=bot['tank_id'],tank_level=bot['tank_level'],tank_external=bot['tank_ext'],halo_id=bot.get('halo_id',0)))
                                 conn.sendall(changed_bot)
                                 _dump(addr,'S->C',changed_bot,tag='GATE-BOT-TANK-CHANGE')
@@ -1554,6 +1716,9 @@ def _client_handler(conn: socket.socket, addr) -> None:
                             record, packets, error = tank_upgrade.apply(session_state,mid,payload,world_db)
                         if record is not None:
                             tanks_db[record['uuid']] = tanks_db[str(record['tank_id'])] = record
+                            if mid == 203 and 'char_id' in session_state:
+                                quest_contract.record_account_action(world_db, session_state['char_id'], 'tank_upgrade')
+                                quest_service.notify(session_state['char_id'])
                             if session_state.get('tank_selection'):
                                 chosen = next(r for r in storage.garage()
                                               if r['uuid'] == session_state['match_tank_uuid'])
@@ -1663,9 +1828,8 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         if not payload or any(payload[1:]) or payload[0] not in (1,2,9):
                             continue
                         if payload[0]==9:
-                            if session_state.get('battle') or session_state.get('tank_selection'):
-                                continue
-                            ranked_matches.prepare_room(session_state,world_db)
+                            send_actions([cosmetic_shop.tip(mid,'Hãy dùng chức năng tìm rank để ghép với người chơi khác.')])
+                            continue
                         send_selection()
 
                     elif mid == 215:
@@ -1684,7 +1848,7 @@ def _client_handler(conn: socket.socket, addr) -> None:
                         if (session_state.get('tank_selection') and len(payload) >= 4
                                 and not any(payload[4:])
                                 and struct.unpack_from('<I', payload)[0] == session_state['room']['room_id']):
-                            finish_selection()
+                            lock_selection()
 
                     elif mid == 611 and session_state.get('tank_selection'):
                         clear_match_selection()
@@ -1739,6 +1903,17 @@ def _client_handler(conn: socket.socket, addr) -> None:
                                 session_state['military_star']=military_rank.stars(world_db)
                                 session_state['military_build']=military_rank.build(session_state['military_star'])
                                 # Guild/booster builds were frozen before S1705.
+                                if 'ruleset' not in battle and not (session_state.get('room') or {}).get('tank_test'):
+                                    from bangbang.engine.ruleset import resolve_ruleset
+                                    from bangbang.services import starter_profile
+                                    comp_lvl = starter_profile.competitive_tank_level(world_db)
+                                    if comp_lvl is not None:
+                                        battle['ruleset'] = resolve_ruleset(
+                                            session_state['room'].get('map_id'),
+                                            room_type=session_state['room'].get('room_type'),
+                                            mode=session_state['room'].get('mode'),
+                                            competitive_tank_level=comp_lvl,
+                                        ).to_dict()
                             actions = restore_arena(session_state,saved_arena) if saved_arena else BattleArena(session_state,bot_attacks=True)
                             if actions.geometry.id==world_boss_store.MAP:
                                 from bangbang.gameplay.modes.world_boss.mode import synchronize
@@ -1913,6 +2088,10 @@ def _client_handler(conn: socket.socket, addr) -> None:
                 _record_error(addr, role, exc, 'Guild disconnect error')
         if mail_inbox is not None:
             offline_mail.unsubscribe(session_state['char_id'], mail_inbox)
+        if quest_inbox is not None:
+            quest_service.unsubscribe(session_state['char_id'], quest_inbox)
+        if social_inbox is not None:
+            social_service.unsubscribe(session_state['char_id'], social_inbox)
         world_connections.close()
         if world_lock is not None:
             world_lock.release()
@@ -1930,6 +2109,9 @@ def _serve(bind="0.0.0.0", ready=None) -> None:
     characters.initialize()
     guilds.initialize()
     offline_mail.initialize()
+    quest_service.initialize()
+    social_service.initialize()
+    match_settlement_contract.initialize()
     world_boss_store.initialize()
     ranked_matches.initialize()
     GATE_TEMPLATES = load_templates()

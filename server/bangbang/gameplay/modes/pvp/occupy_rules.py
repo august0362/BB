@@ -49,6 +49,14 @@ def tick(arena,now):
             flag.update(capture_camp=leading,capture_started_at=now)
         elif now-flag['capture_started_at']>=flag['capture_ms']:
             flag.update(camp=leading,capture_camp=0,capture_started_at=0,score_due_at=now+SCORE_INTERVAL)
+            if hasattr(arena, '_quest_metrics'):
+                for actor in tanks:
+                    if actor.camp == leading and math.dist(actor.position_at(now), flag['position']) <= RADIUS:
+                        qm = arena._quest_metrics.setdefault(actor.id, {})
+                        qm['flag_captures'] = qm.get('flag_captures', 0) + 1
+            if arena.pk.get('battle_quest'):
+                from bangbang.gameplay.modes.pvp import battle_quests
+                packets += battle_quests.on_flag_capture(arena, leading, now)
         state=wire(flag,now)
         if state!=flag['wire']:
             flag['wire']=state;changed=True
@@ -65,6 +73,9 @@ def tick(arena,now):
             # score packet before it (which would double-count on the client).
             packets.append((1732,struct.pack('<3i',flag['index'],camp,gain)))
     if changed:packets.insert(0,snapshot(arena,now))
+    if arena.pk.get('battle_quest') and not arena.pk['finished']:
+        from bangbang.gameplay.modes.pvp import battle_quests
+        packets += battle_quests.on_score_change(arena, now)
     if max(arena.pk['scores'].values())>=WIN_SCORE:
         from bangbang.gameplay.modes.pvp.pk_rules import finish
         packets+=finish(arena,now)

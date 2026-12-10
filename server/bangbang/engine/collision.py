@@ -14,11 +14,12 @@ TANK_MOVE_HALF = 36
 
 
 def actor_contact(start,end,actor,previous,now,radius=TANK_CONTACT_RADIUS):
-    if hasattr(actor,'map_rect'):
+    rect = getattr(actor, 'map_rect', None)
+    if rect is not None:
         # Static map NPCs use the native rectangle, not the tank's circle.
         # A tiny tie bias lets damage happen before this same obstacle stops
         # the bullet; a different, earlier wall still wins.
-        hit=rect_contact(start,end,(actor.map_rect,),max(0,radius-TANK_CONTACT_RADIUS))
+        hit=rect_contact(start,end,(rect,),max(0,radius-TANK_CONTACT_RADIUS))
         return max(0,hit-1e-7) if hit is not None else None
     return circle_contact(start,end,actor.position_at(previous),actor.position_at(now),radius)
 

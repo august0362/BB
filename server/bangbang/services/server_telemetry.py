@@ -11,6 +11,13 @@ from bangbang.services import reward_icons
 DEFAULT_MAINTENANCE_MESSAGE = 'Server đang bảo trì tạm thời. Vui lòng quay lại sau.'
 RETENTION_SECONDS = 30 * 86400
 MAX_CHART_POINTS = 240
+_OFFLINE_MAINTENANCE_BYPASS = False
+
+
+def set_offline_maintenance_bypass(enabled: bool) -> None:
+    """Bypass persisted maintenance mode in memory when offline auto-login is active."""
+    global _OFFLINE_MAINTENANCE_BYPASS
+    _OFFLINE_MAINTENANCE_BYPASS = bool(enabled)
 
 
 def _ensure_tables(db) -> None:
@@ -47,6 +54,8 @@ def get_maintenance(*, db=None, path=None) -> dict:
         'allow_admin': True,
         'updated_at': 0,
     }
+    if _OFFLINE_MAINTENANCE_BYPASS:
+        return default
     if db is None:
         with storage.connection(path) as opened:
             return get_maintenance(db=opened)

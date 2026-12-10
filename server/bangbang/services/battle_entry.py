@@ -79,6 +79,9 @@ def _self_snapshot_parts(state: dict, actor=None) -> tuple[bytes, int]:
     # Base skill slots as defined by SKILL_SLOT: common, E, Space, passive, R.
     # PropsInfo count is signed; -1 means unlimited, R starts with 3 charges.
     skills = []
+    fireball_mode = actor is not None and getattr(actor.arena, "entertainment_mode", None) == "fireball"
+    if fireball_mode:
+        from bangbang.engine.battle_runtime import TankActions
     for field, slot in (("nBullet", 0), ("nSkill1", 1), ("nSkill2", 2),
                         ("nSkill3", 3), ("nSkill4", 10)):
         skill_id = int(stats.get(field) or base.get(field) or "0")
@@ -93,6 +96,9 @@ def _self_snapshot_parts(state: dict, actor=None) -> tuple[bytes, int]:
         # PreloadClassifier.analyzeSkill also ignores missing templates.
         if tank_id==10000095 and slot==3 and skill_id==370101:
             continue
+        if fireball_mode and slot == 2 and getattr(actor, "fireball_space", None):
+            skills.append(TankActions._cooldown(actor, 2)[1][:22])
+            continue
         if skill_id:
             skill = _table_row("SkillTemplate_table.xml", nId=skill_id)
             count = int(skill["iStackCount"])
@@ -101,9 +107,12 @@ def _self_snapshot_parts(state: dict, actor=None) -> tuple[bytes, int]:
                 body = actor._cooldown(slot)[1][:22]
             skills.append(body)
     if actor is not None:
-        from bangbang.gameplay.modifiers.guild_combat import slot as guild_slot
-        guild=guild_slot(actor,now)
-        if guild is not None:skills.append(guild)
+        if fireball_mode:
+            skills.append(TankActions._cooldown(actor, 4)[1][:22])
+        else:
+            from bangbang.gameplay.modifiers.guild_combat import slot as guild_slot
+            guild=guild_slot(actor,now)
+            if guild is not None:skills.append(guild)
     # NotifySelfData is also sent on respawn. TankModel assigns these fields
     # directly; the separate scoreboard (S1561) does not update the HUD KDA.
     pk = actor.arena.pk if actor is not None else None
@@ -162,7 +171,7 @@ def entry_packets(state: dict, arena=None, viewer=None) -> list[tuple[int, bytes
         # part of a solo PvE entry and must not leak from score_packets.
         ready=[packet for packet in score_packets(arena) if packet[0]==1561]
         return [(1586,struct.pack('<IB',int(time.time())-elapsed,0))]+self_snapshot_packets(state,player)+[(1551,struct.pack('<H',0))]+static_packets(arena)+ready+locks
-    if room['map_id'] in (1,4,7,9,10,12,14,17,18,19,20,21,30,40,34,35,36,37,50,70,169,170):
+    if room['map_id'] in (1,4,7,9,10,12,14,17,18,19,20,21,30,40,34,35,36,37,50,70,80,81,130,169,170):
         if arena is None:raise ValueError('PK entry requires its authoritative arena')
         from bangbang.gameplay.modes.pvp.pk_rules import static_packets,score_packets
         others=[actor_info(a,arena.clock()) for a in arena.actors.values()

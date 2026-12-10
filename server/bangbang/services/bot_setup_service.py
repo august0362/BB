@@ -27,9 +27,10 @@ def _sync_bot_pools() -> None:
 
 REGISTRY.subscribe(_sync_bot_pools)
 PK_MAPS=(1,4,17,18,19,20,21,34,35,36)
-BOT_MAPS=(70,30,40,7,9,10,12,14,37,50,169,170,*PK_MAPS)
+ENTERTAINMENT_MAPS=(80,81,130)
+BOT_MAPS=(70,30,40,7,9,10,12,14,37,50,169,170,*PK_MAPS,*ENTERTAINMENT_MAPS)
 TEAM_SIZES=(1,3,5)
-MAP_CATEGORIES=('pk','occupy','base','escort','death')
+MAP_CATEGORIES=('pk','occupy','base','escort','death','entertainment')
 
 MAP_REGISTRY={
     'pk_robo':dict(mode='pk_robo',map_id=19,category='pk',group='PK',name='Robo – Star Wars',wire_mode=3,
@@ -111,7 +112,7 @@ MAP_REGISTRY={
     'escort_bomb':dict(mode='escort_bomb',map_id=70,category='escort',group='Hộ tống',name='Hộ Tống Xe Bom',wire_mode=1,
         room_name='Hộ tống xe bom - về đích / 15 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
         supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=900,
-        objective='Hộ tống xe bom về đích · 15 phút',playable=True),
+        objective='Hộ tống xe bom đâm căn cứ địch 2 lần · 15 phút',playable=True),
     'death_mine':dict(mode='death_mine',map_id=30,category='death',group='Sinh Tử',name='Mỏ Khoáng Sụp Đổ',wire_mode=4,
         room_name='Sinh Tử Mỏ Khoáng Sụp Đổ - thắng 2 vòng',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
         supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=150,
@@ -124,17 +125,30 @@ MAP_REGISTRY={
         room_name='Phòng test tank - Việt Dã',team_sizes=(1,),min_per_side=1,max_per_side=5,
         supports_multiplayer=False,supports_bot_ai=('legacy',),duration_sec=0,
         objective='Luyện chiêu · 5 tank Lv6 · Hồi sinh sau 5 giây · Không giới hạn giờ',playable=True),
+    'happy_farm':dict(mode='happy_farm',map_id=80,category='entertainment',group='Giải trí',name='Nông Trại Vui Vẻ',wire_mode=7,
+        room_name='Giải Đấu Vui Vẻ - Nông Trại',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=240,
+        objective='Đấu tự do nhặt thẻ điểm & vòng quay · Hạ người hạng cao hơn để giành điểm',playable=True),
+    'happy_christmas':dict(mode='happy_christmas',map_id=81,category='entertainment',group='Giải trí',name='Giáng Sinh Vui Vẻ',wire_mode=7,
+        room_name='Giải Đấu Vui Vẻ - Giáng Sinh',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=240,
+        objective='Đấu tự do nhặt thẻ điểm & vòng quay · Hạ người hạng cao hơn để giành điểm',playable=True),
+    'fireball_lava':dict(mode='fireball_lava',map_id=130,category='entertainment',group='Giải trí',name='Đấu Trường Dung Nham',wire_mode=7,
+        room_name='Đấu Cầu Lửa - 25 mạng / 5 phút',team_sizes=(1,3,5),min_per_side=1,max_per_side=5,
+        supports_multiplayer=True,supports_bot_ai=('legacy','elite_v1'),duration_sec=300,
+        objective='Dùng Cầu Lửa Q đẩy đối thủ vào dung nham · Nhặt nâng cấp & chiêu Space',playable=True),
 }
 MULTIPLAYER_MODES=tuple(k for k,v in MAP_REGISTRY.items() if v['supports_multiplayer'])
+PVP_MULTIPLAYER_MODES=tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']!='entertainment')
 RANDOM_POOLS={
-    'random':MULTIPLAYER_MODES,
-    'random_pk':tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='pk'),
-    'random_occupy':tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='occupy'),
-    'random_base':tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='base'),
-    'random_escort':tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='escort'),
-    'random_death':tuple(k for k in MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='death'),
+    'random':PVP_MULTIPLAYER_MODES,
+    'random_pk':tuple(k for k in PVP_MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='pk'),
+    'random_occupy':tuple(k for k in PVP_MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='occupy'),
+    'random_base':tuple(k for k in PVP_MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='base'),
+    'random_escort':tuple(k for k in PVP_MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='escort'),
+    'random_death':tuple(k for k in PVP_MULTIPLAYER_MODES if MAP_REGISTRY[k]['category']=='death'),
 }
-MODE_MAPS={'escort_bomb':70,'death_city':40,'death_mine':30,'base_polar':169,'base_ruins':14,'base_mineral':12,'base_town':50,'pk_mine':36,'pk_fortress':35,'pk_polar':34,'pk_lightning':21,'pk_fastfood':17,'pk_snow':4,'pk_maya':1,'occupy_quicksand':170,'occupy_military':37,'occupy_freight':10,'occupy_tomb':9,'occupy_desert':7,'pk_robo':19,'pk_cow':20,'pk_totem':18,'test':101,'test_desert':7}
+MODE_MAPS={'escort_bomb':70,'death_city':40,'death_mine':30,'base_polar':169,'base_ruins':14,'base_mineral':12,'base_town':50,'pk_mine':36,'pk_fortress':35,'pk_polar':34,'pk_lightning':21,'pk_fastfood':17,'pk_snow':4,'pk_maya':1,'occupy_quicksand':170,'occupy_military':37,'occupy_freight':10,'occupy_tomb':9,'occupy_desert':7,'pk_robo':19,'pk_cow':20,'pk_totem':18,'happy_farm':80,'happy_christmas':81,'fireball_lava':130,'test':101,'test_desert':7}
 for _rand_key in RANDOM_POOLS:
     MODE_MAPS[_rand_key]=0
 # Clear ground on the east side of map 7, 180px minimum spacing. These are
@@ -246,7 +260,7 @@ def classify_all_maps(db=None):
         with connection() as opened:
             return classify_all_maps(opened)
     from bangbang.gameplay.modes.pve.pve_catalog import MAPS as PVE_MAPS, HARD_TO_NORMAL
-    rows=db.execute('SELECT nMapId,szMapName,szGameMode,iMapType,nModeType FROM client_MapTemplate_table ORDER BY CAST(nMapId AS INTEGER)').fetchall()
+    rows=db.execute('SELECT "nMapId","szMapName","szGameMode","iMapType","nModeType" FROM "client_MapTemplate_table" ORDER BY CAST("nMapId" AS INTEGER)').fetchall()
     geom_ids={int(r[0].split('_')[-1]) for r in db.execute("SELECT name FROM settings WHERE name LIKE 'battle_map_%'") if r[0].split('_')[-1].isdigit()}
     pvp_set=set(BOT_MAPS)
     pve_set=set(PVE_MAPS)
@@ -286,8 +300,8 @@ def classify_all_maps(db=None):
                 incomplete_rules=incomplete_rules,practice_aliases=['test_desert'])
 
 
-def default_setup():
-    return dict(mode='pk_robo',allies=[5]*4,enemies=[5]*5,quanvu_execute_hint=False,bot_guild=False,bot_crystals=False,bot_military=False,bot_ai='legacy',bot_ai_allies='legacy',bot_ai_enemies='legacy')
+def default_setup(db=None):
+    return dict(mode='pk_robo',allies=[],enemies=[],quanvu_execute_hint=False,bot_guild=False,bot_crystals=False,bot_military=False,bot_ai='legacy',bot_ai_allies='legacy',bot_ai_enemies='legacy')
 
 
 def validate_setup(value):
@@ -299,7 +313,7 @@ def validate_setup(value):
         if (not isinstance(levels,list) or not minimum<=len(levels)<=maximum
                 or any(type(level) is not int or not 1<=level<=6 for level in levels)):
             raise ValueError('Mỗi bot cần cấp tank từ 1 đến 6; tối đa 5 xe mỗi phe.')
-        out[key] = list(levels)
+        out[key] = [1]*len(levels)
     team_size=value.get('team_size')
     if team_size is not None:
         if type(team_size) is not int or team_size not in TEAM_SIZES:
@@ -318,7 +332,7 @@ def validate_setup(value):
         if type(value_flag) is not bool:raise ValueError('Trang bị bot cần chọn bật hoặc tắt.')
         out[flag]=value_flag
     if out['mode']=='test_desert':
-        out.update(allies=[],enemies=[6]*5,bot_ai='legacy',bot_ai_allies='legacy',bot_ai_enemies='legacy')
+        out.update(allies=[],bot_ai='legacy',bot_ai_allies='legacy',bot_ai_enemies='legacy')
         out.pop('team_size',None)
     elif out['mode']!='test':
         validate_map_compatibility(
@@ -339,7 +353,7 @@ def load_setup(db=None):
         with connection() as opened:
             return load_setup(opened)
     row = db.execute('SELECT value FROM settings WHERE name=?',(setting_key(SETTING),)).fetchone()
-    return validate_setup(json.loads(row[0])) if row else default_setup()
+    return validate_setup(json.loads(row[0])) if row else default_setup(db)
 
 
 def save_setup(value):
@@ -358,18 +372,18 @@ def make_roster(setup, rng=None, player_tank=None):
     for side in ('enemies','allies'):
         pool=[t for t in AI_TANKS if side!='allies' or t!=player_tank]
         fixed=setup.get('mode')=='test_desert'
-        levels=([6]*5 if side=='enemies' else []) if fixed else setup[side]
-        tanks=TEST_DESERT_TANKS if fixed else rng.sample(pool,len(levels))
-        for tank,level in zip(tanks,levels):
+        count=len(setup[side])
+        tanks=TEST_DESERT_TANKS[:count] if fixed else rng.sample(pool,count)
+        for tank in tanks:
             ident = len(roster)+2
             roster.append(dict(object_id=ident,acct_id=88888886+ident,
                 char_uuid=f'robot-pk-{ident}',name=f'{AI_TANKS[tank]} {ident-1}',
-                tank_id=tank,tank_level=level,tank_ext=AI_EXTERNALS.get(tank,0),tank_strength=0,
-                side=side,ready=1,in_room=True))
+                level=1,
+                tank_id=tank,tank_level=1,tank_ext=AI_EXTERNALS.get(tank,0),tank_strength=0,
+                side=side,ready=1,in_room=True,room_bot=True))
             if fixed:
                 roster[-1]['test_spawn']=TEST_DESERT_POSITIONS[ident-2]
-            else:
-                bot_cosmetics.roll(roster[-1],rng)
+            bot_cosmetics.roll(roster[-1],rng)
             bot_loadouts.apply(roster[-1],setup)
     return roster
 
@@ -411,7 +425,7 @@ def room_bots(state):
     return bots
 
 
-def configure_room(state, db, *, setup=None, rng=None):
+def configure_room(state, db, *, setup=None, rng=None, training_targets=False):
     """Apply web choices only when creating a room, never to an active match."""
     setup=load_setup(db) if setup is None else validate_setup(setup)
     room=state['room']
@@ -425,11 +439,11 @@ def configure_room(state, db, *, setup=None, rng=None):
             room['bot_ai']=setup['bot_ai']
         else:
             room.pop('bot_ai',None)
-        from bangbang.services.battle_entry import ensure_test_ally
         room.update(map_id=101,mode=1,room_type=1)
         state.pop('bots',None)
-        state['bot']['in_room']=True
-        ensure_test_ally(state)['in_room']=True
+        for key in ('bot','ally_bot'):
+            if state.get(key):
+                state[key]['in_room']=False
         return
     resolved_mode,entry=resolve_mode(setup['mode'],rng=rng,multiplayer=False,team_size=setup.get('team_size'))
     room['tank_test']=resolved_mode=='test_desert'
@@ -447,6 +461,7 @@ def configure_room(state, db, *, setup=None, rng=None):
         team_size=5
     room.update(map_id=entry['map_id'],mode=entry['wire_mode'],mode_key=resolved_mode,
                 room_type=2,name=entry['room_name'],team_size=team_size,max_num=team_size*2)
-    resolved_setup=dict(setup,mode=resolved_mode)
+    resolved_setup=dict(setup,mode=resolved_mode,allies=[],
+                        enemies=setup['enemies'] if room['tank_test'] and training_targets else [])
     state['bots']=make_roster(resolved_setup,rng=rng,player_tank=state['tank_id'])
     state['bot_cosmetics_prepared']=True

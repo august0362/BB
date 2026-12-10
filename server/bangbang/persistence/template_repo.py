@@ -27,7 +27,7 @@ _OVERLAY_KEYS = {
     'SceneItem_Templet.xml': ('nItemId',),
     'PropsTemplate_table.xml': ('nTemplateId',),
 }
-_OVERLAY_FILES = ('supplementary_skills.json', 'map_buffs_v1.json', 'songoku_v2.json', 'luffy_rework.json')
+_OVERLAY_FILES = ('supplementary_skills.json', 'map_buffs_v1.json', 'songoku_v2.json', 'luffy_rework.json', 'wukong_rework.json')
 _CUSTOM_OVERLAYS: dict[str, dict[str, list[dict[str, str]]]] = {}
 _CACHE_LISTENERS: list[Callable[[], None]] = []
 
@@ -71,7 +71,7 @@ def custom_overlay_sources() -> tuple[str, ...]:
     return tuple(_CUSTOM_OVERLAYS.keys())
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)  # One entry per _OVERLAY_FILES name.
 def _load_overlay_json(name: str) -> dict:
     from bangbang.application.paths import GAMEPLAY_DATA_DIR
     return json.loads((GAMEPLAY_DATA_DIR / name).read_text(encoding='utf-8'))
@@ -148,7 +148,7 @@ def preload():
     # static tables here, before accepting sockets, rather than opening SQLite
     # for the first spawn/fireball inside a live combat tick.
     for table in ('TankBase', 'TankUp', 'TankStrengthen', 'Skill', 'Effect', 'Buff',
-                  'GuildSkill', 'Props', 'AINpc', 'AINpcArms', 'AINpcLevel'):
+                  'GuildSkill', 'Props', 'AINpc', 'AINpcArms', 'AINpcLevel', 'BattleQuest'):
         _rows(table + 'Template_table.xml', database)
     _rows('SceneItem_Templet.xml', database)
 

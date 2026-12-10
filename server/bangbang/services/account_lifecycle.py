@@ -12,22 +12,19 @@ from datetime import datetime, timezone, timedelta
 
 from bangbang.persistence import storage
 
-_guard = threading.Lock()
-_locks = {}
+_locks = tuple(threading.RLock() for _ in range(256))
 _TZ_VN = timezone(timedelta(hours=7))
 
 
 @contextmanager
 def account_lock(username, path=None):
     key = (str(path or storage.database_path()), str(username))
-    with _guard:
-        lock = _locks.setdefault(key, threading.RLock())
-    with lock:
+    with _locks[hash(key) % len(_locks)]:
         yield
 
 
 def has_table(db, name):
-    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+    return storage.table_exists(db, name)
 
 
 def is_deleted(db, username):

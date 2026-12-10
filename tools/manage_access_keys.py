@@ -35,10 +35,11 @@ def main(argv: list[str] | None = None) -> int:
     p_issue = sub.add_parser('issue', help='Issue one or more Access Keys')
     p_issue.add_argument('--label', default='', help='Recipient note / label')
     p_issue.add_argument('--username', default=None, help='Optional existing username to bind 1:1')
+    p_issue.add_argument('--replace', action='store_true', help='Replace the current key and revoke sessions for --username')
     p_issue.add_argument('--count', type=int, default=1, help='Number of unbound keys to issue')
 
     p_list = sub.add_parser('list', help='List issued Access Keys')
-    p_list.add_argument('--status', default='all', choices=['all', 'active', 'revoked', 'unused', 'bound'])
+    p_list.add_argument('--status', default='all', choices=['all', 'active', 'revoked', 'unused', 'bound', 'expired'])
     p_list.add_argument('--query', default='', help='Filter by key_id, prefix, label, or username')
     p_list.add_argument('--limit', type=int, default=50)
 
@@ -49,8 +50,11 @@ def main(argv: list[str] | None = None) -> int:
     p_reactivate.add_argument('target', help='key_id or bound username')
 
     args = parser.parse_args(argv)
+    from bangbang.persistence import storage
+    if args.database and storage.postgres_configured():
+        parser.error('--database is for SQLite only. Unset the PostgreSQL configuration first.')
     db_path = _configure_db(args.database)
-    if not db_path.is_file():
+    if not storage.postgres_configured() and not db_path.is_file():
         print(f'Database not found: {db_path}', file=sys.stderr)
         return 1
 
@@ -60,10 +64,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.username and args.count != 1:
             print('--count cannot be > 1 when --username is specified.', file=sys.stderr)
             return 2
+        if args.replace and not args.username:
+            parser.error('--replace requires --username')
         if args.count < 1 or args.count > 100:
             print('--count must be between 1 and 100.', file=sys.stderr)
             return 2
-        created = [access_keys.issue_key(label=args.label, username=args.username) for _ in range(args.count)]
+        created = [access_keys.issue_key(label=args.label, username=args.username, replace=args.replace)
+                   for _ in range(args.count)]
         if args.json:
             print(json.dumps({'keys': created}, ensure_ascii=False, indent=2))
         else:

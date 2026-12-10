@@ -28,18 +28,21 @@ TIMES.update(('match_started_at','round_reset_at','collapse_at','collapse_tick_a
 TIMES.update(('vent_due_at','vent_burst_at','vent_end_at','vent_tick_at'))
 TIMES.update(('beam_aim_at', 'recent_hostile_until', 'next_context_at'))
 TIMES.add('weather_hold_until')
+TIMES.add('guard_until')
 TIMES.add('repair_check_at')
+TIMES.add('low_hp_heal_ready_at')
 TIMES.add('crystal_heal_at')
 TIMES.add('guild_ready_at')
 TIMES.add('turret_next_shot_at')
 TIMES.update(('capture_started_at','score_due_at','intro_until','flag_order_until'))
 TIMES.update(('avoid_allies_until','avoid_repath_at'))
 TIMES.update(('spawn_due_at','wave_due_at'))
-TIMES.update(('air_drop_due_at','quest_due_at'))
+TIMES.update(('air_drop_due_at','quest_due_at','battle_quest_due_at','battle_quest_buff_until'))
 TIMES.update(('energy_ready_at','electric_ready_at','portal_ready_at'))
 TIMES.update(('time_combat_until','e_gap_until'))
 TIMES.update(('energy_end_at','wb_cycle_at','wb_cast_until','wb_weak_until','wb_life_end_at'))
 TIMES.update(('elite_plan_at','elite_order_until','elite_target_until','elite_retreat_until'))
+TIMES.update(('fireball_lava_until','fireball_reflect_until','fireball_sprint_until','happy_air_drop_at','happy_box_respawn_at','fireball_air_drop_at','fireball_lava_at','detonate_at'))
 
 # Most callback deadlines live in named cast dictionaries and are handled by
 # TIMES. These legacy positional arguments also contain an absolute clock;
@@ -150,6 +153,9 @@ def dump_arena(arena, now=None):
     ablations = getattr(arena, 'ablations', None)
     if ablations:
         payload['ablations'] = ablations
+    ent_mode = getattr(arena, 'entertainment_mode', None)
+    if ent_mode:
+        payload['entertainment_mode'] = ent_mode
     return encode(payload)
 
 
@@ -160,6 +166,12 @@ def restore_arena(state, text, clock=None):
     if data['version']!=VERSION:
         raise ValueError('Unsupported battle checkpoint version; checkpoint kept unchanged')
     arena = BattleArena(state,clock=clock)
+    saved_ent = data.get('entertainment_mode') or (state.get('room') or {}).get('entertainment_mode')
+    if saved_ent:
+        arena.entertainment_mode = saved_ent
+    arena._is_happy_ffa = (getattr(arena, 'entertainment_mode', None) == 'happy')
+    arena._is_firepower = (getattr(arena, 'entertainment_mode', None) == 'firepower')
+    arena._actor_part_cache = None
     saved_ruleset = data.get('ruleset') or (data.get('pk') or {}).get('ruleset')
     if saved_ruleset is not None:
         arena.ruleset = CombatRuleset.from_dict(saved_ruleset)
@@ -223,6 +235,11 @@ def restore_arena(state, text, clock=None):
             summon_cls = REGISTRY.summon_class(fields['info']['npc_template'])
             if summon_cls is not None:
                 arena.actors[ident] = summon_cls(arena, ident, dict(fields['info']), fields['camp'], fields['spawn'])
+        if fields.pop('guard_used', False):
+            from bangbang.gameplay.tanks.zhaoyun import GUARD_BUFF, GUARD_COOLDOWN_MS
+            guard_started_at = fields.get('buff_started', {}).get(GUARD_BUFF)
+            if guard_started_at is not None:
+                fields['passive_ready_at'] = guard_started_at + GUARD_COOLDOWN_MS
         vars(arena.actors[ident]).update(fields)
         # Older checkpoints stored guns as inert MapObjects; preserve their
         # HP/death state while enabling the newly approved shooting behavior.
@@ -249,6 +266,7 @@ def restore_arena(state, text, clock=None):
             state['ally_bot'] = arena.actors[3].info
     arena.active_buffs = {k:(ident,shift(end)) for k,(ident,end) in data['buffs'].items()}
     arena._buff_rev = getattr(arena, '_buff_rev', 0) + 1
+    arena._actor_buff_revs = {aid: arena._buff_rev for aid in arena.actors}
     arena.objects = data['objects']
     arena.serial,arena.event_serial = data['serial'],data['event_serial']
     arena.rng.setstate(data['rng'])
@@ -263,10 +281,10 @@ def restore_arena(state, text, clock=None):
             target = arena if owner==0 else arena.actors[owner]
         args = rebase(args)
         if name=='_event' and args[0] in EVENT_DATA_TIMES:
-            kind,values = args
+            kind,values = args[:2]
             positions = EVENT_DATA_TIMES[kind]
             args = (kind,tuple(shift(value) if index in positions and isinstance(value,int) else value
-                               for index,value in enumerate(values)))
+                               for index,value in enumerate(values)),*args[2:])
         arena.pending.append((due+delta,order,getattr(target,name),args))
     heapq.heapify(arena.pending)
     # VERSION 1 could save expired/consumed Sima orbs without a cleanup event.
@@ -294,15 +312,16 @@ def resume_packets(arena, viewer=None):
     """Recreate ongoing scene objects without executing casts/damage again."""
     now = arena.clock()
     player=viewer or arena.player
-    packets = []
+    from bangbang.engine.battle_recap import snapshot as recap_snapshot
+    packets = recap_snapshot(player)
     if arena.pk and arena.pk['finished']:
         if arena.geometry.id==40002:
-            return [(1707,struct.pack('<IIIII',0,arena.scene_id,arena.player.info['acct_id'],1,0))]
+            return packets+[(1707,struct.pack('<IIIII',0,arena.scene_id,arena.player.info['acct_id'],1,0))]
         from bangbang.gameplay.modes.pvp.pk_rules import settlement
         if arena.geometry.id in PVE_MAPS:
             from bangbang.services.pve_progress import reward_packet
-            return [reward_packet(arena.pk['winner']==1,arena.state),settlement(arena)]
-        return [settlement(arena)]
+            return packets+[reward_packet(arena.pk['winner']==1,arena.state),settlement(arena)]
+        return packets+[settlement(arena)]
     if arena.pk:
         from bangbang.gameplay.maps.map_objects import item_packet
         packets.extend(item_packet(arena,item) for item in arena.pk.get('drops',{}).values())
@@ -338,6 +357,10 @@ def resume_packets(arena, viewer=None):
                 if cb.__self__ is actor and args and args[0]=='respawn'),now)
             packets.append(private(actor,(1588,b'')) if arena.geometry.id in (30,40) else (1553,struct.pack('<Ii',actor.info['acct_id'],max(0,due-now))))
         for slot in (() if actor.info.get('robo') or actor.info.get('base_robot') or actor.info.get('map_spider') or actor.info.get('pve_npc') else actor.cooldowns):
+            if getattr(arena, 'entertainment_mode', None) == 'fireball' and (slot == 4 or (slot == 2 and getattr(actor, 'fireball_space', None))):
+                from bangbang.engine.battle_runtime import TankActions
+                packets.append(TankActions._cooldown(actor, slot, actor.id == player.id))
+                continue
             if actor.id==player.id and slot in (1,2) and actor.info['tank_id'] in (10000056,10000001):
                 packets.append(actor._cooldown(slot,True))
             if actor.id==player.id and slot in (0,2) and actor.info['tank_id']==10000033:
@@ -490,4 +513,9 @@ def resume_packets(arena, viewer=None):
     if arena.geometry.id in (31202,31403):
         from bangbang.gameplay.modes.pve.pve_local_late import resume as local_pve_resume
         packets+=local_pve_resume(arena,now)
+    if arena.pk and arena.pk.get('battle_quest'):
+        from bangbang.gameplay.modes.pvp import battle_quests
+        pkt = battle_quests.packet(arena, now)
+        if pkt is not None:
+            packets.append(pkt)
     return packets+sync(arena,now,reset=True,viewer=player)

@@ -21,7 +21,8 @@
       {"nBuffId": 320923, "nEffectType": 0, "iPersistTime": 6000, "iStackCount": 1},
       {"nBuffId": 320924, "nEffectType": 0, "iPersistTime": 6000, "iStackCount": 1},
       {"nBuffId": 320925, "nEffectType": 30, "iPersistTime": 750, "iStackCount": 1},
-      {"nBuffId": 320926, "nEffectType": 0, "iPersistTime": 1000, "iStackCount": 1}
+      {"nBuffId": 320926, "nEffectType": 0, "iPersistTime": 1000, "iStackCount": 1},
+      {"nBuffId": 320927, "szBuffName": "Gatling (Làm chậm)", "nEffectType": 201, "nTypeParam": 11, "iValType": 2, "fEffectValA": "-0.35", "iPersistTime": 800, "iStackCount": 1, "iAspect": -1, "isShow": 1, "iUseNum": -1, "szBuffIcon": "buff_xiangpijiguanqiang.jpg", "szBuffDesc": "Giảm 35% tốc độ di chuyển."}
     ]
   }
 }

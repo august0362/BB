@@ -60,7 +60,7 @@ def ally_escape(actor,allies,seen,brain,now):
     candidates=[]
     for ally in allies:
         point=ally.position_at(now)
-        if ally.id==actor.id or not ally.alive or ally.is_untargetable() or math.dist(pos,point)>432:continue
+        if ally.id==actor.id or not ally.alive or ally.is_untargetable() or math.dist(pos,point)>getattr(actor,'teleport_range',432):continue
         end=actor.blink_destination(pos,point)
         if math.dist(end,goal)>math.dist(pos,goal)-72:continue
         if seen and min(math.dist(end,s['pos']) for s in seen)<min(math.dist(pos,s['pos']) for s in seen)+72:continue
@@ -86,7 +86,7 @@ def support_choices(actor,allies,seen,now,brain=None,recovering=False):
             threat=min(seen,key=lambda s:math.dist(pos,s['pos']),default=None)
             if threat is not None:
                 away=(2*pos[0]-threat['pos'][0],2*pos[1]-threat['pos'][1])
-                end=actor.blink_destination(pos,aimed(pos,away,432,fixed=True))
+                end=actor.blink_destination(pos,aimed(pos,away,actor.teleport_range,fixed=True))
                 if math.dist(end,pos)>=96 and safe_endpoint(actor,brain,seen,end,now):
                     return [(1,end,0)]
     return []
@@ -116,7 +116,7 @@ def structure_choices(actor,brain,target,seen,dest,now):
     if tank==10000051 and not actor.rage_until:return [(1,dest,target['id'])]
     if tank==10000042 and math.dist(pos,target['pos'])<=FORMS[actor.stage][3]:
         return [(2,dest,target['id'])]
-    if tank==10000062 and not actor.form and actor.mp>=100 and math.dist(pos,target['pos'])<=216:
+    if tank==10000062 and actor.mp>=25 and math.dist(pos,target['pos'])<=216:
         return [(2,pos,actor.id)]
     return []
 
@@ -135,7 +135,7 @@ def choices(actor,brain,target,seen,dest,retreat,blocked,now):
     elif tank==10000042:
         if actor.burst_available(now) and distance<=actor.burst_radius:
             result.append((10,pos,0))
-        if not retreat and not actor.teleport and 144<distance<=432:
+        if not retreat and not actor.teleport and 144<distance<=actor.teleport_range:
             end=actor.blink_destination(pos,target['pos'])
             if safe_endpoint(actor,brain,seen,end,now):result.append((1,dest,ident))
         if not actor.teleport and distance<=FORMS[actor.stage][3]:
@@ -153,7 +153,7 @@ def choices(actor,brain,target,seen,dest,retreat,blocked,now):
         if not actor.has_buff(339308,now) and distance<=600:result.append((2,pos,actor.id))
     elif tank==10000062:
         if actor.dash:return []
-        if actor.mp>=100 and not actor.form and distance<=216:result.append((2,pos,actor.id))
+        if actor.mp>=25 and distance<=216:result.append((2,pos,actor.id))
         if distance<=480:
             # Place R first, then use native E's nearest intersected own sword.
             if not actor.swords:result.append((10,aim_in_range(actor,dest,480,now),ident))

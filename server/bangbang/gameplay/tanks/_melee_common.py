@@ -69,7 +69,7 @@ def aimed(start,dest,distance,*,fixed=False):
 
 
 def enemies(actor,*,area=False):
-    return [a for a in actor.arena.actors.values() if a.alive and a.camp!=actor.camp
+    return [a for a in actor.arena.actors.values() if a.camp!=actor.camp and a.alive
             and (a.is_area_targetable() if area else not a.is_untargetable())]
 
 

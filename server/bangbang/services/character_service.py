@@ -167,7 +167,10 @@ def login(payload):
 
 def _login_identity(name, token):
     from bangbang.services.auth_service import Store
-    rec = Store().session_from_token(token, expected_username=name)
+    import os
+    store = Store(require_access_key=os.environ.get('BB_REQUIRE_ACCESS_KEY') == '1',
+                  account_auth=os.environ.get('BB_ACCOUNT_AUTH') == '1')
+    rec = store.session_from_token(token, expected_username=name)
     if rec is None or not secrets.compare_digest(name.encode('utf-8'), rec['username'].encode('utf-8')):
         raise ValueError('Phiên đăng nhập hết hạn. Hãy đăng nhập lại trên web.')
     ident = for_username(name)
@@ -179,7 +182,7 @@ def _login_identity(name, token):
         key = secrets.randbits(32)
         while not key or key in _sessions:
             key = secrets.randbits(32)
-        _sessions[key] = (ident, expires)
+        _sessions[key] = (ident, expires, name, rec['cookie'])
     return struct.pack('<4I', key, expires, 1, ident)
 
 
@@ -189,7 +192,28 @@ def bind(payload):
         rec = _sessions.get(key)
     if not rec or rec[0] != ident or rec[1] < time.time():
         raise ValueError('Phiên game không hợp lệ. Hãy đăng nhập lại.')
+    from bangbang.services.auth_service import Store
+    import os
+    store = Store(require_access_key=os.environ.get('BB_REQUIRE_ACCESS_KEY') == '1',
+                  account_auth=os.environ.get('BB_ACCOUNT_AUTH') == '1')
+    web = store.session_from_cookie(rec[3])
+    if not web or web['username'] != rec[2]:
+        raise ValueError('Phiên game đã bị thu hồi. Hãy đăng nhập lại.')
     return ident, key
+
+
+def native_session_exists(game_token):
+    with _guard:
+        return game_token in _sessions
+
+
+def invalidate_web_sessions(*, username=None, cookie=None):
+    with _guard:
+        doomed = [token for token, session in _sessions.items()
+                  if (username is not None and session[2] == username) or
+                  (cookie is not None and session[3] == cookie)]
+        for token in doomed:
+            del _sessions[token]
 
 
 def acquire(ident, game_token=None):

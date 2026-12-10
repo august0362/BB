@@ -60,12 +60,16 @@ def season_number(now=None):
     return max(1, 1 + (int(time.time() if now is None else now) - ANCHOR) // SEASON_SECONDS)
 
 
+def current_season(db, now=None):
+    last = db.execute('SELECT max(id) FROM rank_seasons').fetchone()[0] or 1
+    return max(last, season_number(now))
+
+
 def maintain(db, now=None):
     """Called at startup/queries/new matches, never for each combat tick."""
     for statement in DDL:
         db.execute(statement)
-    last = db.execute('SELECT max(id) FROM rank_seasons').fetchone()[0] or 1
-    current = max(last, season_number(now))  # A backwards system clock cannot erase a newer season.
+    current = current_season(db, now)
     for ident in range(max(1, current - 1), current + 1):
         start = ANCHOR + (ident - 1) * SEASON_SECONDS
         db.execute('INSERT OR IGNORE INTO rank_seasons VALUES(?,?,?)', (ident, start, start + SEASON_SECONDS))
@@ -76,6 +80,8 @@ def maintain(db, now=None):
 def initialize():
     with storage.connection(write=True) as db:
         maintain(db)
+        from bangbang.services import match_settlement_contract
+        match_settlement_contract.ensure_schema(db)
 
 
 def section(rating):
@@ -148,8 +154,11 @@ def _new_bot(ident, side, tank, level, rng):
 
 
 def _profile(bot, ident, side):
+    from bangbang.services import starter_profile
+    char_lvl = int(bot.get('level', starter_profile.default_bot_char_level()))
     return dict(rank_bot_id=ident, acct_id=int(bot['acct_id']), char_uuid=bot['char_uuid'],
-                name=bot['name'], tank_id=int(bot['tank_id']), tank_level=int(bot['tank_level']),
+                name=bot['name'], level=char_lvl,
+                tank_id=int(bot['tank_id']), tank_level=int(bot['tank_level']),
                 tank_ext=int(bot.get('tank_ext', 0)), tank_strength=int(bot.get('tank_strength', 0)),
                 avatar=bot_cosmetics.valid_avatar(bot.get('avatar', 0)),
                 decorate_id=int(bot.get('decorate_id', 0)), halo_id=int(bot.get('halo_id', 0)),
@@ -318,21 +327,13 @@ def prepare_room(state, db, *, now=None, rng=None):
     setup['bot_ai_allies'] = setup['bot_ai_enemies'] = setup['bot_ai']
     setup['mode'] = rng.choice([mode for mode, ident in MODE_MAPS.items()
                                 if ident in BOT_MAPS and not mode.startswith('test')])
-    # Ranked is always5v5. Preserve the saved tank-level/loadout choices.
-    setup['allies'] = (setup['allies'] + [5] * 4)[:4]
-    setup['enemies'] = (setup['enemies'] + [5] * 5)[:5]
+    setup.update(team_size=5, allies=[], enemies=[])
     state['room'] = dict(room_id=1001, name='Đấu rank', map_id=19, mode=3, room_type=9,
                          state=0, camp=1, ready=1, max_num=10, min_num=2, ob_num=0)
     configure_room(state, db, setup=setup, rng=rng)
     state['room'].update(ranked=True, room_type=9, rank_season_id=context['season_id'])
     state.update(context)
-    rating = bot_rating(context['elo'])
-    with storage.connection(write=True) as rank_db:
-        profiles = _persistent_profiles(rank_db, state, state['bots'], rng)
-        profiles = [dict(bot, **_rank_fields(rank_db, context['season_id'], state['char_id'],
-                                           bot['rank_bot_id'], rating)) for bot in profiles]
-    state['rank_bot_roster'] = dict(version=BOT_PROFILE_VERSION, owner_id=state['char_id'], bots=profiles)
-    stable_room_roster(state)
+    state.pop('rank_bot_roster', None)
     return True
 
 
@@ -343,6 +344,8 @@ def start_metadata(state, now=None):
 
 
 def _register_bots(db, season, state, rating, now):
+    from bangbang.services import starter_profile
+    bot_char_lvl = starter_profile.default_bot_char_level(db)
     ident = state['char_id']
     entries = {}
     # Existing identities, portraits, points and counters are immutable here.
@@ -353,7 +356,7 @@ def _register_bots(db, season, state, rating, now):
             continue
         obj = _bot_id(bot)
         data = dict(char_oid=bot['acct_id'], char_uuid=bot['char_uuid'], char_name=bot['name'],
-                    char_level=36, char_avatar=bot_cosmetics.valid_avatar(bot.get('avatar', 0)), char_decorate=bot.get('decorate_id', 0),
+                    char_level=int(bot.get('level', bot_char_lvl)), char_avatar=bot_cosmetics.valid_avatar(bot.get('avatar', 0)), char_decorate=bot.get('decorate_id', 0),
                     char_maintank=bot['tank_id'], char_maintank_l=bot['tank_level'],
                     char_maintank_e=bot.get('tank_ext', 0), halo_id=bot.get('halo_id', 0))
         db.execute('INSERT INTO rank_entries (season_id,entry_key,profile_id,owner_id,is_bot,object_id,'
@@ -410,7 +413,19 @@ def _settle(db, state, arena, now, *, player=None):
         actor = arena.actors[obj]
         rows.append(dict(account_id=actor.info['acct_id'], name=actor.info.get('name', ''),
                          tank_id=actor.info['tank_id'], camp=actor.camp, bot=not actor.info.get('human',obj == 1),
-                         kills=stats[1], deaths=stats[0], assists=stats[3]))
+                         kills=stats[1], deaths=stats[0], assists=stats[3],
+                         score=stats[18], rank=stats[19]))
+    ent_mode = getattr(arena, 'entertainment_mode', None) or room.get('entertainment_mode')
+    placement = 1 if outcome == 'win' else 2
+    happy_board = None
+    if ent_mode == 'happy':
+        from bangbang.gameplay.modes.entertainment.happy_mode import placements as happy_placements
+        happy_board = happy_placements(arena)
+        for row in happy_board:
+            if row['accountId'] == ident:
+                placement = int(row['rank'])
+                break
+        outcome = 'win' if placement == 1 else 'loss'
     summary = dict(match_uuid=battle['match_uuid'], season_id=season, ranked=ranked,
                    expired_season=expired, map_id=arena.geometry.id, outcome=outcome,
                    winner_camp=int(winner or 0),
@@ -418,7 +433,20 @@ def _settle(db, state, arena, now, *, player=None):
                    duration=pk.get('elapsed', 0), old_rating=before, new_rating=after,
                    delta=after - before, forfeit=bool(battle.get('forfeit')),
                    roster=rows, scores={str(k): v for k, v in pk['scores'].items()},
-                   rank_results=rank_result)
+                   rank_results=rank_result, placement=placement)
+    if ent_mode:
+        summary['entertainment_mode'] = ent_mode
+    if happy_board is not None:
+        summary['happy_leaderboard'] = happy_board
+    if ent_mode and not ranked:
+        from bangbang.gameplay.modes.entertainment.rewards import grant_match_rewards
+        ent_rewards = grant_match_rewards(db, state, arena, summary, now_ms=int(now * 1000))
+        if ent_rewards is not None:
+            summary['entertainment_rewards'] = ent_rewards
+    from bangbang.services import match_settlement_contract
+    settlement_rec = match_settlement_contract.record_settlement(
+        db, state, arena, summary, player=player or arena.player, now_ms=int(now * 1000),
+    )
     db.execute('INSERT INTO match_history VALUES(?,?,?,?,?,?)',
                (ident, battle['match_uuid'], season, int(now * 1000), ranked, _json(summary)))
     db.execute('DELETE FROM match_history WHERE profile_id=? AND match_uuid NOT IN '
@@ -426,7 +454,7 @@ def _settle(db, state, arena, now, *, player=None):
                (ident, ident, HISTORY_LIMIT))
     from bangbang.services import server_telemetry
     server_telemetry.record_match_result(db, summary, profile_id=ident)
-    battle.update(completed_recorded=True, rank_result=rank_result, result_summary=summary)
+    battle.update(completed_recorded=True, rank_result=rank_result, result_summary=summary, _settlement_record=settlement_rec)
     context = brief(db, ident, now)
     state.update(context)
 
@@ -479,6 +507,7 @@ def checkpoint(state, arena, snapshot, db, *, now=None):
         return storage.save_world(state, snapshot, db=db)
     now = time.time() if now is None else now
     working = dict(state, battle={k:v for k,v in battle.items() if k != 'actions'})
+    did_settle = False
     try:
         db.execute('BEGIN IMMEDIATE')
         # Supports a recovery from a durable result whose old world was copied
@@ -499,16 +528,21 @@ def checkpoint(state, arena, snapshot, db, *, now=None):
             working.update(brief(db, state['char_id'], now))
         else:
             _settle(db, working, arena, now)
+            did_settle = True
         db.execute('UPDATE worlds SET state=?,arena=?,updated_ms=? WHERE profile_id=?',
                    (_json(working), snapshot, int(now * 1000), storage.profile_id()))
         db.commit()
     except BaseException:
         db.rollback()
         raise
+    settled_rec = working['battle'].pop('_settlement_record', None)
     battle.update(working['battle'])
     for key in ('elo', 'elo_section', 'pre_elo_section', 'season_id'):
         if key in working:
             state[key] = working[key]
+    if did_settle:
+        from bangbang.services import match_settlement_contract
+        match_settlement_contract.notify_committed(settled_rec or state['char_id'])
 
 
 def register_selection(state, db, now=None):
@@ -534,24 +568,33 @@ def register_selection(state, db, now=None):
         bot.update(fields[bot['rank_bot_id']])
 
 
-def rank_list(db, season, *, owner=None):
+def rank_list(db, season, *, owner=None, offset=0, limit=-1, profile=None, challengers=False):
     # Humans are global. Virtual ranked profiles are private to the viewing
     # account, including its fixed reserve after that profile has participated.
-    rows = db.execute('SELECT * FROM rank_entries WHERE season_id=? AND (is_bot=0 OR owner_id=?) '
-                      'ORDER BY rating DESC,is_bot,updated_ms,object_id,entry_key', (season, owner or -1)).fetchall()
-    commanders = [r['entry_key'] for r in rows if not r['is_bot'] and r['rating'] >= 1800][:10]
+    order = 'rating DESC,is_bot,updated_ms,object_id,entry_key'
+    rows = db.execute(
+        'WITH ranked AS (SELECT *, '
+        f'ROW_NUMBER() OVER (ORDER BY {order}) AS position, '
+        f'SUM(CASE WHEN is_bot=0 AND rating>=1800 THEN 1 ELSE 0 END) OVER (ORDER BY {order} '
+        'ROWS UNBOUNDED PRECEDING) AS commanders '
+        'FROM rank_entries WHERE season_id=? AND (is_bot=0 OR owner_id=?)) '
+        'SELECT r.*, w.state AS live_state FROM ranked r '
+        'LEFT JOIN worlds w ON r.is_bot=0 AND w.profile_id=r.profile_id '
+        'WHERE (? IS NULL OR (r.is_bot=0 AND r.profile_id=?)) '
+        'AND (?=0 OR (r.is_bot=0 AND r.rating>=1800 AND r.commanders<=10)) '
+        'ORDER BY r.position LIMIT ? OFFSET ?',
+        (season, owner or -1, profile, profile, int(challengers), limit, offset),
+    )
     result = []
-    for index, row in enumerate(rows, 1):
+    for row in rows:
         data = json.loads(row['data'])
-        if not row['is_bot']:
-            live = db.execute('SELECT state FROM worlds WHERE profile_id=?', (row['profile_id'],)).fetchone()
-            if live:
-                data.update(_portrait(json.loads(live[0])))
-        else:
+        if row['live_state']:
+            data.update(_portrait(json.loads(row['live_state'])))
+        if row['is_bot']:
             data['char_avatar']=bot_cosmetics.valid_avatar(data.get('char_avatar'))
         sec = section(row['rating'])
-        challenger = row['entry_key'] in commanders
-        data.update(char_rank=index, char_point=row['rating'], all_point=row['rating'],
+        challenger = not row['is_bot'] and row['rating'] >= 1800 and row['commanders'] <= 10
+        data.update(char_rank=row['position'], char_point=row['rating'], all_point=row['rating'],
                     char_elo=row['rating'], elo_section_id=sec['id'], rank_type=sec['type'],
                     rank_name='Thách Đấu' if challenger else sec['name'], challenger=challenger,
                     is_bot=bool(row['is_bot']), played=row['played'], wins=row['wins'],
@@ -560,17 +603,24 @@ def rank_list(db, season, *, owner=None):
     return result
 
 
-def status(db, ident, now=None):
+def rank_count(db, season, owner=None):
+    return db.execute('SELECT count(*) FROM rank_entries WHERE season_id=? AND (is_bot=0 OR owner_id=?)',
+                      (season, owner or -1)).fetchone()[0]
+
+
+def status(db, ident, now=None, *, readonly=False):
     now = time.time() if now is None else now
-    current = maintain(db, now)
+    current = current_season(db, now) if readonly else maintain(db, now)
     row = _entry(db, current, ident)
     rating = int(row['rating']) if row else INITIAL_RATING
     season = db.execute('SELECT * FROM rank_seasons WHERE id=?', (current,)).fetchone()
-    ranks = rank_list(db, current, owner=ident)
-    own = next((r for r in ranks if not r['is_bot'] and r['char_oid'] == ident), None)
+    ranks = rank_list(db, current, owner=ident, profile=ident)
+    own = ranks[0] if ranks else None
     history = [json.loads(r[0]) for r in db.execute('SELECT summary FROM match_history WHERE profile_id=? '
               'ORDER BY ended_ms DESC,match_uuid DESC LIMIT ?', (ident, HISTORY_LIMIT))]
-    return dict(season=dict(season), server_time=int(now), rating=rating, section=section(rating),
+    start = ANCHOR + (current - 1) * SEASON_SECONDS
+    season_data = dict(season) if season else dict(id=current, starts_at=start, ends_at=start + SEASON_SECONDS)
+    return dict(season=season_data, server_time=int(now), rating=rating, section=section(rating),
                 rank=own['char_rank'] if own else 0, challenger=bool(own and own['challenger']),
                 played=row['played'] if row else 0, wins=row['wins'] if row else 0,
                 losses=row['losses'] if row else 0, draws=row['draws'] if row else 0,

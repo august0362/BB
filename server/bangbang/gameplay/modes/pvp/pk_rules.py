@@ -31,6 +31,13 @@ def record_structure_hp(arena,target,before):
 
 
 def initialize(arena,now):
+    ent_mode = getattr(arena, 'entertainment_mode', None)
+    if ent_mode == 'happy' or arena.geometry.id in (80, 81):
+        from bangbang.gameplay.modes.entertainment.happy_mode import initialize as happy_init
+        return happy_init(arena, now)
+    if ent_mode == 'fireball' or arena.geometry.id == 130:
+        from bangbang.gameplay.modes.entertainment.fireball_mode import initialize as fireball_init
+        return fireball_init(arena, now)
     duration=150 if arena.geometry.id in (30,40) else 900 if arena.geometry.id in (12,14,50,70,169) else 600 if arena.geometry.id in (7,9,10,37,170) else 210 if arena.geometry.id in (18,34) else 240
     arena.pk=dict(begin=now,end=now+duration*1000,finished=False,winner=0,
                   scores={1:0,2:0},stats={a.id:[0]*21 for a in arena.actors.values()
@@ -71,7 +78,7 @@ def score_packets(arena):
     if arena.geometry.id in (30,40):
         from bangbang.gameplay.modes.pvp.death_mode import alive_packet
         return [(1733,struct.pack('<II',pk['scores'][1],pk['scores'][2])),alive_packet(arena)]+packets[1:]
-    return packets[1:] if arena.geometry.id in (12,14,50,70,169) else packets
+    return packets[1:] if arena.geometry.id in BASE_MAPS else packets
 
 
 def death(arena,victim,now):
@@ -82,6 +89,15 @@ def death(arena,victim,now):
         from bangbang.gameplay.modes.pve.pve_rules import death as pve_death
         return pve_death(arena,victim,now)
     pk=arena.pk
+    if pk and pk.get('happy_mode'):
+        from bangbang.gameplay.modes.entertainment.happy_mode import on_tank_death
+        if victim.info.get('npc_template'):
+            return []
+        credit=getattr(victim,'damage_credit',None)
+        killer=arena.actors.get(credit[0]) if credit else None
+        if killer and killer.generation!=credit[1]:
+            killer=None
+        return on_tank_death(arena, victim, killer, now) + score_packets(arena)
     if not pk or pk['finished'] or (victim.info.get('npc_template') and not (victim.info.get('robo') or victim.info.get('mascot') or victim.info.get('totem'))):
         return []
     credit=getattr(victim,'damage_credit',None)
@@ -120,7 +136,23 @@ def death(arena,victim,now):
             multi=old.get('count',0)+1 if now-old.get('kill_at',0)<=MULTI_KILL_WINDOW_MS else 1
             chains[killer.id]=dict(count=multi,kill_at=now)
             first=int(not pk.get('first_blood',False));pk['first_blood']=True
+            if hasattr(arena, '_quest_metrics'):
+                qm = arena._quest_metrics.setdefault(killer.id, {})
+                qm['max_multikill'] = max(qm.get('max_multikill', 0), multi)
+                qm['max_streak'] = max(qm.get('max_streak', 0), streak)
+                if first and getattr(arena, '_quest_first_blood', None) is None:
+                    arena._quest_first_blood = killer.id
+                if arena._quest_last_killer.get(killer.id) == victim.id:
+                    qm['revenge_count'] = qm.get('revenge_count', 0) + 1
+                arena._quest_last_killer[victim.id] = killer.id
         pk.setdefault('multi',{}).pop(victim.id,None)
+    elif killer and killer.camp == camp and killer.id in pk['stats'] and hasattr(arena, '_quest_metrics'):
+        npc_tmpl = int(victim.info.get('npc_template') or victim.info.get('template') or 0)
+        qm = arena._quest_metrics.setdefault(killer.id, {})
+        if victim.info.get('map_turret') or npc_tmpl in (406, 407, 1102, 1103):
+            qm['turret_kills'] = qm.get('turret_kills', 0) + 1
+        elif npc_tmpl in (1008, 1009):
+            qm['repair_box_kills'] = qm.get('repair_box_kills', 0) + 1
     if killer and killer.camp==camp:
         flight=getattr(arena,'current_flight',None) or {}
         # Direct/DOT executors can lack a projectile template; a valid base
@@ -131,6 +163,11 @@ def death(arena,victim,now):
                          *victim.position_at(now),min(255,multi),min(255,streak),min(255,dead_streak),first,len(assistants))
                          +b''.join(struct.pack('<I',i) for i in sorted(assistants))))
     packets+=score_packets(arena)
+    if pk.get('battle_quest') and not pk['finished']:
+        from bangbang.gameplay.modes.pvp import battle_quests
+        packets += battle_quests.on_death(arena, victim, killer, now)
+        if not pk['finished']:
+            packets += battle_quests.on_score_change(arena, now)
     if arena.geometry.id not in (7,9,10,12,14,30,40,37,50,70,169,170) and max(pk['scores'].values())>=25:packets+=finish(arena,now)
     return packets
 
@@ -143,15 +180,21 @@ def finish(arena,now):
         from bangbang.gameplay.modes.pve.pve_rules import finish as pve_finish
         return pve_finish(arena,now)
     pk=arena.pk
+    if pk and pk.get('happy_mode'):
+        from bangbang.gameplay.modes.entertainment.happy_mode import finish as happy_finish
+        return happy_finish(arena, now)
     if pk['finished']:return []
     pk['finished']=True
     pk['elapsed']=max(0,min((pk['end']-pk['begin'])//1000,(now-pk['begin'])//1000))
     if arena.geometry.id in (30,40):pk['elapsed']=max(0,(now-pk['match_started_at'])//1000)
     a,b=pk['scores'][1],pk['scores'][2]
     if arena.geometry.id==70:
-        from bangbang.gameplay.modes.pvp.escort_mode import progress
-        carts={v.camp:v for v in arena.actors.values() if v.info.get('bomb_cart')}
-        a,b=(progress(carts[c],now) for c in (1,2))
+        from bangbang.gameplay.modes.pvp.escort_mode import progress, timeout_scores
+        if now>=pk['end']:
+            a,b=timeout_scores(arena)
+        else:
+            carts={v.camp:v for v in arena.actors.values() if v.info.get('bomb_cart')}
+            a,b=((pk['scores'][c],progress(carts[c],now)) for c in (1,2))
     elif arena.geometry.id in (12,14,50,169):
         bases={a.camp:a for a in arena.actors.values() if a.info.get('base')}
         a,b=(bases[c].hp/bases[c].max_hp for c in (1,2))

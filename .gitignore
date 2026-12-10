@@ -40,7 +40,6 @@ htmlcov/
 # Large runtime assets, frontend dependencies/builds, and legacy dumps
 /assets/
 /client/node_modules/
-/client/dist/
 /client/.vite/
 /flash/
 /protocol_*.json
@@ -53,3 +52,12 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Bang Bang VIE: secrets, local data, handoffs and patch backups (never commit)
+/access.key
+*.key
+/data/
+/config/admin_remote.json
+/handoff/
+/docs/*/backup/
+/docs/*/backup_*/

@@ -31,12 +31,14 @@ def _look_rng(rng):
 def roll(bot,rng=None,*,skin_only=False):
     rng=rng or random.SystemRandom()
     pool=catalog()
+    from bangbang.gameplay.tanks.registry import REGISTRY
+    definition=REGISTRY.get(bot['tank_id'])
+    base=(definition.default_external_id or 0) if definition else 0
     choices=pool['skins'].get(str(bot['tank_id']))
     if not choices:
-        from bangbang.gameplay.tanks.registry import REGISTRY
-        choices=list(REGISTRY.cosmetic_externals(bot['tank_id']))
-    if not choices:raise ValueError('Bot tank has no verified cosmetic pool')
-    bot['tank_ext']=rng.choice(choices)
+        choices=REGISTRY.cosmetic_externals(bot['tank_id'])
+    skins=[external for external in choices if external and external!=base]
+    bot['tank_ext']=rng.choice(skins) if skins and rng.randrange(2) else base
     bot['cosmetics_tank_id']=bot['tank_id']
     if not skin_only:
         avatar_rng=_look_rng(rng)

@@ -14,6 +14,7 @@ import threading
 import time
 
 from bangbang.persistence import storage
+from bangbang.services import perf_metrics as perf
 
 log = logging.getLogger(__name__)
 
@@ -22,10 +23,15 @@ PERIODIC_CHECKPOINT_S = 3.0
 
 
 def _clean_world_json(state: dict) -> str:
-    clean = {k: v for k, v in state.items() if k != "battle"}
+    clean = {k: v for k, v in state.items() if k not in ("battle", "game_token")}
     battle = state.get("battle")
     clean["battle"] = {k: v for k, v in battle.items() if k != "actions"} if battle else None
     return json.dumps(clean, ensure_ascii=False, separators=(",", ":"))
+
+
+def clean_world_json(state: dict) -> str:
+    """Public helper for synchronous checkpoint deduplication."""
+    return _clean_world_json(state)
 
 
 class AsyncCheckpointWriter:
@@ -177,6 +183,7 @@ class AsyncCheckpointWriter:
         kind = payload["kind"]
         db_path = payload["db_path"]
         updated_ms = payload["updated_ms"]
+        started = time.perf_counter()
         with storage.connection(db_path, write=True) as db:
             if kind == "solo_world":
                 db.execute(
@@ -202,6 +209,9 @@ class AsyncCheckpointWriter:
                         "UPDATE worlds SET state=?,arena=NULL,updated_ms=? WHERE profile_id=?",
                         (world_state_json, updated_ms, ident),
                     )
+        perf.observe('sqlite.async_write_ms', (time.perf_counter() - started) * 1000)
+        perf.incr('sqlite.async_writes')
+        perf.incr('sqlite.async_world_updates', len(payload.get("world_updates") or ()))
 
 
 writer = AsyncCheckpointWriter()

@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import secrets
 import socket
 import ssl
@@ -30,7 +31,9 @@ import threading
 import time
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
-from bangbang.network.combat_codecs import MAP_PING_REQUEST, read_map_ping
+from bangbang.network.battle_motion import MotionRelay
+from bangbang.network.combat_codecs import LONG_SAT_INPUTS, MAP_PING_REQUEST, read_map_ping
+from bangbang.services import perf_metrics as perf
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 TCP_DESTINATION = ("127.0.0.1", 49119)
@@ -38,7 +41,11 @@ MAX_FRAME = 1024 * 1024
 SESSION_CHECK_INTERVAL = 5.0
 CLIENT_IDLE_TIMEOUT = 90.0
 _active_lock = threading.Lock()
-_active_sockets: dict[str, set[tuple[socket.socket, object]]] = {}
+_active_sockets: dict[str, set[tuple[socket.socket, object, str]]] = {}
+_reservations: dict[str, int] = {}
+MAX_CONNECTIONS = int(os.environ.get('BB_WS_MAX_CONNECTIONS', '120'))
+MAX_ACCOUNT_CONNECTIONS = int(os.environ.get('BB_WS_MAX_ACCOUNT_CONNECTIONS', '6'))
+BATTLE_QUIC = None
 
 
 def active_usernames() -> set[str]:
@@ -46,9 +53,9 @@ def active_usernames() -> set[str]:
         return {u for u, entries in _active_sockets.items() if entries}
 
 
-def _close_entries(entries: list[tuple[socket.socket, object]], reason: str) -> int:
+def _close_entries(entries, reason: str) -> int:
     closed_count = 0
-    for sock, stop_fn in entries:
+    for sock, stop_fn, _ in entries:
         try:
             stop_fn()
         except Exception:
@@ -61,13 +68,23 @@ def _close_entries(entries: list[tuple[socket.socket, object]], reason: str) -> 
 
 
 def kick_username(username: str, reason: str = 'Tài khoản đã bị ngắt kết nối bởi quản trị viên.') -> int:
+    from bangbang.services.character_service import invalidate_web_sessions
+    invalidate_web_sessions(username=username)
     with _active_lock:
         entries = list(_active_sockets.get(username, ()))
     return _close_entries(entries, reason)
 
 
+def kick_cookie(cookie: str) -> int:
+    from bangbang.services.character_service import invalidate_web_sessions
+    invalidate_web_sessions(cookie=cookie)
+    with _active_lock:
+        entries = [entry for sockets in _active_sockets.values() for entry in sockets if entry[2] == cookie]
+    return _close_entries(entries, 'Phiên đã đăng xuất.')
+
+
 def kick_all(*, except_usernames: set[str] | frozenset[str] = frozenset(), reason: str = 'Server bảo trì.') -> int:
-    entries: list[tuple[socket.socket, object]] = []
+    entries: list[tuple[socket.socket, object, str]] = []
     with _active_lock:
         for uname, sock_set in _active_sockets.items():
             if uname not in except_usernames:
@@ -75,7 +92,7 @@ def kick_all(*, except_usernames: set[str] | frozenset[str] = frozenset(), reaso
     return _close_entries(entries, reason)
 # Only operations exposed by the current outside-match UI. No chat messages,
 # arbitrary native commands, alternate TCP targets or authentication shortcuts.
-M8_MESSAGES = frozenset((60000, 60002, 60004, 60006, 60008, 350, 556, 557, 68, 69, 75, 76, 77, 78, 79, 88, 153, 155, 156, 157, 158, 159, 166, 200, 203, 204, 207, 210, 250, 304, 558,
+M8_MESSAGES = frozenset((60000, 60002, 60004, 60006, 60008, 60010, 60014, 350, 556, 557, 68, 69, 75, 76, 77, 78, 79, 88, 153, 155, 156, 157, 158, 159, 166, 200, 203, 204, 207, 210, 250, 304, 558,
                         320, 321, 322, 423, 424, 425, 426, 427, 430,
                         651, 652, 653, 654, 655, 656, 657, 658, 659, 660, 662, 663, 665, 666, 668, 669, 670, 672, 778))
 ALLOWED_MESSAGES = {
@@ -196,7 +213,7 @@ class SessionLease:
         self.username = session["username"]
         self.cookie = session["cookie"]
         self.database = getattr(store, "path", None)
-        self.require_access_key = bool(getattr(store, "require_access_key", False))
+        self.store = store
         self._active_ok = False
         self._active_checked_at = 0.0
 
@@ -206,31 +223,22 @@ class SessionLease:
             return db.execute(sql, args).fetchone()
 
     def active(self, force=False):
-        now = time.monotonic()
-        if not force and self._active_ok and (now - self._active_checked_at) < SESSION_CHECK_INTERVAL:
+        checked_at = time.monotonic()
+        if not force and self._active_ok and (checked_at - self._active_checked_at) < SESSION_CHECK_INTERVAL:
             return True
         from bangbang.persistence import storage
-        from bangbang.services import access_keys, account_lifecycle, server_telemetry
         with storage.connection(self.database) as db:
-            row = db.execute("SELECT username FROM sessions WHERE cookie=? AND exp>=? LIMIT 1",
-                             (self.cookie, time.time())).fetchone()
-            ok = row is not None and secrets.compare_digest(row[0], self.username)
-            if ok:
-                ok = account_lifecycle.valid_user(db, self.username)
-            if ok:
-                maint = server_telemetry.get_maintenance(db=db)
-                if maint.get("enabled") and not (maint.get("allow_admin") and self.username == "admin"):
-                    ok = False
-            if ok and self.require_access_key:
-                ok = access_keys.user_has_active_key(db, self.username)
+            now = time.time()
+            row = db.execute("SELECT username FROM sessions WHERE cookie=? AND exp>? AND absolute_exp>? LIMIT 1",
+                             (self.cookie, now, now)).fetchone()
+            ok = row is not None and row[0] == self.username and self.store._active(db, self.username)
         self._active_ok = ok
-        self._active_checked_at = now
+        self._active_checked_at = checked_at
         return ok
 
-    def token_owner(self, token):
-        row = self._row("SELECT username FROM sessions WHERE token=? AND exp>=? LIMIT 1",
-                        (token, time.time()))
-        return row[0] if row is not None else None
+    def owns_token(self, token):
+        session = self.store.session_from_token(token, expected_username=self.username)
+        return session is not None and secrets.compare_digest(session['cookie'], self.cookie)
 
     def profile_owner(self, ident):
         row = self._row("SELECT username FROM characters WHERE profile_id=?", (ident,))
@@ -295,13 +303,8 @@ class NativeGuard:
                 values.append(value)
             struct.unpack_from("<I", body, pos)  # clientSid, present in the AS3 schema.
             username, token = values[:2]
-            if not secrets.compare_digest(username, self.lease.username):
-                raise WebSocketError("Web and native account mismatch", 1008)
-            owner = self.lease.token_owner(token)
-            if owner is not None and not secrets.compare_digest(owner, self.lease.username):
-                raise WebSocketError("Web and native account mismatch", 1008)
-            # An unknown/expired token still goes to characters.login: native S902
-            # is the authoritative rejection and is useful to the HTML5 client.
+            if username != self.lease.username or not self.lease.owns_token(token):
+                raise WebSocketError("Invalid native login grant for web session", 1008)
             return
 
         if self.role == "GATE":
@@ -370,7 +373,8 @@ class NativeGuard:
         Valid ordinary C501 steps do not receive a positive position ACK.
         """
         lengths = {501: 9, 503: 13, 510: 12, 514: 8, 613: 0}
-        if len(body) != lengths[mid]:
+        extended_cast = mid == 503 and len(body) == 14
+        if len(body) != lengths[mid] and not extended_cast:
             raise ValueError("M4 payload length")
         if mid == 613:
             return  # Native handler checks that this account's match has ended.
@@ -379,11 +383,13 @@ class NativeGuard:
             if direction > 8:
                 raise ValueError("C501 direction")
         elif mid == 503:
-            scene, _, slot, _, _ = struct.unpack("<IIBhh", body)
+            scene, _, slot, _, _ = struct.unpack_from("<IIBhh", body)
             # Native Guild uses slot4. Ownership, selected skill, control and
             # cooldown are still checked by the authenticated native actor.
             if slot not in (0, 1, 2, 4, 10):
                 raise ValueError("C503 outside native tank/Guild inputs")
+            if extended_cast and (slot != 2 or body[13] not in LONG_SAT_INPUTS):
+                raise ValueError("C503 Long Sat input")
         else:
             scene, = struct.unpack_from("<I", body)
         if not scene:
@@ -469,6 +475,14 @@ class NativeGuard:
         if mid == 60008:
             # M45 shop-v1 has its own strict schema; C250 stays unchanged.
             from bangbang.services.normal_shop_service import decode_request
+            decode_request(body)
+            return
+        if mid == 60010:
+            from bangbang.services.quest_service import decode_request
+            decode_request(body)
+            return
+        if mid == 60014:
+            from bangbang.services.social_service import decode_request
             decode_request(body)
             return
         pos = 0
@@ -703,6 +717,29 @@ def handle_websocket(handler, *, session, store):
             return
     except Exception:
         pass
+    username = session['username']
+    with _active_lock:
+        count = _reservations.get(username, 0)
+        reserved = count < MAX_ACCOUNT_CONNECTIONS and sum(_reservations.values()) < MAX_CONNECTIONS
+        if reserved:
+            _reservations[username] = count + 1
+            perf.gauge('ws.reservations', sum(_reservations.values()))
+    if not reserved:
+        perf.incr('ws.rejected_limit')
+        handler.send_error(HTTPStatus.TOO_MANY_REQUESTS, "WebSocket connection limit")
+        return
+    try:
+        _bridge_connection(handler, session, key, lease, role)
+    finally:
+        with _active_lock:
+            if _reservations[username] == 1:
+                del _reservations[username]
+            else:
+                _reservations[username] -= 1
+            perf.gauge('ws.reservations', sum(_reservations.values()))
+
+
+def _bridge_connection(handler, session, key, lease, role):
     try:
         native = socket.create_connection(TCP_DESTINATION, timeout=3)
         native.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -739,8 +776,15 @@ def handle_websocket(handler, *, session, store):
                 return
             if opcode == 8:
                 close_sent = True
+            started = time.perf_counter()
             handler.wfile.write(_pack_ws(data, opcode))
             handler.wfile.flush()
+            elapsed = (time.perf_counter() - started) * 1000
+            perf.observe('ws.send_ms', elapsed)
+            perf.incr('ws.bytes_out', len(data) + 2)
+            perf.incr('ws.messages_out')
+            if elapsed >= 50.0:
+                perf.incr('ws.slow_sends')
 
     def send_close(code, reason):
         try:
@@ -754,9 +798,12 @@ def handle_websocket(handler, *, session, store):
         except OSError:
             pass
 
-    ws_entry = (handler.connection, stop_browser)
+    motion = MotionRelay(native, stop_browser) if role == 'GATE' and BATTLE_QUIC else None
+    next_offer = 0.0
+    ws_entry = (handler.connection, stop_browser, session['cookie'])
     with _active_lock:
         _active_sockets.setdefault(session["username"], set()).add(ws_entry)
+        perf.gauge('ws.connections', sum(len(v) for v in _active_sockets.values()))
 
     def from_native():
         next_check = time.monotonic() + SESSION_CHECK_INTERVAL
@@ -789,9 +836,16 @@ def handle_websocket(handler, *, session, store):
     thread = threading.Thread(target=from_native, name="bb-html5-" + role.lower(), daemon=True)
     thread.start()
     fragment = None
+    frame_budget = 180.0
+    budget_at = time.monotonic()
     try:
         while not closed.is_set():
             final, opcode, payload = _read_ws(handler.rfile)
+            now = time.monotonic()
+            frame_budget = min(180.0, frame_budget + (now - budget_at) * 120) - 1
+            budget_at = now
+            if frame_budget < 0:
+                raise WebSocketError("WebSocket frame rate exceeded", 1008)
             if opcode == 8:
                 _validate_close(payload)
                 send_ws(payload, 8)
@@ -802,6 +856,19 @@ def handle_websocket(handler, *, session, store):
             if opcode == 10:
                 continue
             if opcode == 1:
+                if (motion and fragment is None and final and guard.sync_sent and lease.active()):
+                    if payload in (b'bb-motion/1', b'bb-motion/1 opt-in'):
+                        if (now >= next_offer and motion.order.scene
+                                and (not BATTLE_QUIC.opt_in or payload.endswith(b'opt-in'))):
+                            next_offer = now + 5
+                            offer = BATTLE_QUIC.offer(motion)
+                            if offer:
+                                send_ws(json.dumps({'type': 'battle-motion', **offer}).encode(), 1)
+                        continue
+                    if payload == b'bb-motion/1 ready':
+                        if motion.activate():
+                            send_ws(b'{"type":"battle-motion-ready"}', 1)
+                        continue
                 raise WebSocketError("Binary messages required", 1003)
             if opcode == 2:
                 if fragment is not None:
@@ -820,8 +887,16 @@ def handle_websocket(handler, *, session, store):
                 payload, fragment = bytes(fragment), None
             if not lease.active():
                 raise WebSocketError("Web session expired", 1008)
-            for frame in guard.feed(payload):
-                native.sendall(frame)
+            feed_started = time.perf_counter()
+            frames = guard.feed(payload)
+            perf.observe('ws.feed_ms', (time.perf_counter() - feed_started) * 1000)
+            perf.incr('ws.bytes_in', len(payload))
+            perf.incr('ws.messages_in', len(frames))
+            if motion and frames:
+                motion.send_reliable(frames)
+            else:
+                for frame in frames:
+                    native.sendall(frame)
     except WebSocketError as exc:
         send_close(exc.code, str(exc))
     except socket.timeout:
@@ -832,12 +907,15 @@ def handle_websocket(handler, *, session, store):
         send_close(1011, "Session service unavailable")
     finally:
         closed.set()
+        if motion:
+            motion.close()
         with _active_lock:
             bucket = _active_sockets.get(session["username"])
             if bucket is not None:
                 bucket.discard(ws_entry)
                 if not bucket:
                     _active_sockets.pop(session["username"], None)
+            perf.gauge('ws.connections', sum(len(v) for v in _active_sockets.values()))
         try:
             native.shutdown(socket.SHUT_RDWR)
         except OSError:

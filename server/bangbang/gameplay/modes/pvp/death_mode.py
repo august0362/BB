@@ -28,6 +28,23 @@ def install(arena, now):
     if arena.geometry.id==40:
         from bangbang.gameplay.maps.death_city import install as install_city
         install_city(arena)
+    max_evolutions(arena)
+
+
+def max_evolutions(arena):
+    """Sinh Tử: tanks that evolve in battle start every round in their final form.
+
+    Runs before the queued on_spawn, which shows the form aura; R then offers
+    the normal post-evolution skill (Ki burst / Haki) instead of evolving."""
+    from bangbang.gameplay.tanks.luffy_data import GEARS, TANK_ID as LUFFY
+    from bangbang.gameplay.tanks.songoku_data import FORMS, TANK_ID as SONGOKU
+    for actor in arena.actors.values():
+        tank_id = actor.info.get('tank_id')
+        if tank_id == SONGOKU:
+            actor.info['songoku_stage'] = len(FORMS) - 1
+            actor.evolution_unlocked = None  # resend the R slot on the first update
+        elif tank_id == LUFFY:
+            actor.info['luffy_gear'] = len(GEARS) - 1
 
 
 def tanks(arena):

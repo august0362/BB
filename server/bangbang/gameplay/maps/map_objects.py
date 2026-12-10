@@ -66,6 +66,8 @@ def missile_target_present(target,now):
 
 
 class MapObject(TankActions):
+    _has_map_rect: bool = True
+
     def __init__(self,arena,definition):
         row=table_row('NpcTemplate_table.xml',nTemplateId=definition['template'])
         ident=(3<<26)|definition['instance']
@@ -169,7 +171,12 @@ class MapObject(TankActions):
                     obj.hp=D(0);obj.info['hp']=0
                     packets.append(scene(removed=(struct.pack('<I',obj.id),)))
             rebuild_geometry(self.arena)
-            packets+=drop_item(self.arena,self.position,now)
+            if getattr(self.arena, 'entertainment_mode', None) == 'happy':
+                from bangbang.gameplay.modes.entertainment.happy_mode import on_box_destroyed
+                killer = self.arena.actors.get(credit[0]) if credit else None
+                packets += on_box_destroyed(self.arena, self, killer, now)
+            else:
+                packets+=drop_item(self.arena,self.position,now)
             packets+=self.explode(now,credit)
             if self.spider_nest and not self.arena.pk['finished']:
                 from bangbang.gameplay.maps.maya_map import open_nest
@@ -247,19 +254,34 @@ class MapObject(TankActions):
 
     def fire_turret(self,now):
         if not self.alive or now<self.turret_next_shot_at:return []
+        arena = self.arena
+        non_map, _ = arena._non_map_actors()
+        my_camp = self.camp
+        pos = self.position
+        sx, sy = pos
+        fire_range = int(self.stats['nFireRange'])
+        is_maya = arena.geometry.id == 1
+        water = arena.water_rects(now)
         candidates=[]
-        for target in self.arena.actors.values():
-            if (target.camp not in (1,2) or target.camp==self.camp or target.info.get('map_object')
-                    or not target.alive or target.is_untargetable()):continue
+        for target in non_map:
+            if (target.camp not in (1,2) or target.camp==my_camp or target.info.get('map_object')
+                    or not target.alive):continue
+            dest=target.position_at(now)
+            dx = dest[0] - sx
+            dy = dest[1] - sy
+            if abs(dx) > fire_range or abs(dy) > fire_range:
+                continue
+            distance = math.hypot(dx, dy)
+            if not 0 < distance <= fire_range:
+                continue
+            if target.is_untargetable():continue
             types=target.buff_types(now)
             if 26 in types and 32 not in types:continue
-            if self.arena.geometry.id==1:
+            if is_maya:
                 from bangbang.gameplay.maps.maya_map import visible_from
-                scouts=[self]+[a for a in self.arena.actors.values() if a.alive and a.camp==self.camp and not a.info.get('npc_template')]
-                if not any(visible_from(self.arena,a,target,now) for a in scouts):continue
-            dest=target.position_at(now);distance=math.dist(self.position,dest)
-            if not 0<distance<=int(self.stats['nFireRange']):continue
-            if rect_contact(self.position,dest,self.arena.water_rects(now)) is not None:continue
+                scouts=[self]+[a for a in non_map if a.alive and a.camp==my_camp and not a.info.get('npc_template')]
+                if not any(visible_from(arena,a,target,now) for a in scouts):continue
+            if water and rect_contact(pos,dest,water) is not None:continue
             candidates.append((distance,target.id,target,dest))
         if not candidates:return []
         _,_,target,dest=min(candidates,key=lambda x:x[:2])
@@ -370,8 +392,10 @@ def drop_item(arena,pos,now=None):
 
 def tick(arena,now):
     packets=[]
-    tanks=[a for a in arena.actors.values() if a.alive and not a.info.get('npc_template') and not a.in_stasis()]
-    for box in arena.actors.values():
+    non_map, active_map_actors = arena._map_tick_actors()
+    tanks=[a for a in non_map if a.alive and not a.info.get('npc_template') and not a.in_stasis()]
+    sorted_tanks=None
+    for box in active_map_actors:
         if box.info.get('map_turret'):packets+=box.fire_turret(now)
         if not box.info.get('map_object') or not box.repair_box or not box.alive:continue
         if box.repair:
@@ -379,7 +403,9 @@ def tick(arena,now):
             if not target or not target.alive or target.generation!=box.repair['generation']:
                 packets+=box.cancel_repair(now)
             else:continue
-        for tank in sorted(tanks,key=lambda a:a.id):
+        if sorted_tanks is None:
+            sorted_tanks = sorted(tanks, key=lambda a: a.id)
+        for tank in sorted_tanks:
             pos=tank.position_at(now)
             if (box.camp in (0,tank.camp) and tank.hp<tank.max_hp and now>=getattr(tank,'repair_ready_at',0)
                     and repair_contact(arena,box,pos,now)):
@@ -398,7 +424,9 @@ def tick(arena,now):
             del drops[ident]
             packets.append(scene(removed=(struct.pack('<I',ident),)))
             continue
-        for tank in sorted(tanks,key=lambda a:a.id):
+        if sorted_tanks is None:
+            sorted_tanks = sorted(tanks, key=lambda a: a.id)
+        for tank in sorted_tanks:
             if math.dist(tank.position_at(now),item['pos'])>48:continue
             if item['template']==30110:
                 if tank.info.get('battle_level',1)>=20:continue
@@ -437,6 +465,12 @@ def tick(arena,now):
             elif item['template']==496:
                 # Gia Tốc (Haste): 15% CDR for 10s (within 45% CDR cap).
                 packets+=tank._buff(30113,now,duration=10000)
+            elif getattr(arena, 'entertainment_mode', None) == 'happy':
+                from bangbang.gameplay.modes.entertainment.happy_mode import on_pickup as happy_pickup
+                consumed = happy_pickup(arena, tank, item, now)
+                if consumed is None:
+                    continue
+                packets += consumed
             else:
                 continue
             del drops[ident]

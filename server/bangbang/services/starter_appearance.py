@@ -51,7 +51,7 @@ def plan(db, *, now=None):
                         ('ItemTemplate_table.xml',)).fetchone()
     if source is None:
         raise ValueError('Missing native item templates')
-    item = db.execute(f'SELECT nType,nContType FROM {storage.quote(source[0])} WHERE nItemId=?',
+    item = db.execute(f'SELECT "nType","nContType" FROM {storage.quote(source[0])} WHERE "nItemId"=?',
                       (str(ASH),)).fetchone()
     if item is None or tuple(map(int, item)) != (28, 4):
         raise ValueError('Ash is not a native fashion item')

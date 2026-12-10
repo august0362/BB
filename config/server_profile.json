@@ -1,11 +1,11 @@
 {
-  "name": "Bang Bang Offline (Local / Dev)",
-  "mode": "offline",
+  "name": "Bang Bang VIE (Test)",
+  "mode": "online",
   "require_login": false,
   "require_access_key": false,
-  "auto_login_user": "html5_m5_xayda",
-  "http_port": 19083,
-  "native_port": 49119,
-  "admin_port": 19100,
-  "cookie_prefix": "bb_"
+  "auto_login_user": "admin",
+  "http_port": 19200,
+  "native_port": 49200,
+  "admin_port": 19210,
+  "cookie_prefix": "bb_vie_"
 }

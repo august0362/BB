@@ -50,25 +50,10 @@ def install(arena):
             arena.actors[obj.id]=obj
     arena.pk['air_drop_due_at']=arena.pk['begin']+60000
     arena.pk['opened_nests']=set()
-    arena.pk['maya_quest']=dict(hunter=arena.rng.choice((1,2)),kills=0,finished=False,
-                                announced=False,quest_due_at=arena.pk['intro_until']+90000)
-
-
-def reward_quest(arena,camp):
-    quest=arena.pk['maya_quest']
-    if quest['finished']:return []
-    quest['finished']=True;quest['winner']=camp
-    arena.pk['scores'][camp]+=3
-    return [notice(f'Phe {"xanh" if camp==1 else "đỏ"} hoàn thành thử thách Tù Trưởng: +3 điểm!')]
 
 
 def chieftain_death(arena,victim,now):
-    quest=arena.pk['maya_quest']
-    if quest['finished']:return []
-    if now>quest['quest_due_at']:return reward_quest(arena,3-quest['hunter'])
-    if victim.camp==quest['hunter']:return []
-    quest['kills']+=1
-    return reward_quest(arena,quest['hunter']) if quest['kills']>=2 else []
+    return []
 
 
 def open_nest(arena,point,now):
@@ -99,15 +84,6 @@ def tick(arena,now):
     for point in arena.pk['opened_nests']:
         if any(a.info.get('map_spider') and a.info['point']==point and not a.activated for a in arena.actors.values()):
             packets+=open_nest(arena,point,now)
-    quest=arena.pk['maya_quest']
-    if not quest['announced']:
-        quest['announced']=True
-        packets.append(notice(f'Thử thách 90s: phe {"xanh" if quest["hunter"]==1 else "đỏ"} hạ 2 Tù Trưởng địch; phe kia bảo vệ. Bên hoàn thành +3 điểm.'))
-    if not quest['finished'] and now>=quest['quest_due_at']:
-        from bangbang.gameplay.modes.pvp.pk_rules import score_packets,finish
-        packets+=reward_quest(arena,3-quest['hunter'])+score_packets(arena)
-        if max(arena.pk['scores'].values())>=25:
-            return packets+finish(arena,now)
     from bangbang.gameplay.maps.map_objects import air_drop_tick
     packets+=air_drop_tick(arena,now)
     return packets
@@ -125,11 +101,12 @@ def visible_from(arena,observer,target,now):
 
 
 def goal(arena,actor,observations,now):
-    quest=arena.pk['maya_quest']
-    if quest['finished'] or actor.id%3!=0:return None
+    quest=arena.pk.get('maya_quest')
+    if not quest or quest['finished'] or actor.id%3!=0:return None
     hunting=actor.camp==quest['hunter']
-    chief=next(a for a in arena.actors.values() if a.info.get('chieftain')
-               and a.camp==(3-actor.camp if hunting else actor.camp))
+    chief=next((a for a in arena.actors.values() if a.info.get('chieftain')
+                and a.camp==(3-actor.camp if hunting else actor.camp)),None)
+    if chief is None:return None
     # Friendly positions and authored objective routes are known; never read
     # an enemy objective's unseen current pose/HP to guide its hunters.
     seen=next((s for s in observations if s['id']==chief.id),None)
